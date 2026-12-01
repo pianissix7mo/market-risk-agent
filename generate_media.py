@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ def _pick(items: list[tuple[str, int]]) -> tuple[str, int]:
 REGULAR_FONT, BOLD_FONT = _pick(REGULAR), _pick(BOLD)
 
 
+@lru_cache(maxsize=None)
 def ft(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     path, index = BOLD_FONT if bold else REGULAR_FONT
     return ImageFont.truetype(path, size=size, index=index)
@@ -133,7 +135,8 @@ def text(
     return union
 
 
-def bg() -> Image.Image:
+@lru_cache(maxsize=1)
+def _base_bg() -> Image.Image:
     im = Image.new("RGB", (W, H), COL["bg"])
     d = ImageDraw.Draw(im)
     a = tuple(int(COL["bg"][i:i + 2], 16) for i in (1, 3, 5))
@@ -147,6 +150,10 @@ def bg() -> Image.Image:
     for y in range(0, H, 100):
         d.line((0, y, W, y), fill="#17314A")
     return im
+
+
+def bg() -> Image.Image:
+    return _base_bg().copy()
 
 
 def card(im: Image.Image, box: Box, fill: str | None = None, outline: str | None = None, radius: int = 24) -> None:

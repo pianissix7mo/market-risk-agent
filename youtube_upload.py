@@ -1,7 +1,9 @@
+import argparse
 import base64
 import json
 import os
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,6 +19,8 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 UPLOAD_STATE_BRANCH = os.environ.get("UPLOAD_STATE_BRANCH", "upload-state").strip() or "upload-state"
 UPLOAD_STATE_PATH = "upload_state.json"
+GITHUB_API_ATTEMPTS = 4
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 def require_env(name: str) -> str:
@@ -37,14 +41,16 @@ def parse_metadata(path: Path) -> tuple[str, str]:
 
     if not title:
         raise ValueError("YouTube title is empty")
-    if len(title) > 100:
-        raise ValueError(f"YouTube title is too long ({len(title)} chars): {title}")
 
-    # Keep an explicit Shorts signal in both title/description metadata.
+    # Keep an explicit Shorts signal in both title/description metadata, then
+    # validate the final title length sent to YouTube.
     if "#shorts" not in title.lower():
         title = f"{title} #Shorts"
     if "#shorts" not in description.lower():
         description = f"{description}\n\n#Shorts"
+
+    if len(title) > 100:
+        raise ValueError(f"YouTube title is too long ({len(title)} chars): {title}")
 
     return title, description
 
@@ -151,7 +157,7 @@ def upload_video(youtube, video_path: Path, title: str, description: str, privac
 
     response = None
     while response is None:
-        status, response = request.next_chunk()
+        status, response = request.next_chunk(num_retries=3)
         if status is not None:
             print(f"Upload progress: {int(status.progress() * 100)}%")
 
@@ -172,20 +178,33 @@ def _github_headers() -> dict[str, str]:
     }
 
 
-def _github_api(method: str, path: str, *, json_body=None, allow_404=False):
+def _github_api(method: str, path: str, *, json_body=None, allow_404=False, attempts: int = GITHUB_API_ATTEMPTS):
     repo = require_env("GITHUB_REPOSITORY")
     url = f"https://api.github.com/repos/{repo}/{path.lstrip('/')}"
-    response = requests.request(
-        method,
-        url,
-        headers=_github_headers(),
-        json=json_body,
-        timeout=30,
-    )
-    if allow_404 and response.status_code == 404:
-        return None
-    response.raise_for_status()
-    return response.json() if response.content else {}
+    attempts = max(1, int(attempts))
+    for attempt in range(1, attempts + 1):
+        try:
+            response = requests.request(
+                method,
+                url,
+                headers=_github_headers(),
+                json=json_body,
+                timeout=30,
+            )
+        except requests.RequestException:
+            if attempt >= attempts:
+                raise
+            time.sleep(min(8, 2 ** (attempt - 1)))
+            continue
+
+        if allow_404 and response.status_code == 404:
+            return None
+        if response.status_code in GITHUB_RETRY_STATUSES and attempt < attempts:
+            time.sleep(min(8, 2 ** (attempt - 1)))
+            continue
+        response.raise_for_status()
+        return response.json() if response.content else {}
+    raise RuntimeError(f"GitHub API request exhausted retries: {method} {path}")
 
 
 def _ensure_upload_state_branch() -> None:
@@ -247,6 +266,31 @@ def save_upload_state(state: dict, sha: str | None, message: str) -> str:
     return result["content"]["sha"]
 
 
+def update_upload_state_entry(
+    state: dict,
+    sha: str | None,
+    key: str,
+    entry: dict,
+    message: str,
+    *,
+    conflict_retries: int = 2,
+) -> tuple[dict, str]:
+    """Write a single upload ledger key, reconciling 409 SHA conflicts safely."""
+    current_state, current_sha = state, sha
+    for attempt in range(conflict_retries + 1):
+        current_state["uploads"][key] = entry
+        try:
+            new_sha = save_upload_state(current_state, current_sha, message)
+            return current_state, new_sha
+        except requests.HTTPError as exc:
+            status_code = exc.response.status_code if exc.response is not None else None
+            if status_code == 409 and attempt < conflict_retries:
+                current_state, current_sha = load_upload_state()
+                continue
+            raise
+    raise RuntimeError(f"Could not update upload state for {key}")
+
+
 def _state_key(channel: str, market_date: str) -> str:
     return f"{channel}:{market_date}"
 
@@ -257,21 +301,70 @@ def _write_receipt(entry: dict) -> None:
     path.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def main() -> None:
-    media_dir = Path("output/media")
-    metadata_path = media_dir / "title_description.txt"
-    data_path = Path("output/latest_data.json")
-
-    if not metadata_path.is_file():
-        raise FileNotFoundError(metadata_path)
+def _load_market_date(data_path: Path) -> str:
     if not data_path.is_file():
         raise FileNotFoundError(data_path)
-
     market_data = json.loads(data_path.read_text(encoding="utf-8"))
     market_date = str(market_data.get("market_date", "")).strip()
     if not market_date:
-        raise RuntimeError("market_date is missing from output/latest_data.json")
+        raise RuntimeError(f"market_date is missing from {data_path}")
+    return market_date
 
+
+def check_upload_ledger(data_path: Path) -> dict:
+    """Inspect upload_state.json for the current market_date before rendering."""
+    market_date = _load_market_date(data_path)
+    channel = os.environ.get("YOUTUBE_CHANNEL_KEY", "finance").strip() or "finance"
+    key = _state_key(channel, market_date)
+    state, _state_sha = load_upload_state()
+    existing = state["uploads"].get(key)
+
+    if isinstance(existing, dict):
+        status = str(existing.get("status", "")).lower()
+        if status == "confirmed" and existing.get("video_id"):
+            return {
+                "key": key,
+                "market_date": market_date,
+                "status": "confirmed",
+                "video_id": existing["video_id"],
+            }
+        if status == "pending":
+            raise RuntimeError(
+                f"Upload state for {key} is pending from run "
+                f"{existing.get('run_id', 'unknown')}. Refusing an automatic retry "
+                "because the previous YouTube result is ambiguous; reconcile that "
+                "video/state first to avoid a duplicate upload."
+            )
+
+    return {
+        "key": key,
+        "market_date": market_date,
+        "status": "new",
+        "video_id": None,
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Inspect upload-state for output/latest_data.json without uploading.",
+    )
+    args = parser.parse_args(argv)
+
+    data_path = Path("output/latest_data.json")
+    if args.check_only:
+        summary = check_upload_ledger(data_path)
+        print(json.dumps(summary, ensure_ascii=False))
+        return
+
+    media_dir = Path("output/media")
+    metadata_path = media_dir / "title_description.txt"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(metadata_path)
+
+    market_date = _load_market_date(data_path)
     video_path = find_video(media_dir)
     inspect_short_format(video_path)
     title, description = parse_metadata(metadata_path)
@@ -314,10 +407,11 @@ def main() -> None:
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
         "updated_at": now,
     }
-    state["uploads"][key] = pending
-    state_sha = save_upload_state(
+    state, state_sha = update_upload_state_entry(
         state,
         state_sha,
+        key,
+        pending,
         f"Mark Market Risk upload pending for {channel} {market_date}",
     )
 
@@ -331,13 +425,20 @@ def main() -> None:
         "video_id": video_id,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    state["uploads"][key] = confirmed
-    save_upload_state(
-        state,
-        state_sha,
-        f"Confirm Market Risk upload for {channel} {market_date}",
-    )
     _write_receipt(confirmed)
+    try:
+        update_upload_state_entry(
+            state,
+            state_sha,
+            key,
+            confirmed,
+            f"Confirm Market Risk upload for {channel} {market_date}",
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Video uploaded to YouTube (video_id={video_id}) but failed to persist "
+            f"confirmed state for {key}: {exc}"
+        ) from exc
 
 
 if __name__ == "__main__":

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import struct
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,8 @@ import generate_media
 FPS = 30
 DURATION_SECONDS = 16
 SECONDS_PER_CARD = 4
-MUSIC_FILE = Path("assets/audio/a_night_alone_16s.mp3")
+REPO_ROOT = Path(__file__).resolve().parent
+MUSIC_FILE = REPO_ROOT / "assets/audio/a_night_alone_16s.mp3"
 EXPECTED_CARD_NAMES = [
     "01_volatility.png",
     "02_sentiment.png",
@@ -96,100 +97,61 @@ def validate_cards(cards: list[Path]) -> None:
                 raise RuntimeError(f"Expected RGB image for {card}, got {image.mode}")
 
 
-def build_silent_video(cards: list[Path], output: Path) -> None:
-    validate_cards(cards)
-    with tempfile.TemporaryDirectory() as temp_name:
-        temp = Path(temp_name)
-        segments: list[Path] = []
-        for index, card in enumerate(cards):
-            segment = temp / f"segment_{index:02d}.mp4"
-            run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-loop",
-                    "1",
-                    "-framerate",
-                    str(FPS),
-                    "-i",
-                    str(card),
-                    "-t",
-                    str(SECONDS_PER_CARD),
-                    "-an",
-                    "-r",
-                    str(FPS),
-                    "-c:v",
-                    "libx264",
-                    "-profile:v",
-                    "baseline",
-                    "-level:v",
-                    "4.2",
-                    "-preset",
-                    "medium",
-                    "-crf",
-                    "20",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-g",
-                    str(FPS),
-                    "-keyint_min",
-                    str(FPS),
-                    "-sc_threshold",
-                    "0",
-                    "-movflags",
-                    "+faststart",
-                    str(segment),
-                ]
-            )
-            segments.append(segment)
-
-        concat_file = temp / "segments.txt"
-        concat_file.write_text(
-            "\n".join(f"file '{segment.as_posix()}'" for segment in segments),
-            encoding="utf-8",
-        )
-        run(
-            [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_file),
-                "-t",
-                str(DURATION_SECONDS),
-                "-an",
-                "-r",
-                str(FPS),
-                "-c:v",
-                "libx264",
-                "-profile:v",
-                "baseline",
-                "-level:v",
-                "4.2",
-                "-preset",
-                "medium",
-                "-crf",
-                "20",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                str(output),
-            ]
-        )
-
-
 def assert_faststart(path: Path) -> None:
-    payload = path.read_bytes()
-    moov = payload.find(b"moov")
-    mdat = payload.find(b"mdat")
-    if moov < 0 or mdat < 0 or moov > mdat:
+    """Verify top-level MP4 atoms place moov strictly before mdat."""
+    file_size = path.stat().st_size
+    moov_offset: int | None = None
+    mdat_offset: int | None = None
+    offset = 0
+    with path.open("rb") as handle:
+        while offset + 8 <= file_size:
+            handle.seek(offset)
+            header = handle.read(8)
+            if len(header) < 8:
+                break
+            box_size, box_type = struct.unpack(">I4s", header)
+            if box_type == b"moov" and moov_offset is None:
+                moov_offset = offset
+            elif box_type == b"mdat" and mdat_offset is None:
+                mdat_offset = offset
+            if moov_offset is not None and mdat_offset is not None:
+                break
+            if box_size == 0:
+                break
+            if box_size == 1:
+                ext = handle.read(8)
+                if len(ext) < 8:
+                    break
+                box_size = struct.unpack(">Q", ext)[0]
+                if box_size < 16:
+                    break
+            elif box_size < 8:
+                break
+            offset += box_size
+
+    if moov_offset is None or mdat_offset is None or moov_offset > mdat_offset:
         raise RuntimeError(
-            f"MP4 is not faststart-compatible: moov={moov}, mdat={mdat}"
+            f"MP4 is not faststart-compatible: moov={moov_offset}, mdat={mdat_offset}"
         )
+
+
+def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
+    signal = data["overall_signal"]
+    market_date = str(data["market_date"])
+    result = str(signal["result"])
+    buy = int(signal.get("buy_count", 0))
+    neutral = int(signal.get("neutral_count", 0))
+    sell = int(signal.get("sell_count", 0))
+
+    title = f"美股风险信号：{result}｜{market_date} #Shorts"
+    description = (
+        f"Market Risk Agent | {market_date}\n"
+        f"结论：{result}\n"
+        f"{buy}偏买 / {neutral}中立 / {sell}偏卖\n\n"
+        f"#美股 #NASDAQ #SP500 #VIX #MarketRisk #{result}\n"
+    )
+    content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
+    return title, description, content
 
 
 def validate_final_video(path: Path) -> dict[str, Any]:
@@ -340,11 +302,17 @@ def main() -> int:
     video = output_dir / f"{title}.mp4"
     media_info = build_video_with_music(cards, video, title)
 
+    yt_title, _yt_description, metadata_text = build_title_description(data)
+    metadata_path = output_dir / "title_description.txt"
+    metadata_path.write_text(metadata_text, encoding="utf-8")
+
     print(
         json.dumps(
             {
                 "title": title,
+                "youtube_title": yt_title,
                 "cards": [str(path) for path in cards],
+                "metadata": str(metadata_path),
                 "video": str(video),
                 "media_info": media_info,
             },

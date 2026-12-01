@@ -1,0 +1,90 @@
+name: Daily Market Risk Short - Next Morning Recovery
+
+# After a failed trading-day production (or upstream PE delay), retry next morning
+# after weekly-etf-report's morning recovery window (07:13 America/Toronto).
+on:
+  workflow_dispatch:
+  schedule:
+    # 30 minutes after weekly-etf-report morning recovery (13 7 * * 2-6 Toronto),
+    # off-quarter-hour, and well before US market open (09:30 Toronto).
+    - cron: "43 7 * * 2-6"
+      timezone: "America/Toronto"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: daily-market-risk-morning-recovery
+  cancel-in-progress: false
+
+jobs:
+  check-and-recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify no successful delivery for the latest completed session
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cutoff="$(python3 - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          from zoneinfo import ZoneInfo
+
+          tz = ZoneInfo("America/Toronto")
+          now = datetime.now(tz)
+          dow = now.isoweekday()
+          if dow <= 5 and now.hour >= 16:
+              session_day = now.date()
+          elif dow == 6:
+              session_day = now.date() - timedelta(days=1)
+          elif dow == 7:
+              session_day = now.date() - timedelta(days=2)
+          elif dow == 1:
+              session_day = now.date() - timedelta(days=3)
+          else:
+              session_day = now.date() - timedelta(days=1)
+          cutoff_local = datetime(session_day.year, session_day.month, session_day.day, 15, 55, tzinfo=tz)
+          print(cutoff_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+          PY
+          )"
+          echo "Checking completed generate-short runs created since $cutoff"
+
+          candidate_ids="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-risk.yml/runs?status=success&per_page=30" \
+              --jq ".workflow_runs[] | select(.created_at >= \"$cutoff\") | .id"
+          )"
+
+          delivered_run=""
+          for run_id in $candidate_ids; do
+            conclusion="$(
+              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
+                --jq '.jobs[] | select(.name == "generate-short") | .conclusion' 2>/dev/null || true
+            )"
+            if [ "$conclusion" = "success" ]; then
+              delivered_run="$run_id"
+              break
+            fi
+          done
+
+          if [ -n "$delivered_run" ]; then
+            echo "Production delivery already succeeded (run ${delivered_run}). No duplicate Short."
+            echo "should_recover=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "No successful delivery for the current session window. Requesting recovery."
+            echo "should_recover=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dispatch production recovery (same strict data checks)
+        if: steps.check.outputs.should_recover == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-risk.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[skip_if_delivered]=true"
+          echo "Recovery requested; it will still fail closed if upstream PE or market data remain stale."
