@@ -2,11 +2,21 @@ name: Daily Market Risk Short
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_if_delivered:
+        description: "Skip if a Market Risk Short already succeeded for the current trading session"
+        type: boolean
+        required: false
+        default: false
   schedule:
-    - cron: "0 17 * * 1-5"
+    # Off-quarter-hour minute reduces GitHub Actions scheduler queue contention.
+    # For guaranteed punctuality, trigger workflow_dispatch from cron-job.org;
+    # this built-in schedule acts as an automatic deduplicated backup.
+    - cron: "23 17 * * 1-5"
       timezone: "America/Toronto"
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -14,7 +24,78 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight-dedup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check whether current trading session was already delivered
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ] && [ "$SKIP_IF_DELIVERED" != "true" ]; then
+            echo "Manual dispatch requested; running unconditionally."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          cutoff="$(python3 - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          from zoneinfo import ZoneInfo
+
+          tz = ZoneInfo("America/Toronto")
+          now = datetime.now(tz)
+          dow = now.isoweekday()
+          if dow <= 5 and now.hour >= 16:
+              session_day = now.date()
+          elif dow == 6:
+              session_day = now.date() - timedelta(days=1)
+          elif dow == 7:
+              session_day = now.date() - timedelta(days=2)
+          elif dow == 1:
+              session_day = now.date() - timedelta(days=3)
+          else:
+              session_day = now.date() - timedelta(days=1)
+          cutoff_local = datetime(session_day.year, session_day.month, session_day.day, 15, 55, tzinfo=tz)
+          print(cutoff_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+          PY
+          )"
+          echo "Checking completed generate-short runs created since $cutoff"
+
+          candidate_ids="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-risk.yml/runs?status=success&per_page=30" \
+              --jq ".workflow_runs[] | select(.id != ${GITHUB_RUN_ID} and .created_at >= \"$cutoff\") | .id"
+          )"
+
+          delivered_run=""
+          for run_id in $candidate_ids; do
+            conclusion="$(
+              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
+                --jq '.jobs[] | select(.name == "generate-short") | .conclusion' 2>/dev/null || true
+            )"
+            if [ "$conclusion" = "success" ]; then
+              delivered_run="$run_id"
+              break
+            fi
+          done
+
+          if [ -n "$delivered_run" ]; then
+            echo "Market Risk Short already delivered for this trading session (run ${delivered_run}). Skipping duplicate."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "No successful delivery yet for this trading session. Proceeding."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   generate-short:
+    needs: preflight-dedup
+    if: needs.preflight-dedup.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -23,7 +104,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -49,23 +130,12 @@ jobs:
       - name: Validate Python sources
         run: python -m py_compile daily_risk.py generate_media.py generate_daily_short.py youtube_upload.py
 
-      - name: Ensure system media tools
-        shell: bash
-        run: |
-          packages=()
-          command -v ffmpeg >/dev/null 2>&1 || packages+=(ffmpeg)
-          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Sans CJK"; then
-            packages+=(fonts-noto-cjk)
-          fi
-          if (( ${#packages[@]} )); then
-            sudo apt-get update
-            sudo apt-get install -y "${packages[@]}"
-          else
-            echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
-          fi
-
       - name: Generate latest market-risk JSON
-        run: python daily_risk.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QQQ_PE_ATTEMPTS: 10
+          QQQ_PE_RETRY_SECONDS: 60
+        run: python -u daily_risk.py
 
       - name: Validate JSON
         run: |
@@ -97,128 +167,70 @@ jobs:
           print("Validated JSON, percentile consistency, and publication quality gate.")
           PY
 
-      - name: Confirm fixed music exists
+      - name: Check upload ledger for market_date
+        id: upload-check
+        env:
+          YOUTUBE_CHANNEL_KEY: finance
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+        shell: bash
         run: |
-          test -f assets/audio/a_night_alone_16s.mp3
-          duration=$(ffprobe -v error \
-            -show_entries format=duration \
-            -of default=nw=1:nk=1 \
-            assets/audio/a_night_alone_16s.mp3)
-          python - "$duration" <<'PY'
-          import sys
-          duration = float(sys.argv[1])
-          assert 15.8 <= duration <= 16.2, duration
-          print(f"Fixed music duration: {duration:.3f}s")
+          set -euo pipefail
+          summary="$(python youtube_upload.py --check-only)"
+          echo "Upload ledger check: $summary"
+          status="$(python - "$summary" <<'PY'
+          import json, sys
+          print(json.loads(sys.argv[1])["status"])
           PY
+          )"
+          if [ "$status" = "confirmed" ] && { [ "$EVENT_NAME" = "schedule" ] || [ "$SKIP_IF_DELIVERED" = "true" ]; }; then
+            echo "Market date already confirmed in upload-state; skipping redundant render, upload, and latest-media overwrite."
+            echo "already_delivered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_delivered=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Generate four cards and 16-second Short
+      - name: Ensure system media tools
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        shell: bash
+        run: |
+          packages=()
+          command -v ffmpeg >/dev/null 2>&1 || packages+=(ffmpeg)
+          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Sans CJK"; then
+            packages+=(fonts-noto-cjk)
+          fi
+          if (( ${#packages[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          else
+            echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
+          fi
+
+      - name: Generate four cards, metadata, and 16-second Short
+        if: steps.upload-check.outputs.already_delivered != 'true'
         run: |
           rm -rf output/media
           mkdir -p output/media
-          python generate_daily_short.py \
+          python -u generate_daily_short.py \
             --input output/latest_data.json \
             --output-dir output/media
+          test -s output/media/title_description.txt
 
-      - name: Generate YouTube title and description
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          data = json.loads(Path("output/latest_data.json").read_text(encoding="utf-8"))
-          signal = data["overall_signal"]
-          market_date = str(data["market_date"])
-          result = str(signal["result"])
-          buy = int(signal.get("buy_count", 0))
-          neutral = int(signal.get("neutral_count", 0))
-          sell = int(signal.get("sell_count", 0))
-
-          title = f"美股风险信号：{result}｜{market_date} #Shorts"
-          description = (
-              f"Market Risk Agent | {market_date}\n"
-              f"结论：{result}\n"
-              f"{buy}偏买 / {neutral}中立 / {sell}偏卖\n\n"
-              f"#美股 #NASDAQ #SP500 #VIX #MarketRisk #{result}\n"
-          )
-
-          output = Path("output/media/title_description.txt")
-          output.write_text(
-              f"TITLE\n{title}\n\nDESCRIPTION\n{description}",
-              encoding="utf-8",
-          )
-          print(output.read_text(encoding="utf-8"))
-          PY
-
-      - name: Validate generated images
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-
-          expected = [
-              "01_volatility.png",
-              "02_sentiment.png",
-              "03_macro.png",
-              "04_summary.png",
-          ]
-          cards = sorted(Path("output/media").glob("*.png"))
-          assert [card.name for card in cards] == expected, cards
-          for card in cards:
-              with Image.open(card) as image:
-                  assert image.size == (1080, 1920), (card, image.size)
-                  assert image.mode == "RGB", (card, image.mode)
-          metadata = Path("output/media/title_description.txt")
-          assert metadata.is_file() and metadata.stat().st_size > 0, metadata
-          print("Validated four 1080x1920 RGB cards and YouTube metadata.")
-          PY
-
-      - name: Validate final mobile-compatible MP4
-        run: |
-          video=$(find output/media -maxdepth 1 \
-            -name 'Market Risk Monitor *.mp4' \
-            -print -quit)
-          test -n "$video"
-          test -s "$video"
-
-          python - "$video" <<'PY'
-          import json
-          import subprocess
-          import sys
-          from pathlib import Path
-
-          path = Path(sys.argv[1])
-          probe = json.loads(subprocess.check_output([
-              "ffprobe", "-v", "error", "-show_streams", "-show_format",
-              "-of", "json", str(path),
-          ], text=True))
-          video = [s for s in probe["streams"] if s.get("codec_type") == "video"]
-          audio = [s for s in probe["streams"] if s.get("codec_type") == "audio"]
-          assert len(video) == 1, video
-          assert len(audio) == 1, audio
-          video = video[0]
-          audio = audio[0]
-          duration = float(probe["format"]["duration"])
-          profile = str(video.get("profile", "")).lower()
-
-          assert 15.8 <= duration <= 16.2, duration
-          assert int(video["width"]) == 1080, video["width"]
-          assert int(video["height"]) == 1920, video["height"]
-          assert video["codec_name"].lower() == "h264", video["codec_name"]
-          assert profile in {"baseline", "constrained baseline"}, profile
-          assert video["pix_fmt"].lower() == "yuv420p", video["pix_fmt"]
-          assert audio["codec_name"].lower() == "aac", audio["codec_name"]
-
-          payload = path.read_bytes()
-          moov = payload.find(b"moov")
-          mdat = payload.find(b"mdat")
-          assert 0 <= moov < mdat, (moov, mdat)
-          print(
-              f"Validated MP4: 1080x1920, {duration:.3f}s, "
-              f"h264/{profile}, yuv420p, AAC, faststart"
-          )
-          PY
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-risk-failure-debug-${{ github.run_id }}
+          path: output/**
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload latest media artifact
+        if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: market-risk-media-${{ github.run_number }}
@@ -231,6 +243,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Short to YouTube
+        if: steps.upload-check.outputs.already_delivered != 'true'
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
@@ -243,9 +256,10 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: python youtube_upload.py
+        run: python -u youtube_upload.py
 
       - name: Publish latest media to latest-media branch
+        if: steps.upload-check.outputs.already_delivered != 'true'
         run: |
           media_tmp=$(mktemp -d)
           cp output/latest_data.json "$media_tmp/latest_data.json"

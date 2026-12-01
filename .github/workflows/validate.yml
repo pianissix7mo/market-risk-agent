@@ -1,6 +1,18 @@
 name: Validate Market Risk Code
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "daily_risk.py"
+      - "generate_media.py"
+      - "generate_daily_short.py"
+      - "youtube_upload.py"
+      - "requirements.lock"
+      - "tests/**"
+      - ".github/workflows/daily-risk.yml"
+      - ".github/workflows/daily-risk-morning-recovery.yml"
+      - ".github/workflows/validate.yml"
   push:
     branches: [main]
     paths:
@@ -9,7 +21,9 @@ on:
       - "generate_daily_short.py"
       - "youtube_upload.py"
       - "requirements.lock"
+      - "tests/**"
       - ".github/workflows/daily-risk.yml"
+      - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/validate.yml"
 
 permissions:
@@ -34,7 +48,12 @@ jobs:
       - name: Compile production Python
         run: python -m py_compile daily_risk.py generate_media.py generate_daily_short.py youtube_upload.py
 
-      - name: Run lightweight invariants
+      - name: Run offline unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run lightweight upstream invariants
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
           import generate_media

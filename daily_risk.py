@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from email.utils import parsedate_to_datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
-import html, json, re, sys, time
+import html, json, os, re, sys, threading, time
 from pathlib import Path
-import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -20,6 +19,7 @@ PE_REPO = "pianissix7mo/weekly-etf-report"
 PE_PATH = "etf_analyst_target_outputs/ETF_PE_history.xlsx"
 PE_COMMITS_API = f"https://api.github.com/repos/{PE_REPO}/commits"
 AAII_URL = "https://www.aaii.com/sentimentsurvey"
+MARKET_TZ = ZoneInfo("America/New_York")
 
 MIN_QQQ_PE_COVERAGE = 0.50
 MIN_AVAILABLE_INDICATORS = 6
@@ -35,11 +35,61 @@ def make_session():
     return s
 
 
+_SESSION_LOCAL = threading.local()
 SESSION = make_session()
 
 
-def get(url):
-    r = SESSION.get(url, timeout=40); r.raise_for_status(); return r
+def _session():
+    if threading.current_thread() is threading.main_thread():
+        return SESSION
+    session = getattr(_SESSION_LOCAL, "session", None)
+    if session is None:
+        session = make_session()
+        _SESSION_LOCAL.session = session
+    return session
+
+
+def get(url, headers=None):
+    r = _session().get(url, headers=headers, timeout=40); r.raise_for_status(); return r
+
+
+def _github_api_headers():
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def market_now(now=None):
+    if now is None:
+        return datetime.now(MARKET_TZ)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=MARKET_TZ)
+    return now.astimezone(MARKET_TZ)
+
+
+def latest_completed_bar_cutoff(now=None):
+    """Latest calendar date whose US cash market session can be complete.
+
+    Before 16:00 Eastern on a weekday, pre-market/intraday bars for today
+    (notably ^VIX global hours and 24h futures GC=F/HG=F) are incomplete and
+    must be excluded so morning recoveries and delayed runs use the last
+    completed session. After 16:00 Eastern or on weekends, future-dated bars
+    (such as Sunday evening futures printing Monday's date) are also excluded.
+    """
+    dt = market_now(now)
+    if dt.weekday() < 5 and dt.hour < 16:
+        return dt.date() - timedelta(days=1)
+    return dt.date()
+
+
+def filter_completed_bars(series, now=None):
+    cutoff = latest_completed_bar_cutoff(now)
+    return series[series.index.date <= cutoff]
 
 
 def num(value):
@@ -50,16 +100,33 @@ def num(value):
         return None
 
 
-def close_series(symbol):
-    df = yf.Ticker(symbol).history(period="5y", interval="1d", auto_adjust=False, actions=False)
-    if df.empty or "Close" not in df: raise RuntimeError(f"No price data returned for {symbol}")
-    s = pd.to_numeric(df["Close"], errors="coerce").dropna()
-    if s.empty: raise RuntimeError(f"No valid closes returned for {symbol}")
-    idx = pd.to_datetime(s.index)
-    try: idx = idx.tz_localize(None)
-    except TypeError: pass
-    s.index = idx
-    return s.sort_index()
+def close_series(symbol, now=None, attempts=3, retry_seconds=2.0):
+    last_error = None
+    attempts = max(1, int(attempts))
+    for attempt in range(1, attempts + 1):
+        try:
+            df = yf.Ticker(symbol).history(period="5y", interval="1d", auto_adjust=False, actions=False)
+            if df.empty or "Close" not in df:
+                raise RuntimeError(f"No price data returned for {symbol}")
+            s = pd.to_numeric(df["Close"], errors="coerce").dropna()
+            if s.empty:
+                raise RuntimeError(f"No valid closes returned for {symbol}")
+            idx = pd.to_datetime(s.index)
+            try:
+                idx = idx.tz_localize(None)
+            except TypeError:
+                pass
+            s.index = idx
+            s = filter_completed_bars(s.sort_index(), now=now)
+            if s.empty:
+                raise RuntimeError(f"No completed-session closes returned for {symbol}")
+            return s
+        except Exception as exc:
+            last_error = exc
+            if attempt >= attempts:
+                break
+            time.sleep(max(0.0, float(retry_seconds)) * attempt)
+    raise RuntimeError(str(last_error))
 
 
 def pct(s, years):
@@ -69,8 +136,8 @@ def pct(s, years):
     return None if w.empty else round(float((w <= float(s.iloc[-1])).mean() * 100), 2)
 
 
-def ratio_series(a, b):
-    df = pd.concat([close_series(a).rename("a"), close_series(b).rename("b")], axis=1).dropna()
+def ratio_series(a, b, now=None):
+    df = pd.concat([close_series(a, now=now).rename("a"), close_series(b, now=now).rename("b")], axis=1).dropna()
     if df.empty: raise RuntimeError(f"No overlapping data for {a}/{b}")
     s = (df["a"] / df["b"]).replace([float("inf"), float("-inf")], pd.NA).dropna()
     if s.empty: raise RuntimeError(f"No valid ratio data for {a}/{b}")
@@ -126,10 +193,13 @@ def qqq_pe_signal(v):
     return "中立", "纳斯达克100 Forward PE处于中性区间"
 
 
-def fetch_put_call():
+def fetch_put_call(max_date=None, now=None):
     errors = []
+    anchor = max_date or latest_completed_bar_cutoff(now)
     for back in range(11):
-        d = date.today() - timedelta(days=back)
+        d = anchor - timedelta(days=back)
+        if d.weekday() >= 5:
+            continue
         try:
             text = html.unescape(re.sub(r"<[^>]+>", " ", get(f"https://www.cboe.com/us/options/market_statistics/daily/?dt={d.isoformat()}").text))
             m = re.search(r"EQUITY PUT/CALL RATIO\s+([0-9]+(?:\.[0-9]+)?)", re.sub(r"\s+", " ", text), re.I)
@@ -141,14 +211,22 @@ def fetch_put_call():
     raise RuntimeError(" | ".join(errors[-3:]))
 
 
-def fetch_fear_greed():
+def fetch_fear_greed(now=None):
     item = get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata").json()["fear_and_greed"]
     ts = item.get("timestamp")
-    if isinstance(ts, (int, float)): as_of = datetime.fromtimestamp(float(ts) / 1000).date().isoformat()
+    if isinstance(ts, (int, float)):
+        seconds = float(ts) / 1000.0 if abs(float(ts)) > 1e11 else float(ts)
+        as_of = datetime.fromtimestamp(seconds, tz=timezone.utc).astimezone(MARKET_TZ).date().isoformat()
     elif isinstance(ts, str) and ts:
-        try: as_of = datetime.fromisoformat(ts.replace("Z", "+00:00")).date().isoformat()
-        except ValueError: as_of = date.today().isoformat()
-    else: as_of = date.today().isoformat()
+        try:
+            parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            as_of = parsed.astimezone(MARKET_TZ).date().isoformat()
+        except ValueError:
+            as_of = market_now(now).date().isoformat()
+    else:
+        as_of = market_now(now).date().isoformat()
     value = round(float(item["score"]), 2); signal, explanation = fgi_signal(value)
     return {"value": value, "rating": str(item.get("rating", "")), "date": as_of, "source": "CNN Fear & Greed", "signal": signal, "explanation": explanation}
 
@@ -190,22 +268,22 @@ def parse_aaii(text):
     return as_of, bullish, neutral, bearish
 
 
-def fetch_aaii():
+def fetch_aaii(now=None):
     as_of, bullish, neutral, bearish = parse_aaii(plain_text(get(AAII_URL).text))
-    age_days = (date.today() - as_of).days
+    age_days = (market_now(now).date() - as_of).days
     if age_days < 0 or age_days > 10:
         raise RuntimeError(f"AAII survey is stale or future-dated: {as_of.isoformat()} ({age_days} days old)")
     spread = round(bullish - bearish, 2); signal, explanation = aaii_signal(spread)
     return {"bullish": bullish, "neutral": neutral, "bearish": bearish, "bull_bear_spread": spread, "date": as_of.isoformat(), "frequency": "weekly", "source": "AAII Sentiment Survey", "source_url": AAII_URL, "signal": signal, "explanation": explanation}
 
 
-def fetch_gold_copper():
-    s = ratio_series("GC=F", "HG=F"); p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5); signal, explanation = gold_copper_signal(p3)
+def fetch_gold_copper(now=None):
+    s = ratio_series("GC=F", "HG=F", now=now); p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5); signal, explanation = gold_copper_signal(p3)
     return {"value": round(float(s.iloc[-1]), 4), "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance GC=F / HG=F", "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5, "signal": signal, "explanation": explanation, "note": "绝对值受期货报价单位影响，综合判断只使用历史百分位。"}
 
 
-def fetch_treasury():
-    raw = close_series("^TNX"); s = raw / 10 if float(raw.tail(60).median()) > 20 else raw
+def fetch_treasury(now=None):
+    raw = close_series("^TNX", now=now); s = raw / 10 if float(raw.tail(60).median()) > 20 else raw
     p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5); signal, explanation = treasury_signal(p3)
     return {"value": round(float(s.iloc[-1]), 4), "unit": "percent", "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance ^TNX", "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5, "signal": signal, "explanation": explanation}
 
@@ -222,9 +300,30 @@ def _coverage(value):
     return round(value, 4) if 0 <= value <= 1.0 else None
 
 
+def _env_int(name, default, minimum=1):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(minimum, int(raw))
+    except ValueError:
+        return default
+
+
+def _env_float(name, default, minimum=0.0):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(minimum, float(raw))
+    except ValueError:
+        return default
+
+
 def _latest_pe_source():
     response = get(
-        f"{PE_COMMITS_API}?sha=main&path={PE_PATH}&per_page=1"
+        f"{PE_COMMITS_API}?sha=main&path={PE_PATH}&per_page=1",
+        headers=_github_api_headers(),
     ).json()
     if not isinstance(response, list) or not response:
         raise RuntimeError("Could not resolve the latest ETF_PE_history.xlsx commit")
@@ -306,7 +405,7 @@ def _fetch_qqq_pe_once(market_date=None):
     }
 
 
-def fetch_qqq_pe(market_date=None, attempts=QQQ_PE_ATTEMPTS, retry_seconds=QQQ_PE_RETRY_SECONDS):
+def fetch_qqq_pe(market_date=None, attempts=None, retry_seconds=None):
     """Wait for the upstream ETF report, then fail closed if it is still stale.
 
     Each attempt resolves the latest commit touching ETF_PE_history.xlsx and
@@ -314,7 +413,12 @@ def fetch_qqq_pe(market_date=None, attempts=QQQ_PE_ATTEMPTS, retry_seconds=QQQ_P
     ambiguity while still allowing the upstream workflow time to finish.
     """
     last_error = None
+    if attempts is None:
+        attempts = _env_int("QQQ_PE_ATTEMPTS", QQQ_PE_ATTEMPTS, minimum=1)
+    if retry_seconds is None:
+        retry_seconds = _env_float("QQQ_PE_RETRY_SECONDS", QQQ_PE_RETRY_SECONDS, minimum=0.0)
     attempts = max(1, int(attempts))
+    retry_seconds = max(0.0, float(retry_seconds))
     for attempt in range(1, attempts + 1):
         try:
             return _fetch_qqq_pe_once(market_date=market_date)
@@ -324,9 +428,10 @@ def fetch_qqq_pe(market_date=None, attempts=QQQ_PE_ATTEMPTS, retry_seconds=QQQ_P
                 break
             print(
                 f"QQQ PE not ready (attempt {attempt}/{attempts}): {exc}. "
-                f"Retrying in {retry_seconds}s..."
+                f"Retrying in {retry_seconds:g}s...",
+                flush=True,
             )
-            time.sleep(max(0, float(retry_seconds)))
+            time.sleep(retry_seconds)
     raise RuntimeError(f"QQQ PE unavailable after {attempts} attempt(s): {last_error}")
 
 
@@ -344,13 +449,13 @@ def _iso_date(value):
         return None
 
 
-def validate_publish_quality(market_date, vol, macro, valuation):
+def validate_publish_quality(market_date, vol, macro, valuation, now=None):
     """Block publication when too much of the market snapshot is missing or stale."""
     market_day = _iso_date(market_date)
     if market_day is None:
         raise RuntimeError("Market date is missing or invalid")
 
-    toronto_today = datetime.now(ZoneInfo("America/Toronto")).date()
+    toronto_today = market_now(now).date()
     market_age = (toronto_today - market_day).days
     if market_age < 0 or market_age > 4:
         raise RuntimeError(
@@ -431,34 +536,68 @@ def overall(vol, macro, valuation):
     return {"result": "偏买" if score >= 2 else "偏卖" if score <= -2 else "中立", "score": score, "buy_count": buy, "neutral_count": neutral, "sell_count": sell, "available_count": len(valid), "missing_count": len(details) - len(valid), "details": details, "method_note": "VIX、VXN、Put/Call、Fear & Greed、AAII及Gold/Copper采用反向情绪信号；10Y Treasury采用方向信号；估值只读取QQQ的PE与Forward PE。", "disclaimer": "仅供参考，不构成任何投资建议。"}
 
 
+def _fetch_vol_entry(symbol, label, market, errors, now=None):
+    try:
+        s = close_series(symbol, now=now)
+        p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5)
+        signal, explanation = vol_signal(label, p3)
+        return {
+            "label": label, "market": market, "source_symbol": symbol,
+            "value": round(float(s.iloc[-1]), 4),
+            "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5,
+            "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance",
+            "signal": signal, "explanation": explanation,
+        }
+    except Exception as exc:
+        errors.append(f"{label} ({symbol}): {exc}")
+        return {
+            "label": label, "market": market, "source_symbol": symbol,
+            "value": None, "percentile_1y": None, "percentile_3y": None, "percentile_5y": None,
+            "date": "", "source": "Yahoo Finance",
+            "signal": "中立", "explanation": f"{label}抓取失败",
+        }
+
+
 def main():
+    run_now = market_now()
     errors, vol = [], {}
-    for key, (symbol, label, market) in VOL.items():
-        try:
-            s = close_series(symbol)
-            p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5)
-            signal, explanation = vol_signal(label, p3)
-            vol[key] = {"label": label, "market": market, "source_symbol": symbol, "value": round(float(s.iloc[-1]), 4), "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5, "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance", "signal": signal, "explanation": explanation}
-        except Exception as exc:
-            errors.append(f"{label} ({symbol}): {exc}"); vol[key] = {"label": label, "market": market, "source_symbol": symbol, "value": None, "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "date": "", "source": "Yahoo Finance", "signal": "中立", "explanation": f"{label}抓取失败"}
-    if vol["vix"]["value"] is None: print("ERROR: VIX data is required.", file=sys.stderr); return 1
-    macro = {
-        "equity_put_call": safe("Equity Put/Call", fetch_put_call, errors, {"value": None, "date": "", "source": "Cboe", "signal": "中立", "explanation": "抓取失败"}),
-        "fear_greed": safe("Fear & Greed", fetch_fear_greed, errors, {"value": None, "rating": "", "date": "", "source": "CNN Fear & Greed", "signal": "中立", "explanation": "抓取失败"}),
-        "aaii_sentiment": safe("AAII Sentiment", fetch_aaii, errors, {"bullish": None, "neutral": None, "bearish": None, "bull_bear_spread": None, "date": "", "frequency": "weekly", "source": "AAII Sentiment Survey", "source_url": "", "signal": "中立", "explanation": "抓取失败"}),
-        "gold_copper_ratio": safe("Gold/Copper", fetch_gold_copper, errors, {"value": None, "date": "", "source": "Yahoo Finance GC=F / HG=F", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"}),
-        "treasury_10y": safe("10Y Treasury", fetch_treasury, errors, {"value": None, "unit": "percent", "date": "", "source": "Yahoo Finance ^TNX", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"}),
-    }
+    vix_symbol, vix_label, vix_market = VOL["vix"]
+    vol["vix"] = _fetch_vol_entry(vix_symbol, vix_label, vix_market, errors, now=run_now)
+    if vol["vix"]["value"] is None:
+        print("ERROR: VIX data is required.", file=sys.stderr)
+        return 1
+
     market_date = vol["vix"]["date"]
-    valuation = safe(
-        "QQQ PE history",
-        lambda: fetch_qqq_pe(market_date=market_date),
-        errors,
-        {"nasdaq100": {"market": "纳斯达克100", "trailing_pe": None, "forward_pe": None, "source_symbol": "QQQ", "is_etf_proxy": True, "pe_coverage": None, "forward_pe_coverage": None, "pe_date": "", "forward_pe_date": "", "date": "", "source": "weekly-etf-report / ETF_PE_history.xlsx", "source_commit": None, "signal": "中立", "explanation": "纳斯达克100 Forward PE抓取失败"}},
-    )
+    put_call_anchor = min(latest_completed_bar_cutoff(run_now), pd.Timestamp(market_date).date())
+
+    # Fetch independent HTTP sources concurrently while Yahoo Finance series run sequentially.
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        put_call_future = executor.submit(fetch_put_call, max_date=put_call_anchor, now=run_now)
+        fear_greed_future = executor.submit(fetch_fear_greed, now=run_now)
+        aaii_future = executor.submit(fetch_aaii, now=run_now)
+        pe_future = executor.submit(fetch_qqq_pe, market_date=market_date)
+
+        vxn_symbol, vxn_label, vxn_market = VOL["vxn"]
+        vol["vxn"] = _fetch_vol_entry(vxn_symbol, vxn_label, vxn_market, errors, now=run_now)
+        gold_copper = safe("Gold/Copper", lambda: fetch_gold_copper(now=run_now), errors, {"value": None, "date": "", "source": "Yahoo Finance GC=F / HG=F", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"})
+        treasury = safe("10Y Treasury", lambda: fetch_treasury(now=run_now), errors, {"value": None, "unit": "percent", "date": "", "source": "Yahoo Finance ^TNX", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"})
+
+        macro = {
+            "equity_put_call": safe("Equity Put/Call", put_call_future.result, errors, {"value": None, "date": "", "source": "Cboe", "signal": "中立", "explanation": "抓取失败"}),
+            "fear_greed": safe("Fear & Greed", fear_greed_future.result, errors, {"value": None, "rating": "", "date": "", "source": "CNN Fear & Greed", "signal": "中立", "explanation": "抓取失败"}),
+            "aaii_sentiment": safe("AAII Sentiment", aaii_future.result, errors, {"bullish": None, "neutral": None, "bearish": None, "bull_bear_spread": None, "date": "", "frequency": "weekly", "source": "AAII Sentiment Survey", "source_url": "", "signal": "中立", "explanation": "抓取失败"}),
+            "gold_copper_ratio": gold_copper,
+            "treasury_10y": treasury,
+        }
+        valuation = safe(
+            "QQQ PE history",
+            pe_future.result,
+            errors,
+            {"nasdaq100": {"market": "纳斯达克100", "trailing_pe": None, "forward_pe": None, "source_symbol": "QQQ", "is_etf_proxy": True, "pe_coverage": None, "forward_pe_coverage": None, "pe_date": "", "forward_pe_date": "", "date": "", "source": "weekly-etf-report / ETF_PE_history.xlsx", "source_commit": None, "signal": "中立", "explanation": "纳斯达克100 Forward PE抓取失败"}},
+        )
 
     try:
-        quality_gate = validate_publish_quality(market_date, vol, macro, valuation)
+        quality_gate = validate_publish_quality(market_date, vol, macro, valuation, now=run_now)
     except Exception as exc:
         errors.append(f"Publish quality gate: {exc}")
         print("ERROR: publication blocked by data-quality gate.", file=sys.stderr)
