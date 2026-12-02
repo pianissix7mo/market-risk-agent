@@ -4,11 +4,7 @@ name: Daily Market Risk Short - Next Morning Recovery
 # after weekly-etf-report's morning recovery window (07:13 America/Toronto).
 on:
   workflow_dispatch:
-  schedule:
-    # 30 minutes after weekly-etf-report morning recovery (13 7 * * 2-6 Toronto),
-    # off-quarter-hour, and well before US market open (09:30 Toronto).
-    - cron: "43 7 * * 2-6"
-      timezone: "America/Toronto"
+
 
 permissions:
   actions: write
