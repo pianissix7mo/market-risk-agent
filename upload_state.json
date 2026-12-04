@@ -483,6 +483,17 @@
       "title": "美股风险信号：中立｜2026-12-03 #Shorts",
       "updated_at": "2026-12-03T22:44:16+00:00",
       "video_id": "NADNpclQx6E"
+    },
+    "finance:2026-12-04": {
+      "channel": "finance",
+      "market_date": "2026-12-04",
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "47434000940",
+      "status": "pending",
+      "title": "美股风险信号：中立｜2026-12-04 #Shorts",
+      "updated_at": "2026-12-04T22:01:09+00:00",
+      "video_id": null
     }
   },
   "version": 1
