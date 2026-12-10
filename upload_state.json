@@ -527,6 +527,17 @@
       "title": "美股风险信号：偏买｜2026-12-09 #Shorts",
       "updated_at": "2026-12-09T22:20:26+00:00",
       "video_id": "KduZkMOOvuU"
+    },
+    "finance:2026-12-10": {
+      "channel": "finance",
+      "market_date": "2026-12-10",
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "48657622448",
+      "status": "pending",
+      "title": "美股风险信号：偏买｜2026-12-10 #Shorts",
+      "updated_at": "2026-12-10T22:01:06+00:00",
+      "video_id": null
     }
   },
   "version": 1
