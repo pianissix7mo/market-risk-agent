@@ -593,6 +593,17 @@
       "title": "美股风险信号：偏买｜2026-12-17 #Shorts",
       "updated_at": "2026-12-17T22:01:13+00:00",
       "video_id": "XeiARvolblY"
+    },
+    "finance:2026-12-18": {
+      "channel": "finance",
+      "market_date": "2026-12-18",
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "50397243368",
+      "status": "pending",
+      "title": "美股风险信号：中立｜2026-12-18 #Shorts",
+      "updated_at": "2026-12-18T22:01:17+00:00",
+      "video_id": null
     }
   },
   "version": 1
