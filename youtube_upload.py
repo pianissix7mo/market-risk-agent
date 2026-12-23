@@ -301,6 +301,17 @@ def _write_receipt(entry: dict) -> None:
     path.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _load_signals(data_path: Path) -> dict:
+    """Published reading, kept in the ledger so its track record can be checked later."""
+    data = json.loads(data_path.read_text(encoding="utf-8"))
+    signals = data.get("signals") or {}
+    return {
+        "risk": (signals.get("risk") or {}).get("level"),
+        "opportunity": (signals.get("opportunity") or {}).get("level"),
+        "qqq_close": (data.get("trend") or {}).get("close"),
+    }
+
+
 def _load_market_date(data_path: Path) -> str:
     if not data_path.is_file():
         raise FileNotFoundError(data_path)
@@ -403,6 +414,7 @@ def main(argv: list[str] | None = None) -> None:
         "video_id": None,
         "privacy": privacy,
         "title": title,
+        "signals": _load_signals(data_path),
         "run_id": os.environ.get("GITHUB_RUN_ID", ""),
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
         "updated_at": now,

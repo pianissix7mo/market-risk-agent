@@ -1,0 +1,174 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Filled from window.DATA (generate_media.view_model). seek(t) freezes every animation at second t. -->
+<style>
+@font-face { font-family: Smiley; src: url(../assets/fonts/SmileySans-Oblique.woff2) }
+:root { --ink: #120f0c; --paper: #fff8ea; --orange: #ff4b1f; --yellow: #ffd21f; --green: #0a8f5b; --mint: #2fc27e; --blue: #2438f0; --navy: #1626b8; --sand: #f6f0e2; --tile: #e4dccb }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { width: 1080px; height: 1920px; overflow: hidden }
+body { font-family: Smiley, "Noto Sans CJK SC", sans-serif; color: var(--ink) }
+.scene { position: absolute; inset: 0; overflow: hidden; visibility: hidden }
+.abs { position: absolute; white-space: nowrap }
+.head { left: 64px; top: 158px; width: 952px; display: flex; justify-content: space-between; font-size: 44px }
+.title { left: 60px; top: 240px; font-size: 150px; line-height: 1.1; letter-spacing: -2px }
+.foot { left: 64px; top: 1452px; font-size: 28px }
+.ticker { left: -20px; top: 1580px; font-size: 170px; line-height: 1.2; animation: ticker 16s linear both }
+.outline { -webkit-text-stroke: 3px var(--ink) }
+
+/* 1: risk + opportunity */
+.level { left: 44px; top: 438px; font-size: 500px; line-height: 1.05 }
+.check { left: 640px; display: flex; align-items: center; gap: 22px; font-size: 50px }
+.check i { width: 56px; height: 56px; border: 7px solid var(--ink); border-radius: 14px; flex: none; display: grid; place-items: center }
+.check.on i { background: var(--ink) }
+.slab { left: 0; top: 1040px; width: 1080px; height: 370px; background: var(--ink); color: var(--paper) }
+
+/* 2: indicators */
+.grid { left: 60px; top: 424px; width: 880px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.tile { height: 226px; border-radius: 28px; padding: 20px 30px 18px; background: var(--tile); display: flex; flex-direction: column; justify-content: space-between }
+.tile.minus { background: var(--orange) }
+.tile.plus { background: var(--green); color: var(--paper) }
+.row { display: flex; justify-content: space-between; align-items: baseline }
+.key { display: inline-block; width: 30px; height: 30px; border-radius: 8px; margin-right: 12px; vertical-align: -3px }
+
+/* 4: bars */
+.bar { height: 130px; display: flex; align-items: center; padding-left: 64px; font-size: 54px; background: var(--ink); color: var(--paper) }
+.bar.top { background: var(--orange); color: var(--ink) }
+
+.pop { animation: pop .5s cubic-bezier(.3,1.5,.5,1) both; animation-delay: var(--d, 0s) }
+.up { animation: up .6s cubic-bezier(.16,1,.3,1) both; animation-delay: var(--d, 0s) }
+.slam { animation: slam .5s cubic-bezier(.16,1,.3,1) both; animation-delay: var(--d, 0s) }
+.punch { transform-origin: left bottom; animation: punch .45s cubic-bezier(.2,1.2,.4,1) both }
+.grow { transform-origin: left; animation: grow .9s cubic-bezier(.16,1,.3,1) both; animation-delay: var(--d, 0s) }
+.draw { stroke-dasharray: 1; animation: draw 1.8s cubic-bezier(.4,0,.2,1) .3s both }
+.wipe { animation: wipe 1.8s cubic-bezier(.4,0,.2,1) .3s both }
+@keyframes ticker { to { transform: translateX(-1500px) } }
+@keyframes pop { from { opacity: 0; transform: scale(.3) } }
+@keyframes up { from { opacity: 0; transform: translateY(50px) } }
+@keyframes slam { from { transform: translateX(-1100px) } }
+@keyframes punch { from { transform: scale(1.05) } }
+@keyframes grow { from { transform: scaleX(0) } }
+@keyframes draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
+</style>
+<body>
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations;
+const tag = (cls, style, html, attrs = '') => `<div class="${cls}" style="${style}" ${attrs}>${html}</div>`;
+// data-t marks text that must stay readable; data-fit is the width it may shrink to.
+const text = (cls, style, html, fit = 0) => tag('abs ' + cls, style, html, `data-t ${fit ? `data-fit="${fit}"` : ''}`);
+const tick = '<svg width="38" height="38" viewBox="0 0 38 38"><path d="M6 20 15 29 32 8" fill="none" stroke="currentColor" stroke-width="7"/></svg>';
+const arrow = up => `<svg width="26" height="24" viewBox="0 0 26 24" style="vertical-align:3px;margin-right:8px"><path fill="currentColor" d="${up ? 'M13 0 26 24H0Z' : 'M13 24 0 0H26Z'}"/></svg>`;
+
+function frame(background, color, inner, ticker) {
+  return `<section class="scene" style="background:${background};color:${color}">
+    ${tag('abs head', '', `<span>美股风险温度</span><span>${D.date_label}</span>`)}
+    ${inner}
+    ${text('foot', '', '仅供参考，不构成投资建议')}
+    ${ticker ? tag('abs ticker ' + ticker.cls, `color:${ticker.color}`, '美股风险温度　每天收盘后更新　'.repeat(4)) : ''}
+  </section>`;
+}
+
+function sceneSignals() {
+  const r = D.risk, o = D.opportunity;
+  const bg = { 高: 'var(--orange)', 中: 'var(--yellow)', 低: 'var(--mint)' }[r.level];
+  const check = (on, label, top, d) => text(`check up ${on ? 'on' : ''}`, `top:${top}px;--d:${d}s`, `<i style="color:${bg}">${on ? tick : ''}</i><span>${label}</span>`, 376);
+  return frame(bg, 'var(--ink)', `
+    ${text('title', '', '今天美股风险', 900)}
+    ${text('level punch', '', r.level)}
+    ${check(r.below_200d, '跌破200日线', 570, .25)}
+    ${check(r.vix_stressed, '恐慌指数偏高', 680, .35)}
+    ${text('up', 'left:640px;top:806px;font-size:44px;--d:.45s', r.compare, 376)}
+    ${tag('abs slab slam', '--d:.6s', '')}
+    ${text('slam', 'left:64px;top:1070px;font-size:60px;color:var(--yellow);--d:.6s', '机会')}
+    ${text('slam', 'left:52px;top:1160px;font-size:200px;line-height:1.1;color:var(--paper);--d:.6s', o.level)}
+    ${text('up', 'left:400px;top:1086px;font-size:44px;color:var(--yellow);--d:.85s', '今日看点')}
+    ${text('up', 'left:396px;top:1142px;font-size:92px;line-height:1.15;color:var(--paper);--d:.85s', D.highlight.title, 540)}
+    ${text('up', 'left:400px;top:1262px;font-size:46px;color:var(--paper);--d:.85s', D.highlight.detail, 540)}
+    ${text('up', 'left:400px;top:1334px;font-size:38px;color:#b9ae9a;--d:.85s', o.compare, 540)}
+  `, { cls: 'outline', color: bg });
+}
+
+function sceneIndicators() {
+  const tiles = D.indicators.map((x, i) => `<div class="tile pop ${x.tone}" style="--d:${(.08 + i * .08).toFixed(2)}s">
+    <div class="row" style="font-size:44px"><span data-t data-fit="260">${x.name}</span><span data-t>${x.state}</span></div>
+    <div class="row"><span data-t style="font-size:108px;line-height:1.05;letter-spacing:-3px">${x.value}</span>
+    <span data-t style="font-size:38px">${x.direction ? arrow(x.direction > 0) : ''}${x.compare}</span></div></div>`).join('');
+  return frame('var(--sand)', 'var(--ink)', `
+    ${text('title slam', '', D.indicators_title, 900)}
+    ${tag('abs grid', '', tiles)}
+    ${text('up', 'left:64px;top:1390px;font-size:38px;--d:.9s', '<span class="key" style="background:var(--green)"></span>给机会加分<span class="key" style="background:var(--orange);margin-left:44px"></span>给机会减分', 860)}
+  `, { cls: '', color: '#dcd2bd' });
+}
+
+function sceneTrend() {
+  const t = D.trend, w = 1000, h = 420, all = t.close.concat(t.sma200);
+  const lo = Math.min(...all), hi = Math.max(...all), n = t.close.length;
+  const X = i => i / (n - 1) * w, Y = v => h - (v - lo) / (hi - lo) * h;
+  const path = a => a.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
+  const line = path(t.close), ex = X(n - 1), ey = Y(t.close[n - 1]);
+  const months = t.months.map(([label, i]) => `<text x="${X(i)}" y="478" text-anchor="middle" font-size="38" fill="#fff8ea">${label}</text>`).join('');
+  const chart = `<svg class="abs" style="left:0;top:900px" width="1080" height="1020"><g transform="translate(0 40)">
+    <path class="wipe" d="${line}L1080 ${ey}L1080 1000L0 1000Z" fill="var(--navy)"/>
+    <path class="wipe" d="${path(t.sma200)}" fill="none" stroke="#fff8ea" stroke-width="7" stroke-dasharray="20 14"/>
+    <path class="draw" pathLength="1" d="${line}" fill="none" stroke="var(--yellow)" stroke-width="13" stroke-linejoin="round"/>
+    <circle class="pop" style="--d:2s;transform-origin:${ex}px ${ey}px" cx="${ex}" cy="${ey}" r="25" fill="#fff8ea" stroke="var(--navy)" stroke-width="7"/>${months}</g></svg>`;
+  return frame('var(--blue)', 'var(--paper)', `
+    ${chart}
+    ${text('title slam', '', t.title, 900)}
+    ${text('up', 'left:50px;top:396px;font-size:330px;line-height:1.1;letter-spacing:-8px;color:var(--yellow);--d:.1s', t.gap, 900)}
+    ${text('up', 'left:64px;top:764px;font-size:50px;--d:.2s', t.detail, 880)}
+    ${text('up', 'left:64px;top:838px;font-size:38px;--d:.3s', '<svg width="66" height="14" style="vertical-align:9px;margin-right:14px"><path d="M0 7H66" stroke="#ffd21f" stroke-width="12"/></svg>QQQ<svg width="74" height="14" style="vertical-align:9px;margin:0 14px 0 48px"><path d="M0 7H74" stroke="#fff8ea" stroke-width="7" stroke-dasharray="20 7"/></svg>200日均线', 880)}
+  `, null);
+}
+
+function sceneBars() {
+  const b = D.bars, max = Math.max(...b.items.map(x => x.value));
+  const rows = b.items.map((x, i) => `<div style="height:${b.row}px;display:flex;align-items:center">
+    <div class="bar grow ${x.accent ? 'top' : ''}" style="--d:${(.1 + i * .09).toFixed(2)}s;width:${(x.value / max * 740).toFixed(1)}px;height:${b.row - 18}px"><span data-t data-fit="${Math.floor(x.value / max * 740 - 84)}" style="white-space:nowrap">${x.label}</span></div>
+    <span class="pop" data-t style="--d:${(.6 + i * .09).toFixed(2)}s;font-size:92px;margin-left:24px">${x.text}${x.note ? `<span style="font-size:48px;margin-left:18px">${x.note}</span>` : ''}</span></div>`).join('');
+  return frame('var(--yellow)', 'var(--ink)', `
+    ${text('title slam', '', b.title, 900)}
+    ${text('up', 'left:64px;top:410px;font-size:44px;--d:.1s', b.subtitle, 860)}
+    ${tag('abs', 'left:0;top:490px', rows)}
+    ${text('up', 'left:64px;top:1370px;font-size:54px;--d:1.2s', '指标怎么看？点相关视频', 860)}
+  `, { cls: 'outline', color: 'var(--yellow)' });
+}
+
+document.body.innerHTML = sceneSignals() + sceneIndicators() + sceneTrend() + sceneBars();
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    a.currentTime = (a.effect.target.closest('.ticker') ? t : t - start) * 1000;
+  });
+};
+
+// Shrink text to its slot, then report anything outside the Shorts-safe column or overlapping.
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    while (e.getBoundingClientRect().width > +e.dataset.fit && size > 24) e.style.fontSize = `${--size}px`;
+  });
+  const problems = [];
+  scenes.forEach((scene, k) => {
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange(); range.selectNodeContents(e);
+      const r = range.getBoundingClientRect(), trim = r.height * .12;
+      return { name: e.textContent.trim().slice(0, 14), l: r.left, r: r.right, t: r.top + trim, b: r.bottom - trim };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1024 || a.b > 1500) problems.push(`scene ${k + 1}: "${a.name}" leaves the safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.b)})`);
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+      });
+    });
+  });
+  return problems;
+};
+</script>

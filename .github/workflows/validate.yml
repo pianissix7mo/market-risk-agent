@@ -9,6 +9,8 @@ on:
       - "generate_daily_short.py"
       - "youtube_upload.py"
       - "requirements.lock"
+      - "templates/**"
+      - "assets/**"
       - "tests/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
@@ -21,6 +23,8 @@ on:
       - "generate_daily_short.py"
       - "youtube_upload.py"
       - "requirements.lock"
+      - "templates/**"
+      - "assets/**"
       - "tests/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
@@ -59,10 +63,8 @@ jobs:
           import generate_media
           import daily_risk
 
-          assert generate_media.pct(100.0) == "P100"
-          assert generate_media.pct(0.0) == "P0"
           assert not hasattr(generate_media, "vol_signal")
-          assert not hasattr(generate_media, "qqq_signal")
+          assert not hasattr(generate_media, "risk_signal")
 
           url, sha = daily_risk._latest_pe_source()
           assert len(sha) == 40, sha
@@ -73,5 +75,6 @@ jobs:
           assert qqq["signal"] in {"偏买", "中立", "偏卖"}
           assert qqq["forward_pe"] is not None
           assert qqq["forward_pe_coverage"] is not None
+          assert any(x["etf"] == "QQQ" for x in valuation["etfs"]), valuation["etfs"]
           print("Market Risk lightweight validation passed.")
           PY

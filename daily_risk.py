@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from io import BytesIO
 import html, json, os, re, sys, threading, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr,
+    USMemorialDay, USPresidentsDay, USThanksgivingDay, nearest_workday, sunday_to_monday,
+)
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -25,6 +30,32 @@ MIN_QQQ_PE_COVERAGE = 0.50
 MIN_AVAILABLE_INDICATORS = 6
 QQQ_PE_ATTEMPTS = 6
 QQQ_PE_RETRY_SECONDS = 60
+
+# Risk light: how rough the ride is likely to be. Backtested 2002-2026 on QQQ, the
+# chance of a >=10% drawdown within 60 sessions was 13% / 21% / 35% for 0 / 1 / 2 points.
+RISK_LEVELS = ("低", "中", "高")
+TREND_DAYS = 200
+VIX_STRESS_PERCENTILE = 75
+RECORD_HORIZON = 60
+RECORD_DROP_PCT = -10.0
+
+# Forward PE only votes once there is a year of history to rank it against, and never
+# on a reading that jumps away from its own recent median (upstream data glitch).
+MIN_PE_HISTORY = 252
+MAX_PE_JUMP = 0.12
+ETF_NAMES = {"MAGS": "科技七巨头", "QQQ": "纳指100", "OEF": "标普100", "XLK": "科技板块", "SPMO": "动量股", "SOXX": "半导体"}
+
+# Plain-language state per indicator, keyed by its contrarian signal.
+STATES = {
+    "vix": {"偏买": "恐慌", "偏卖": "平静"},
+    "vxn": {"偏买": "恐慌", "偏卖": "平静"},
+    "equity_put_call": {"偏买": "避险", "偏卖": "乐观"},
+    "fear_greed": {"偏买": "恐惧", "偏卖": "贪婪"},
+    "aaii_sentiment": {"偏买": "悲观", "偏卖": "乐观"},
+    "gold_copper_ratio": {"偏买": "避险", "偏卖": "进取"},
+    "treasury_10y": {"偏买": "低位", "偏卖": "高位"},
+    "forward_pe": {"偏买": "便宜", "偏卖": "偏贵"},
+}
 
 
 def make_session():
@@ -72,8 +103,43 @@ def market_now(now=None):
     return now.astimezone(MARKET_TZ)
 
 
+class _NyseCalendar(AbstractHolidayCalendar):
+    rules = [
+        Holiday("New Year", month=1, day=1, observance=sunday_to_monday),
+        USMartinLutherKingJr, USPresidentsDay, GoodFriday, USMemorialDay,
+        Holiday("Juneteenth", month=6, day=19, start_date="2022-06-19", observance=nearest_workday),
+        Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
+        USLaborDay, USThanksgivingDay,
+        Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+    ]
+
+
+@lru_cache(maxsize=None)
+def _nyse_holidays(year):
+    days = _NyseCalendar().holidays(f"{year}-01-01", f"{year}-12-31")
+    return frozenset(d.date() for d in days)
+
+
+def is_session(day):
+    """Regular NYSE session. ^VIX and futures also print bars on some US holidays."""
+    return day.weekday() < 5 and day not in _nyse_holidays(day.year)
+
+
+def session_on_or_before(day):
+    while not is_session(day):
+        day -= timedelta(days=1)
+    return day
+
+
+def is_last_session_of_week(day):
+    nxt = day + timedelta(days=1)
+    while not is_session(nxt):
+        nxt += timedelta(days=1)
+    return nxt.isocalendar()[:2] != day.isocalendar()[:2]
+
+
 def latest_completed_bar_cutoff(now=None):
-    """Latest calendar date whose US cash market session can be complete.
+    """Latest date whose US cash market session can be complete.
 
     Before 16:00 Eastern on a weekday, pre-market/intraday bars for today
     (notably ^VIX global hours and 24h futures GC=F/HG=F) are incomplete and
@@ -83,13 +149,13 @@ def latest_completed_bar_cutoff(now=None):
     """
     dt = market_now(now)
     if dt.weekday() < 5 and dt.hour < 16:
-        return dt.date() - timedelta(days=1)
-    return dt.date()
+        return session_on_or_before(dt.date() - timedelta(days=1))
+    return session_on_or_before(dt.date())
 
 
 def filter_completed_bars(series, now=None):
     cutoff = latest_completed_bar_cutoff(now)
-    return series[series.index.date <= cutoff]
+    return series[[d <= cutoff and is_session(d) for d in series.index.date]]
 
 
 def num(value):
@@ -100,12 +166,26 @@ def num(value):
         return None
 
 
-def close_series(symbol, now=None, attempts=3, retry_seconds=2.0):
+def _closing_quote(ticker, session_day):
+    """Official close from quote metadata, for when Yahoo's daily bar is still blank."""
+    meta = ticker.get_history_metadata() or {}
+    stamp, price = meta.get("regularMarketTime"), num(meta.get("regularMarketPrice"))
+    if isinstance(stamp, datetime):
+        stamp = stamp.timestamp()
+    if price is None or not isinstance(stamp, (int, float)):
+        return None
+    at = datetime.fromtimestamp(stamp, tz=timezone.utc).astimezone(MARKET_TZ)
+    return price if at.date() == session_day and at.hour >= 16 else None
+
+
+def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", session_day=None):
+    """Completed-session closes. With session_day, that session's close must be present."""
     last_error = None
     attempts = max(1, int(attempts))
     for attempt in range(1, attempts + 1):
         try:
-            df = yf.Ticker(symbol).history(period="5y", interval="1d", auto_adjust=False, actions=False)
+            ticker = yf.Ticker(symbol)
+            df = ticker.history(period=period, interval="1d", auto_adjust=False, actions=False)
             if df.empty or "Close" not in df:
                 raise RuntimeError(f"No price data returned for {symbol}")
             s = pd.to_numeric(df["Close"], errors="coerce").dropna()
@@ -120,6 +200,11 @@ def close_series(symbol, now=None, attempts=3, retry_seconds=2.0):
             s = filter_completed_bars(s.sort_index(), now=now)
             if s.empty:
                 raise RuntimeError(f"No completed-session closes returned for {symbol}")
+            if session_day and s.index[-1].date() < session_day:
+                price = _closing_quote(ticker, session_day)
+                if price is None:
+                    raise RuntimeError(f"{symbol} close for {session_day} is not available yet")
+                s.loc[pd.Timestamp(session_day)] = price
             return s
         except Exception as exc:
             last_error = exc
@@ -134,6 +219,23 @@ def pct(s, years):
     if s.empty: return None
     w = s[s.index >= s.index.max() - pd.DateOffset(years=years)]
     return None if w.empty else round(float((w <= float(s.iloc[-1])).mean() * 100), 2)
+
+
+def ranked_metric(s, signal_fn):
+    """Latest value, percentiles and signal, plus the same reading one session earlier."""
+    p3 = pct(s, 3)
+    signal, explanation = signal_fn(p3)
+    before = s.iloc[:-1]
+    prev_p3 = pct(before, 3) if len(before) else None
+    return {
+        "value": round(float(s.iloc[-1]), 4),
+        "percentile_1y": pct(s, 1), "percentile_3y": p3, "percentile_5y": pct(s, 5),
+        "date": s.index[-1].date().isoformat(),
+        "signal": signal, "explanation": explanation,
+        "previous": None if prev_p3 is None else {
+            "value": round(float(before.iloc[-1]), 4), "percentile_3y": prev_p3, "signal": signal_fn(prev_p3)[0],
+        },
+    }
 
 
 def ratio_series(a, b, now=None):
@@ -186,19 +288,19 @@ def treasury_signal(rank):
     return "中立", "10年美债收益率位于过去3年中性区间"
 
 
-def qqq_pe_signal(v):
-    if v is None: return "中立", "纳斯达克100 Forward PE缺少数据"
-    if v <= 22: return "偏买", "纳斯达克100 Forward PE偏低，估值相对便宜"
-    if v >= 30: return "偏卖", "纳斯达克100 Forward PE偏高，估值相对偏贵"
-    return "中立", "纳斯达克100 Forward PE处于中性区间"
+def qqq_pe_signal(rank):
+    if rank is None: return "中立", "纳斯达克100 Forward PE缺少历史分位数据"
+    if rank <= 25: return "偏买", "纳斯达克100 Forward PE位于有记录以来低位，估值相对便宜"
+    if rank >= 75: return "偏卖", "纳斯达克100 Forward PE位于有记录以来高位，估值相对偏贵"
+    return "中立", "纳斯达克100 Forward PE位于有记录以来中性区间"
 
 
-def fetch_put_call(max_date=None, now=None):
+def _put_call_on_or_before(max_date=None, now=None, lookback=11):
     errors = []
     anchor = max_date or latest_completed_bar_cutoff(now)
-    for back in range(11):
+    for back in range(lookback):
         d = anchor - timedelta(days=back)
-        if d.weekday() >= 5:
+        if not is_session(d):
             continue
         try:
             text = html.unescape(re.sub(r"<[^>]+>", " ", get(f"https://www.cboe.com/us/options/market_statistics/daily/?dt={d.isoformat()}").text))
@@ -209,6 +311,18 @@ def fetch_put_call(max_date=None, now=None):
             errors.append(f"{d}: ratio not found")
         except Exception as exc: errors.append(f"{d}: {exc}")
     raise RuntimeError(" | ".join(errors[-3:]))
+
+
+def fetch_put_call(max_date=None, now=None):
+    item = _put_call_on_or_before(max_date, now)
+    try:
+        prior = session_on_or_before(date.fromisoformat(item["date"]) - timedelta(days=1))
+        before = _put_call_on_or_before(prior, lookback=1)
+        item["previous"] = {"value": before["value"], "signal": before["signal"]}
+    except Exception as exc:  # the day-over-day arrow is optional
+        print(f"Put/Call previous session unavailable: {exc}", flush=True)
+        item["previous"] = None
+    return item
 
 
 def fetch_fear_greed(now=None):
@@ -228,7 +342,9 @@ def fetch_fear_greed(now=None):
     else:
         as_of = market_now(now).date().isoformat()
     value = round(float(item["score"]), 2); signal, explanation = fgi_signal(value)
-    return {"value": value, "rating": str(item.get("rating", "")), "date": as_of, "source": "CNN Fear & Greed", "signal": signal, "explanation": explanation}
+    before = num(item.get("previous_close"))
+    previous = None if before is None else {"value": round(before, 2), "signal": fgi_signal(before)[0]}
+    return {"previous": previous, "value": value, "rating": str(item.get("rating", "")), "date": as_of, "source": "CNN Fear & Greed", "signal": signal, "explanation": explanation}
 
 
 def plain_text(raw):
@@ -278,14 +394,59 @@ def fetch_aaii(now=None):
 
 
 def fetch_gold_copper(now=None):
-    s = ratio_series("GC=F", "HG=F", now=now); p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5); signal, explanation = gold_copper_signal(p3)
-    return {"value": round(float(s.iloc[-1]), 4), "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance GC=F / HG=F", "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5, "signal": signal, "explanation": explanation, "note": "绝对值受期货报价单位影响，综合判断只使用历史百分位。"}
+    return {**ranked_metric(ratio_series("GC=F", "HG=F", now=now), gold_copper_signal), "source": "Yahoo Finance GC=F / HG=F", "note": "绝对值受期货报价单位影响，综合判断只使用历史百分位。"}
 
 
 def fetch_treasury(now=None):
     raw = close_series("^TNX", now=now); s = raw / 10 if float(raw.tail(60).median()) > 20 else raw
-    p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5); signal, explanation = treasury_signal(p3)
-    return {"value": round(float(s.iloc[-1]), 4), "unit": "percent", "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance ^TNX", "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5, "signal": signal, "explanation": explanation}
+    return {**ranked_metric(s, treasury_signal), "unit": "percent", "source": "Yahoo Finance ^TNX"}
+
+
+def fetch_trend(session_day, now=None):
+    """QQQ against its 200-day average, with one year of chart points."""
+    s = close_series("QQQ", now=now, session_day=session_day, attempts=6, retry_seconds=20)
+    s = s[s.index.date <= session_day]
+    average = s.rolling(TREND_DAYS).mean()
+    if pd.isna(average.iloc[-2]):
+        raise RuntimeError(f"QQQ has too little history for a {TREND_DAYS}-day average")
+    close, sma = float(s.iloc[-1]), float(average.iloc[-1])
+    chart = pd.DataFrame({"close": s, "sma": average}).dropna().tail(252)
+    return {
+        "symbol": "QQQ", "source": "Yahoo Finance", "date": s.index[-1].date().isoformat(),
+        "close": round(close, 2), "sma200": round(sma, 2),
+        "gap_pct": round((close / sma - 1) * 100, 2),
+        "change_1d_pct": round((close / float(s.iloc[-2]) - 1) * 100, 2),
+        "drawdown_pct": round((close / float(s.tail(252).max()) - 1) * 100, 2),
+        "below": close < sma,
+        "previous_below": bool(s.iloc[-2] < average.iloc[-2]),
+        "chart": {
+            "dates": [d.date().isoformat() for d in chart.index],
+            "close": [round(float(x), 2) for x in chart["close"]],
+            "sma200": [round(float(x), 2) for x in chart["sma"]],
+        },
+    }
+
+
+def risk_record(qqq, vix):
+    """What QQQ did after each risk level, recomputing today's rule over full history."""
+    rank = vix.rolling("1096D", min_periods=600).apply(lambda w: (w <= w[-1]).mean() * 100, raw=True)
+    average = qqq.rolling(TREND_DAYS).mean()
+    frame = pd.DataFrame({"qqq": qqq, "average": average, "rank": rank}).dropna(subset=["qqq"])
+    lowest = frame["qqq"][::-1].rolling(RECORD_HORIZON).min()[::-1].shift(-1)
+    frame["drop"] = (lowest / frame["qqq"] - 1) * 100
+    frame = frame.dropna()
+    points = (frame["qqq"] < frame["average"]).astype(int) + (frame["rank"] >= VIX_STRESS_PERCENTILE).astype(int)
+    levels = []
+    for value, level in enumerate(RISK_LEVELS):
+        drops = frame.loc[points == value, "drop"]
+        if len(drops) < 100:
+            raise RuntimeError(f"Too few sessions at risk level {level}: {len(drops)}")
+        levels.append({"level": level, "sessions": len(drops), "drop_probability": round(float((drops <= RECORD_DROP_PCT).mean() * 100), 1)})
+    return {"since": frame.index[0].year, "horizon": RECORD_HORIZON, "drop_pct": RECORD_DROP_PCT, "levels": levels}
+
+
+def fetch_risk_record(now=None):
+    return risk_record(close_series("QQQ", now=now, period="max"), close_series("^VIX", now=now, period="max"))
 
 
 def _coverage(value):
@@ -297,7 +458,8 @@ def _coverage(value):
         return None
     if value > 1.5:
         value /= 100.0
-    return round(value, 4) if 0 <= value <= 1.0 else None
+    # Rounded holding weights can add up to slightly more than 100%.
+    return round(min(value, 1.0), 4) if value <= 1.05 else None
 
 
 def _env_int(name, default, minimum=1):
@@ -332,6 +494,25 @@ def _latest_pe_source():
         raise RuntimeError("Latest ETF_PE_history.xlsx commit is missing a SHA")
     url = f"https://raw.githubusercontent.com/{PE_REPO}/{sha}/{PE_PATH}"
     return url, sha
+
+
+def _pe_jumped(history):
+    recent = history.iloc[-6:-1]
+    return len(recent) >= 3 and abs(float(history.iloc[-1]) / float(recent.median()) - 1) > MAX_PE_JUMP
+
+
+def _etf_valuations(df, day):
+    """Same-session forward PE per ETF, dearest first. Glitchy or thin readings are left out."""
+    items = []
+    for etf, name in ETF_NAMES.items():
+        rows = df[(df["ETF"] == etf) & (df["Date"] <= day)].dropna(subset=["Forward PE"]).sort_values("Date")
+        if rows.empty or rows.iloc[-1]["Date"] != day or _pe_jumped(rows["Forward PE"]):
+            continue
+        coverage = _coverage(rows.iloc[-1]["Forward PE coverage"])
+        if coverage is None or coverage < MIN_QQQ_PE_COVERAGE:
+            continue
+        items.append({"etf": etf, "name": name, "forward_pe": num(rows.iloc[-1]["Forward PE"])})
+    return sorted(items, key=lambda x: -x["forward_pe"])
 
 
 def _fetch_qqq_pe_once(market_date=None):
@@ -384,8 +565,18 @@ def _fetch_qqq_pe_once(market_date=None):
         )
 
     row_date_text = row_date.isoformat()
-    signal, explanation = qqq_pe_signal(forward_pe)
+    history = rows["Forward PE"].dropna()
+    rank = round(float((history <= forward_pe).mean() * 100), 2)
+    suspect = _pe_jumped(history)
+    scored = len(history) >= MIN_PE_HISTORY and not suspect
+    signal, explanation = qqq_pe_signal(rank)
+    previous = None
+    if len(history) > 1:
+        earlier = history.iloc[:-1]
+        prev_rank = float((earlier <= earlier.iloc[-1]).mean() * 100)
+        previous = {"value": round(float(earlier.iloc[-1]), 4), "signal": qqq_pe_signal(prev_rank)[0]}
     return {
+        "etfs": _etf_valuations(df, row["Date"]),
         "nasdaq100": {
             "market": "纳斯达克100",
             "trailing_pe": trailing_pe,
@@ -399,6 +590,11 @@ def _fetch_qqq_pe_once(market_date=None):
             "date": row_date_text,
             "source": "weekly-etf-report / ETF_PE_history.xlsx",
             "source_commit": source_commit,
+            "history_percentile": rank,
+            "history_sessions": len(history),
+            "suspect": suspect,
+            "scored": scored,
+            "previous": previous,
             "signal": signal,
             "explanation": explanation,
         }
@@ -449,7 +645,7 @@ def _iso_date(value):
         return None
 
 
-def validate_publish_quality(market_date, vol, macro, valuation, now=None):
+def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None):
     """Block publication when too much of the market snapshot is missing or stale."""
     market_day = _iso_date(market_date)
     if market_day is None:
@@ -473,10 +669,11 @@ def validate_publish_quality(market_date, vol, macro, valuation, now=None):
         "Gold/Copper": (macro.get("gold_copper_ratio", {}).get("value"), macro.get("gold_copper_ratio", {}).get("date"), 4),
         "10Y Treasury": (macro.get("treasury_10y", {}).get("value"), macro.get("treasury_10y", {}).get("date"), 4),
         "QQQ Forward PE": (qqq.get("forward_pe"), qqq.get("forward_pe_date") or qqq.get("date"), 4),
+        "QQQ 200-day trend": (trend.get("sma200"), trend.get("date"), 0),
     }
 
     available = {name: value is not None for name, (value, _date, _lag) in metrics.items()}
-    required = ["VIX", "VXN", "10Y Treasury", "QQQ Forward PE"]
+    required = ["VIX", "VXN", "10Y Treasury", "QQQ Forward PE", "QQQ 200-day trend"]
     missing_required = [name for name in required if not available[name]]
     if missing_required:
         raise RuntimeError("Missing required indicators: " + ", ".join(missing_required))
@@ -522,31 +719,109 @@ def validate_publish_quality(market_date, vol, macro, valuation, now=None):
     }
 
 
-def overall(vol, macro, valuation):
-    details = []
-    for key in ["vix", "vxn"]:
-        item = vol[key]
-        details.append({"indicator": item["label"], "signal": item["signal"], "reason": item["explanation"], "included": item["value"] is not None})
-    for key, label in [("equity_put_call", "Equity Put/Call Ratio"), ("fear_greed", "Fear & Greed Index"), ("aaii_sentiment", "AAII Bull-Bear Spread"), ("gold_copper_ratio", "Gold / Copper Ratio"), ("treasury_10y", "10Y Treasury Yield")]:
-        item = macro[key]; available = item.get("bull_bear_spread") is not None if key == "aaii_sentiment" else item.get("value") is not None
-        details.append({"indicator": label, "signal": item["signal"], "reason": item["explanation"], "included": available})
+def risk_signal(vix_rank, below_trend):
+    stressed = vix_rank is not None and vix_rank >= VIX_STRESS_PERCENTILE
+    return RISK_LEVELS[int(bool(below_trend)) + int(stressed)], stressed
+
+
+def _opportunity(signals):
+    score = sum(s == "偏买" for s in signals.values()) - sum(s == "偏卖" for s in signals.values())
+    return "高" if score >= 2 else "低" if score <= -2 else "中", score
+
+
+def build_signals(vol, macro, valuation, trend):
+    """Two separate readings: risk (will it be rough?) and opportunity (is fear priced in?).
+
+    They often rise together: panic is dangerous now and tends to pay later.
+    """
     qqq = valuation["nasdaq100"]
-    details.append({"indicator": "纳斯达克100 Forward PE", "signal": qqq["signal"], "reason": qqq["explanation"], "included": qqq["forward_pe"] is not None})
-    valid = [x for x in details if x["included"]]; buy = sum(x["signal"] == "偏买" for x in valid); neutral = sum(x["signal"] == "中立" for x in valid); sell = sum(x["signal"] == "偏卖" for x in valid); score = buy - sell
-    return {"result": "偏买" if score >= 2 else "偏卖" if score <= -2 else "中立", "score": score, "buy_count": buy, "neutral_count": neutral, "sell_count": sell, "available_count": len(valid), "missing_count": len(details) - len(valid), "details": details, "method_note": "VIX、VXN、Put/Call、Fear & Greed、AAII及Gold/Copper采用反向情绪信号；10Y Treasury采用方向信号；估值只读取QQQ的PE与Forward PE。", "disclaimer": "仅供参考，不构成任何投资建议。"}
+    vix, vxn = vol["vix"], vol["vxn"]
+    votes, prev_votes = {}, {}
+
+    # VIX and VXN agree on ~85% of days, so together they cast one vote.
+    votes["volatility"] = vol_signal("VIX/VXN", (vix["percentile_3y"] + vxn["percentile_3y"]) / 2)[0]
+    if vix.get("previous") and vxn.get("previous"):
+        prev_votes["volatility"] = vol_signal("VIX/VXN", (vix["previous"]["percentile_3y"] + vxn["previous"]["percentile_3y"]) / 2)[0]
+    others = {key: macro[key] for key in ("equity_put_call", "fear_greed", "aaii_sentiment", "gold_copper_ratio", "treasury_10y")}
+    if qqq.get("scored"):
+        others["forward_pe"] = qqq
+    for key, item in others.items():
+        value = item.get("bull_bear_spread") if key == "aaii_sentiment" else item.get("forward_pe") if key == "forward_pe" else item.get("value")
+        if value is None:
+            continue
+        votes[key] = item["signal"]
+        prev_votes[key] = (item.get("previous") or item)["signal"]
+
+    level, score = _opportunity(votes)
+    prev_level = _opportunity(prev_votes)[0] if len(prev_votes) == len(votes) else None
+    risk, stressed = risk_signal(vix["percentile_3y"], trend["below"])
+    prev_risk = risk_signal(vix["previous"]["percentile_3y"], trend["previous_below"])[0] if vix.get("previous") else None
+    return {
+        "risk": {"level": risk, "previous_level": prev_risk, "below_200d": bool(trend["below"]), "vix_stressed": stressed},
+        "opportunity": {
+            "level": level, "previous_level": prev_level, "score": score, "votes": votes,
+            "plus_count": sum(v == "偏买" for v in votes.values()), "minus_count": sum(v == "偏卖" for v in votes.values()),
+        },
+        "method_note": "风险=QQQ是否低于200日均线+VIX是否处于过去3年高位(P75)。机会=反向情绪与估值投票，VIX/VXN合并为一票；Forward PE满252个交易日历史后才计分。",
+        "disclaimer": "仅供参考，不构成任何投资建议。",
+    }
+
+
+def build_indicators(vol, macro, valuation):
+    """Eight display-ready readings with plain-language state and the prior session's value."""
+    qqq, aaii = valuation["nasdaq100"], macro["aaii_sentiment"]
+    specs = [
+        ("vix", "VIX", vol["vix"], vol["vix"]["value"], 1, ""),
+        ("vxn", "VXN", vol["vxn"], vol["vxn"]["value"], 1, ""),
+        ("equity_put_call", "看跌看涨比", macro["equity_put_call"], macro["equity_put_call"]["value"], 2, ""),
+        ("fear_greed", "恐惧贪婪", macro["fear_greed"], macro["fear_greed"]["value"], 0, ""),
+        ("aaii_sentiment", "散户多空差", aaii, aaii["bull_bear_spread"], 0, ""),
+        ("gold_copper_ratio", "金铜比", macro["gold_copper_ratio"], macro["gold_copper_ratio"]["value"], 0, ""),
+        ("treasury_10y", "10年美债", macro["treasury_10y"], macro["treasury_10y"]["value"], 2, "%"),
+        ("forward_pe", "纳指远期PE", qqq, qqq["forward_pe"], 1, "x"),
+    ]
+    items = []
+    for key, name, item, value, digits, unit in specs:
+        signal = item["signal"] if value is not None else "中立"
+        scored = value is not None and (key != "forward_pe" or bool(qqq.get("scored")))
+        state = STATES[key].get(signal, "中性") if value is not None else "缺数据"
+        if key == "forward_pe" and item.get("suspect"):
+            state = "待核实"
+        elif key == "forward_pe" and not scored and signal != "中立":
+            state = "低位" if signal == "偏买" else "高位"
+        items.append({
+            "key": key, "name": name, "value": value, "digits": digits, "unit": unit, "state": state,
+            "signal": signal if scored else "中立", "scored": scored,
+            "previous": (item.get("previous") or {}).get("value"), "weekly": key == "aaii_sentiment",
+            "percentile_3y": item.get("percentile_3y"),
+        })
+    return items
+
+
+def build_highlight(signals, indicators, trend):
+    """The one line worth stopping for: a level change, then a new extreme, then the furthest extreme."""
+    risk = signals["risk"]
+    if risk["previous_level"] and risk["previous_level"] != risk["level"]:
+        verb = "升到" if RISK_LEVELS.index(risk["level"]) > RISK_LEVELS.index(risk["previous_level"]) else "降到"
+        return {"kind": "risk_change", "title": f"风险{verb}“{risk['level']}”", "detail": f"昨天还是“{risk['previous_level']}”"}
+    # VXN mirrors VIX, and VIX is the name viewers know.
+    ranked = [x for x in indicators if x["key"] != "vxn" and x["percentile_3y"] is not None and x["value"] is not None]
+    top = max(ranked, key=lambda x: abs(x["percentile_3y"] - 50))
+    rank = top["percentile_3y"]
+    if rank >= 90 or rank <= 10:
+        high = rank >= 50
+        share = min(99, max(1, round(rank if high else 100 - rank)))
+        return {"kind": "extreme", "title": f"{top['name']} {top['value']:.{top['digits']}f}{top['unit']}", "detail": f"比过去3年{share}%的日子都{'高' if high else '低'}"}
+    side = "低" if trend["below"] else "高"
+    return {"kind": "trend", "title": f"QQQ {trend['close']:.0f}", "detail": f"比200日线{side}{abs(trend['gap_pct']):.1f}%"}
 
 
 def _fetch_vol_entry(symbol, label, market, errors, now=None):
     try:
         s = close_series(symbol, now=now)
-        p1, p3, p5 = pct(s, 1), pct(s, 3), pct(s, 5)
-        signal, explanation = vol_signal(label, p3)
         return {
-            "label": label, "market": market, "source_symbol": symbol,
-            "value": round(float(s.iloc[-1]), 4),
-            "percentile_1y": p1, "percentile_3y": p3, "percentile_5y": p5,
-            "date": s.index[-1].date().isoformat(), "source": "Yahoo Finance",
-            "signal": signal, "explanation": explanation,
+            "label": label, "market": market, "source_symbol": symbol, "source": "Yahoo Finance",
+            **ranked_metric(s, lambda rank: vol_signal(label, rank)),
         }
     except Exception as exc:
         errors.append(f"{label} ({symbol}): {exc}")
@@ -568,6 +843,7 @@ def main():
         return 1
 
     market_date = vol["vix"]["date"]
+    session_day = date.fromisoformat(market_date)
     put_call_anchor = min(latest_completed_bar_cutoff(run_now), pd.Timestamp(market_date).date())
 
     # Fetch independent HTTP sources concurrently while Yahoo Finance series run sequentially.
@@ -582,6 +858,11 @@ def main():
         gold_copper = safe("Gold/Copper", lambda: fetch_gold_copper(now=run_now), errors, {"value": None, "date": "", "source": "Yahoo Finance GC=F / HG=F", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"})
         treasury = safe("10Y Treasury", lambda: fetch_treasury(now=run_now), errors, {"value": None, "unit": "percent", "date": "", "source": "Yahoo Finance ^TNX", "percentile_1y": None, "percentile_3y": None, "percentile_5y": None, "signal": "中立", "explanation": "抓取失败"})
 
+        trend = safe("QQQ trend", lambda: fetch_trend(session_day, now=run_now), errors, {})
+        record = None
+        if is_last_session_of_week(session_day):
+            record = safe("Risk record", lambda: fetch_risk_record(now=run_now), errors, None)
+
         macro = {
             "equity_put_call": safe("Equity Put/Call", put_call_future.result, errors, {"value": None, "date": "", "source": "Cboe", "signal": "中立", "explanation": "抓取失败"}),
             "fear_greed": safe("Fear & Greed", fear_greed_future.result, errors, {"value": None, "rating": "", "date": "", "source": "CNN Fear & Greed", "signal": "中立", "explanation": "抓取失败"}),
@@ -593,11 +874,11 @@ def main():
             "QQQ PE history",
             pe_future.result,
             errors,
-            {"nasdaq100": {"market": "纳斯达克100", "trailing_pe": None, "forward_pe": None, "source_symbol": "QQQ", "is_etf_proxy": True, "pe_coverage": None, "forward_pe_coverage": None, "pe_date": "", "forward_pe_date": "", "date": "", "source": "weekly-etf-report / ETF_PE_history.xlsx", "source_commit": None, "signal": "中立", "explanation": "纳斯达克100 Forward PE抓取失败"}},
+            {"nasdaq100": {"market": "纳斯达克100", "trailing_pe": None, "forward_pe": None, "source_symbol": "QQQ", "is_etf_proxy": True, "pe_coverage": None, "forward_pe_coverage": None, "pe_date": "", "forward_pe_date": "", "date": "", "source": "weekly-etf-report / ETF_PE_history.xlsx", "source_commit": None, "signal": "中立", "explanation": "纳斯达克100 Forward PE抓取失败"}, "etfs": []},
         )
 
     try:
-        quality_gate = validate_publish_quality(market_date, vol, macro, valuation, now=run_now)
+        quality_gate = validate_publish_quality(market_date, vol, macro, valuation, trend, now=run_now)
     except Exception as exc:
         errors.append(f"Publish quality gate: {exc}")
         print("ERROR: publication blocked by data-quality gate.", file=sys.stderr)
@@ -605,13 +886,19 @@ def main():
             print(f" - {error}", file=sys.stderr)
         return 1
 
+    signals = build_signals(vol, macro, valuation, trend)
+    indicators = build_indicators(vol, macro, valuation)
     payload = {
         "market_date": market_date,
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "volatility": vol,
         "macro": macro,
         "valuation": valuation,
-        "overall_signal": overall(vol, macro, valuation),
+        "trend": trend,
+        "signals": signals,
+        "indicators": indicators,
+        "highlight": build_highlight(signals, indicators, trend),
+        "risk_record": record,
         "quality_gate": quality_gate,
         "errors": errors,
     }

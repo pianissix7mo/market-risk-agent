@@ -158,6 +158,9 @@ jobs:
           assert quality.get("status") == "pass", quality
           assert int(quality.get("available_count", 0)) >= int(quality.get("minimum_required", 999)), quality
           assert data["valuation"]["nasdaq100"].get("forward_pe") is not None
+          assert data["signals"]["risk"]["level"] in {"低", "中", "高"}, data["signals"]
+          assert data["signals"]["opportunity"]["level"] in {"低", "中", "高"}, data["signals"]
+          assert len(data["indicators"]) == 8
           assert data["valuation"]["nasdaq100"].get("forward_pe_coverage") is not None
           print("Validated JSON, percentile consistency, and publication quality gate.")
           PY
@@ -203,6 +206,10 @@ jobs:
             sudo apt-get install -y --no-install-recommends "${packages[@]}"
           else
             echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
+          fi
+          # GitHub's Ubuntu image ships Chrome; fall back to Playwright's build if it ever stops.
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            python -m playwright install --with-deps chromium
           fi
 
       - name: Generate four cards, metadata, and 16-second Short
@@ -278,10 +285,10 @@ jobs:
 
           - `latest_data.json`
           - `upload_receipt.json`
-          - `media/01_volatility.png`
-          - `media/02_sentiment.png`
-          - `media/03_macro.png`
-          - `media/04_summary.png`
+          - `media/01_signals.png`
+          - `media/02_indicators.png`
+          - `media/03_trend.png`
+          - `media/04_valuation.png`
           - `media/title_description.txt`
           - `media/Market Risk Monitor YYYY-MM-DD.mp4`
           EOF

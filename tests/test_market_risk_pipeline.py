@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import struct
 import tempfile
@@ -13,7 +14,6 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
-from PIL import Image
 
 import daily_risk
 import generate_daily_short
@@ -26,7 +26,7 @@ ET = ZoneInfo("America/New_York")
 
 def _sample_payload(market_date: str = "2026-11-27", qqq_date: str | None = None) -> dict:
     qqq_d = qqq_date or market_date
-    return {
+    data = {
         "market_date": market_date,
         "generated_at": "2026-11-28T03:43:35+00:00",
         "volatility": {
@@ -126,16 +126,34 @@ def _sample_payload(market_date: str = "2026-11-27", qqq_date: str | None = None
                 "explanation": "纳斯达克100 Forward PE偏低，估值相对便宜",
             }
         },
-        "overall_signal": {
-            "result": "偏买",
-            "score": 3,
-            "buy_count": 4,
-            "neutral_count": 3,
-            "sell_count": 1,
-            "available_count": 8,
-            "missing_count": 0,
+        "trend": {
+            "symbol": "QQQ", "source": "Yahoo Finance", "date": market_date,
+            "close": 640.0, "sma200": 686.0, "gap_pct": -6.71, "change_1d_pct": 1.2,
+            "drawdown_pct": -15.8, "below": True, "previous_below": True,
+            "chart": {
+                "dates": [d.date().isoformat() for d in pd.bdate_range(end=market_date, periods=252)],
+                "close": [round(600 + i * 0.4 - (i > 200) * (i - 200), 2) for i in range(252)],
+                "sma200": [round(590 + i * 0.35, 2) for i in range(252)],
+            },
         },
+        "risk_record": None,
     }
+    data["valuation"]["nasdaq100"].update(scored=False, suspect=False, history_percentile=8.0, previous={"value": 16.58, "signal": "偏买"})
+    data["valuation"]["etfs"] = [
+        {"etf": etf, "name": daily_risk.ETF_NAMES[etf], "forward_pe": pe}
+        for etf, pe in (("MAGS", 21.9), ("QQQ", 16.8198), ("OEF", 16.1), ("XLK", 14.4), ("SPMO", 12.6), ("SOXX", 11.9))
+    ]
+    data["volatility"]["vix"]["previous"] = {"value": 25.1, "percentile_3y": 93.0, "signal": "偏买"}
+    data["volatility"]["vxn"]["previous"] = {"value": 34.0, "percentile_3y": 97.6, "signal": "偏买"}
+    return _with_signals(data)
+
+
+def _with_signals(data: dict) -> dict:
+    parts = data["volatility"], data["macro"], data["valuation"]
+    data["signals"] = daily_risk.build_signals(*parts, data["trend"])
+    data["indicators"] = daily_risk.build_indicators(*parts)
+    data["highlight"] = daily_risk.build_highlight(data["signals"], data["indicators"], data["trend"])
+    return data
 
 
 def _mp4_box(box_type: bytes, payload: bytes) -> bytes:
@@ -198,6 +216,8 @@ class DailyRiskTests(unittest.TestCase):
             resp = mock.Mock()
             if "dt=2026-11-27" in url:
                 resp.text = "<td>EQUITY PUT/CALL RATIO</td><td>0.63</td>"
+            elif "dt=2026-11-25" in url:
+                resp.text = "<td>EQUITY PUT/CALL RATIO</td><td>0.54</td>"
             else:
                 resp.text = "No stats"
             return resp
@@ -209,7 +229,9 @@ class DailyRiskTests(unittest.TestCase):
 
         self.assertEqual(result["date"], "2026-11-27")
         self.assertEqual(result["value"], 0.63)
-        self.assertEqual(len(visited), 1)
+        # The comparison goes to Wednesday 11-25: Thursday was Thanksgiving.
+        self.assertEqual(result["previous"], {"value": 0.54, "signal": "偏卖"})
+        self.assertEqual(len(visited), 2)
         self.assertIn("dt=2026-11-27", visited[0])
 
     def test_fetch_fear_greed_converts_utc_timestamp_to_eastern_date(self) -> None:
@@ -281,7 +303,7 @@ class DailyRiskTests(unittest.TestCase):
         data["macro"]["aaii_sentiment"]["date"] = "2026-11-25"
         now_et = datetime(2026, 12, 1, 7, 43, tzinfo=ET)
         gate = daily_risk.validate_publish_quality(
-            "2026-11-30", data["volatility"], data["macro"], data["valuation"], now=now_et
+            "2026-11-30", data["volatility"], data["macro"], data["valuation"], data["trend"], now=now_et
         )
         self.assertEqual(gate["status"], "pass")
         self.assertEqual(gate["source_age_days_vs_market_date"]["QQQ Forward PE"], -1)
@@ -291,7 +313,7 @@ class DailyRiskTests(unittest.TestCase):
         broken["valuation"]["nasdaq100"]["forward_pe"] = None
         with self.assertRaisesRegex(RuntimeError, "QQQ Forward PE"):
             daily_risk.validate_publish_quality(
-                "2026-11-30", broken["volatility"], broken["macro"], broken["valuation"], now=now_et
+                "2026-11-30", broken["volatility"], broken["macro"], broken["valuation"], broken["trend"], now=now_et
             )
 
         # Low coverage must fail closed.
@@ -299,44 +321,133 @@ class DailyRiskTests(unittest.TestCase):
         low_cov["valuation"]["nasdaq100"]["forward_pe_coverage"] = 0.25
         with self.assertRaisesRegex(RuntimeError, "coverage"):
             daily_risk.validate_publish_quality(
-                "2026-11-30", low_cov["volatility"], low_cov["macro"], low_cov["valuation"], now=now_et
+                "2026-11-30", low_cov["volatility"], low_cov["macro"], low_cov["valuation"], low_cov["trend"], now=now_et
             )
 
-    def test_overall_signal_aggregation(self) -> None:
+        # The risk light needs that session's QQQ close, not yesterday's.
+        stale = _sample_payload(market_date="2026-11-30")
+        stale["trend"]["date"] = "2026-11-27"
+        with self.assertRaisesRegex(RuntimeError, "200-day trend is stale"):
+            daily_risk.validate_publish_quality(
+                "2026-11-30", stale["volatility"], stale["macro"], stale["valuation"], stale["trend"], now=now_et
+            )
+
+    def test_holiday_bars_do_not_create_a_market_date(self) -> None:
+        # Yahoo printed a ^VIX bar on Thanksgiving 2026-11-26 while cash equities were closed.
+        series = pd.Series([25.0, 26.8, 24.0], index=pd.to_datetime(["2026-11-25", "2026-11-26", "2026-11-27"]))
+        holiday = daily_risk.filter_completed_bars(series, now=datetime(2026, 11, 26, 17, 0, tzinfo=ET))
+        self.assertEqual(holiday.index[-1].date(), date(2026, 11, 25))
+        after = daily_risk.filter_completed_bars(series, now=datetime(2026, 11, 27, 17, 0, tzinfo=ET))
+        self.assertEqual([d.day for d in after.index], [25, 27])
+        for closed in (date(2026, 4, 3), date(2026, 6, 19), date(2026, 7, 3), date(2026, 12, 25), date(2027, 7, 5)):
+            self.assertFalse(daily_risk.is_session(closed), closed)
+        # 2028-01-01 is a Saturday: NYSE does not observe it on Friday.
+        self.assertTrue(daily_risk.is_session(date(2027, 12, 31)))
+        self.assertTrue(daily_risk.is_last_session_of_week(date(2026, 12, 24)))
+        self.assertFalse(daily_risk.is_last_session_of_week(date(2026, 12, 23)))
+
+    def test_close_series_uses_official_quote_when_daily_bar_is_blank(self) -> None:
+        ticker = mock.Mock()
+        ticker.history.return_value = pd.DataFrame(
+            {"Close": [677.99, float("nan")]}, index=pd.to_datetime(["2026-12-21", "2026-12-22"])
+        )
+        closed = datetime(2026, 12, 22, 16, 0, tzinfo=ET).timestamp()
+        now, day = datetime(2026, 12, 22, 17, 0, tzinfo=ET), date(2026, 12, 22)
+        with mock.patch.object(daily_risk.yf, "Ticker", return_value=ticker):
+            ticker.get_history_metadata.return_value = {"regularMarketTime": closed, "regularMarketPrice": 669.19}
+            series = daily_risk.close_series("QQQ", now=now, session_day=day, retry_seconds=0)
+            self.assertEqual((series.index[-1].date(), float(series.iloc[-1])), (day, 669.19))
+            # An intraday or older quote is not a close.
+            ticker.get_history_metadata.return_value["regularMarketTime"] = closed - 3600
+            with self.assertRaisesRegex(RuntimeError, "not available yet"):
+                daily_risk.close_series("QQQ", now=now, session_day=day, retry_seconds=0)
+
+    def test_coverage_tolerates_rounded_weights(self) -> None:
+        self.assertEqual(daily_risk._coverage(1.0019), 1.0)
+        self.assertEqual(daily_risk._coverage(96.6), 0.966)
+        self.assertIsNone(daily_risk._coverage(1.2))
+
+    def test_forward_pe_glitch_is_flagged_and_etfs_ranked(self) -> None:
+        dates = pd.bdate_range("2026-11-10", periods=8)
+        rows = [
+            {"Date": d, "ETF": etf, "PE Ratio": 26.0, "Forward PE": pe, "PE coverage": 1.0019, "Forward PE coverage": 1.0019}
+            for etf, base, last in (("QQQ", 17.0, 13.3), ("MAGS", 21.0, 21.5), ("SOXX", 12.0, 12.1))
+            for d, pe in zip(dates, [base] * 7 + [last])
+        ]
+        with mock.patch.object(daily_risk, "_latest_pe_source", return_value=("url", "a" * 40)):
+            with mock.patch.object(daily_risk, "get", return_value=mock.Mock(content=b"")):
+                with mock.patch.object(daily_risk.pd, "read_excel", return_value=pd.DataFrame(rows)):
+                    result = daily_risk._fetch_qqq_pe_once()
+        qqq = result["nasdaq100"]
+        self.assertTrue(qqq["suspect"])
+        self.assertFalse(qqq["scored"])
+        self.assertEqual([x["etf"] for x in result["etfs"]], ["MAGS", "SOXX"])
+
+    def test_risk_level_counts_trend_and_vix(self) -> None:
+        self.assertEqual(daily_risk.risk_signal(40, False)[0], "低")
+        self.assertEqual(daily_risk.risk_signal(80, False)[0], "中")
+        self.assertEqual(daily_risk.risk_signal(40, True)[0], "中")
+        self.assertEqual(daily_risk.risk_signal(75, True)[0], "高")
+
+    def test_opportunity_merges_volatility_and_holds_back_forward_pe(self) -> None:
         data = _sample_payload()
-        summary = daily_risk.overall(data["volatility"], data["macro"], data["valuation"])
-        self.assertEqual(summary["result"], "偏买")
-        self.assertEqual(summary["score"], 3)
-        self.assertEqual(summary["buy_count"], 4)
-        self.assertEqual(summary["neutral_count"], 3)
-        self.assertEqual(summary["sell_count"], 1)
+        opportunity = data["signals"]["opportunity"]
+        # VIX+VXN count once, Fear & Greed adds one, 10Y takes one away; PE history is still too short.
+        self.assertEqual((opportunity["score"], opportunity["level"]), (1, "中"))
+        self.assertNotIn("forward_pe", opportunity["votes"])
+        self.assertEqual(data["signals"]["risk"]["level"], "高")
+
+        data["valuation"]["nasdaq100"]["scored"] = True
+        opportunity = _with_signals(data)["signals"]["opportunity"]
+        self.assertEqual((opportunity["score"], opportunity["level"]), (2, "高"))
+
+    def test_highlight_prefers_a_risk_change_over_extremes(self) -> None:
+        data = _sample_payload()
+        self.assertEqual(data["highlight"]["title"], "10年美债 4.94%")
+        data["trend"]["previous_below"] = False
+        self.assertEqual(_with_signals(data)["highlight"]["title"], "风险升到“高”")
+
+    def test_risk_record_measures_later_drawdowns(self) -> None:
+        days = pd.bdate_range("2015-01-01", periods=2600)
+        qqq = pd.Series([100 + 20 * math.sin(i / 90) for i in range(2600)], index=days)
+        vix = pd.Series([20 - 8 * math.sin(i / 90) + (i % 7) for i in range(2600)], index=days)
+        record = daily_risk.risk_record(qqq, vix)
+        self.assertEqual([x["level"] for x in record["levels"]], ["低", "中", "高"])
+        self.assertTrue(all(0 <= x["drop_probability"] <= 100 for x in record["levels"]))
 
 
 class MediaAndShortTests(unittest.TestCase):
-    def test_percentile_formatting_and_caches(self) -> None:
-        self.assertEqual(generate_media.pct(0.0), "P0")
-        self.assertEqual(generate_media.pct(100.0), "P100")
-        self.assertEqual(generate_media.pct(1.19), "P1.2")
-        self.assertEqual(generate_media.pct(98.76), "P98.8")
-        self.assertEqual(generate_media.pct(50.4), "P50")
-        self.assertEqual(generate_media.pct(None), "P--")
-        self.assertIs(generate_media.ft(24, True), generate_media.ft(24, True))
-        self.assertIsNot(generate_media.bg(), generate_media.bg())
+    def test_number_and_date_wording(self) -> None:
+        self.assertEqual(generate_media.number(-0.4, 0), "0")
+        self.assertEqual(generate_media.number(None), "--")
+        self.assertEqual(generate_media.date_label("2026-12-22"), "12月22日 周二")
 
-    def test_render_four_cards_and_validate_layout(self) -> None:
+    def test_render_cards_for_every_risk_level(self) -> None:
+        """Real browser render; generate_media raises on overflow, overlap or a missing font."""
+        high = _sample_payload()
+        low = _sample_payload()
+        low["volatility"]["vix"].update(percentile_3y=8.0, signal="偏卖")
+        low["trend"].update(below=False, previous_below=True, gap_pct=12.34, drawdown_pct=0.0, close=1234.56)
+        low["macro"]["fear_greed"].update(value=None, signal="中立")
+        low["macro"]["aaii_sentiment"].update(bull_bear_spread=28.4, signal="偏卖")
+        low["macro"]["gold_copper_ratio"].update(value=1032.4, previous={"value": 1010.2, "percentile_3y": 80.0, "signal": "偏买"})
+        low["risk_record"] = {
+            "since": 2002, "horizon": 60, "drop_pct": -10.0,
+            "levels": [{"level": x, "sessions": 900, "drop_probability": p} for x, p in (("低", 12.9), ("中", 21.1), ("高", 34.9))],
+        }
+        _with_signals(low)
+        self.assertEqual((high["signals"]["risk"]["level"], low["signals"]["risk"]["level"]), ("高", "低"))
+        for data in (high, low):
+            with tempfile.TemporaryDirectory() as tmp:
+                cards = generate_media.render(data, Path(tmp))
+                generate_daily_short.validate_cards(cards)
+
+    def test_layout_check_blocks_overflowing_text(self) -> None:
         data = _sample_payload()
+        data["indicators"][0]["state"] = "这是一个长到放不下的状态说明文字"
         with tempfile.TemporaryDirectory() as tmp:
-            out_dir = Path(tmp)
-            cards = [out_dir / name for name in generate_daily_short.EXPECTED_CARD_NAMES]
-            generate_media.render_volatility(data, cards[0])
-            generate_media.render_sentiment(data, cards[1])
-            generate_media.render_macro(data, cards[2])
-            generate_media.render_summary(data, cards[3])
-            generate_daily_short.validate_cards(cards)
-            for card in cards:
-                with Image.open(card) as im:
-                    self.assertEqual(im.size, (1080, 1920))
-                    self.assertEqual(im.mode, "RGB")
+            with self.assertRaisesRegex(RuntimeError, "layout check failed"):
+                generate_media.render(data, Path(tmp))
 
     def test_build_title_description_roundtrips_with_youtube_parser(self) -> None:
         data = _sample_payload("2026-11-30")
@@ -347,6 +458,7 @@ class MediaAndShortTests(unittest.TestCase):
             parsed_title, parsed_desc = youtube_upload.parse_metadata(meta_path)
         self.assertEqual(parsed_title, title)
         self.assertIn("#Shorts", parsed_title)
+        self.assertIn("美股风险高、机会中", parsed_title)
         self.assertIn("#Shorts", parsed_desc)
 
     def test_assert_faststart_parses_top_level_mp4_boxes(self) -> None:

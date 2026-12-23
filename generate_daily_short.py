@@ -5,6 +5,7 @@ import json
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -12,17 +13,11 @@ from PIL import Image
 
 import generate_media
 
-FPS = 30
+FPS = generate_media.FPS
 DURATION_SECONDS = 16
-SECONDS_PER_CARD = 4
 REPO_ROOT = Path(__file__).resolve().parent
 MUSIC_FILE = REPO_ROOT / "assets/audio/a_night_alone_16s.mp3"
-EXPECTED_CARD_NAMES = [
-    "01_volatility.png",
-    "02_sentiment.png",
-    "03_macro.png",
-    "04_summary.png",
-]
+EXPECTED_CARD_NAMES = list(generate_media.CARD_NAMES)
 
 
 def run(command: list[str], *, quiet: bool = True) -> None:
@@ -136,19 +131,24 @@ def assert_faststart(path: Path) -> None:
 
 
 def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
-    signal = data["overall_signal"]
+    risk, opportunity = data["signals"]["risk"], data["signals"]["opportunity"]
+    highlight, trend = data["highlight"], data["trend"]
     market_date = str(data["market_date"])
-    result = str(signal["result"])
-    buy = int(signal.get("buy_count", 0))
-    neutral = int(signal.get("neutral_count", 0))
-    sell = int(signal.get("sell_count", 0))
+    day = generate_media.date_label(market_date).split()[0]
 
-    title = f"美股风险信号：{result}｜{market_date} #Shorts"
+    # A level change is already in the headline; repeating the level would read twice.
+    hook = f"{highlight['title']}，{highlight['detail']}"
+    title = f"{hook}｜美股风险{risk['level']}、机会{opportunity['level']}｜{day} #Shorts"
+    side = "低于" if trend["below"] else "高于"
     description = (
-        f"Market Risk Agent | {market_date}\n"
-        f"结论：{result}\n"
-        f"{buy}偏买 / {neutral}中立 / {sell}偏卖\n\n"
-        f"#美股 #NASDAQ #SP500 #VIX #MarketRisk #{result}\n"
+        f"美股风险温度 | {market_date}\n"
+        f"风险：{risk['level']}（QQQ{side}200日均线{abs(trend['gap_pct']):.1f}%，"
+        f"恐慌指数{'处于' if risk['vix_stressed'] else '未到'}3年高位）\n"
+        f"机会：{opportunity['level']}（{opportunity['plus_count']}项加分 / {opportunity['minus_count']}项减分）\n"
+        f"看点：{hook}\n\n"
+        "风险看短期会不会大跌，机会看恐慌和估值是否已经给出好价格，两者可以同时偏高。\n"
+        "仅供参考，不构成投资建议。\n\n"
+        "#美股 #NASDAQ #QQQ #VIX #MarketRisk\n"
     )
     content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
     return title, description, content
@@ -199,47 +199,32 @@ def validate_final_video(path: Path) -> dict[str, Any]:
     }
 
 
-def build_video_with_music(cards: list[Path], output: Path, title: str) -> dict[str, Any]:
-    """Encode the four still cards and music in one ffmpeg pass."""
-    validate_cards(cards)
+def build_video_with_music(frames_dir: Path, output: Path, title: str) -> dict[str, Any]:
+    """Encode the rendered frames and music in one ffmpeg pass."""
+    expected = FPS * DURATION_SECONDS
+    found = len(list(frames_dir.glob("*.jpg")))
+    if found != expected:
+        raise RuntimeError(f"Expected {expected} video frames, got {found}")
     music = ensure_music()
 
-    command = ["ffmpeg", "-y"]
-    for card in cards:
-        command.extend(
-            [
-                "-loop",
-                "1",
-                "-framerate",
-                str(FPS),
-                "-t",
-                str(SECONDS_PER_CARD),
-                "-i",
-                str(card),
-            ]
-        )
-    command.extend(["-i", str(music)])
-
-    video_filters = []
-    for index in range(len(cards)):
-        video_filters.append(
-            f"[{index}:v]trim=duration={SECONDS_PER_CARD},"
-            f"setpts=PTS-STARTPTS,fps={FPS},setsar=1,format=yuv420p[v{index}]"
-        )
-    concat_inputs = "".join(f"[v{index}]" for index in range(len(cards)))
-    filter_complex = ";".join(video_filters) + (
-        f";{concat_inputs}concat=n={len(cards)}:v=1:a=0,"
-        "setsar=1,setdar=9/16[vout]"
-    )
-
+    command = ["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(frames_dir / "%04d.jpg"), "-i", str(music)]
     command.extend(
         [
-            "-filter_complex",
-            filter_complex,
+            "-vf",
+            "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,"
+            "format=yuv420p,setsar=1,setdar=9/16",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
             "-map",
-            "[vout]",
+            "0:v:0",
             "-map",
-            f"{len(cards)}:a:0",
+            "1:a:0",
             "-c:v",
             "libx264",
             "-profile:v",
@@ -251,7 +236,7 @@ def build_video_with_music(cards: list[Path], output: Path, title: str) -> dict[
             "-preset",
             "medium",
             "-crf",
-            "23",
+            "20",
             "-c:a",
             "aac",
             "-b:a",
@@ -289,18 +274,13 @@ def main() -> int:
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    cards = [output_dir / name for name in EXPECTED_CARD_NAMES]
-
-    generate_media.render_volatility(data, cards[0])
-    generate_media.render_sentiment(data, cards[1])
-    generate_media.render_macro(data, cards[2])
-    generate_media.render_summary(data, cards[3])
-    validate_cards(cards)
-
     for old_video in output_dir.glob("Market Risk Monitor *.mp4"):
         old_video.unlink()
     video = output_dir / f"{title}.mp4"
-    media_info = build_video_with_music(cards, video, title)
+    with tempfile.TemporaryDirectory(prefix="market-risk-frames-") as frames:
+        cards = generate_media.render(data, output_dir, Path(frames))
+        validate_cards(cards)
+        media_info = build_video_with_music(Path(frames), video, title)
 
     yt_title, _yt_description, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"
