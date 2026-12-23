@@ -626,6 +626,22 @@
       "title": "美股风险信号：中立｜2026-12-22 #Shorts",
       "updated_at": "2026-12-22T22:01:03+00:00",
       "video_id": "dNwF8DrLS-E"
+    },
+    "finance:2026-12-23": {
+      "channel": "finance",
+      "market_date": "2026-12-23",
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "51448155808",
+      "signals": {
+        "opportunity": "中",
+        "qqq_close": 677.26,
+        "risk": "中"
+      },
+      "status": "pending",
+      "title": "10年美债 5.03%，比过去3年96%的日子都高｜美股风险中、机会中｜12月23日 #Shorts",
+      "updated_at": "2026-12-23T22:02:02+00:00",
+      "video_id": null
     }
   },
   "version": 1
