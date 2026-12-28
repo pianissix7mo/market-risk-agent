@@ -642,6 +642,22 @@
       "title": "10年美债 5.03%，比过去3年96%的日子都高｜美股风险中、机会中｜12月23日 #Shorts",
       "updated_at": "2026-12-23T22:02:05+00:00",
       "video_id": "7DFRUhEMyyk"
+    },
+    "finance:2026-12-28": {
+      "channel": "finance",
+      "market_date": "2026-12-28",
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "52394590672",
+      "signals": {
+        "opportunity": "低",
+        "qqq_close": 678.67,
+        "risk": "中"
+      },
+      "status": "pending",
+      "title": "10年美债 5.04%，比过去3年96%的日子都高｜美股风险中、机会低｜12月28日 #Shorts",
+      "updated_at": "2026-12-28T22:01:34+00:00",
+      "video_id": null
     }
   },
   "version": 1
