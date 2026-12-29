@@ -1,0 +1,96 @@
+name: Future Tech first public Short
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ai-first-public-20261229.yml']
+permissions:
+  contents: write
+concurrency:
+  group: future-tech-ai
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.run_attempt == 1 && vars.AI_MODE == 'public' && vars.AI_ENABLED == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ai-ranking-agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '798b8a7375a3df411a112c29bcd95c8056831166'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk fonts-dejavu-core g++ > /dev/null
+          python -m pip install -q Pillow cryptography
+      - name: Verify target and duplicates, publish once, check processing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AA_API_KEY: ${{ secrets.AA_API_KEY }}
+          AI_CHANNEL_ID: ${{ vars.AI_CHANNEL_ID }}
+          AI_OAUTH: ${{ secrets.AI_OAUTH }}
+          AA_LOGO: ${{ secrets.AA_LOGO }}
+        run: |
+          python -u - <<'PY'
+          import os,json,time,re
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from delivery import State,authorize,api
+          import daily
+          target='UCB7FkD8oiCOTwCC6T3d7kjQ'
+          day=datetime.now(ZoneInfo('America/Toronto')).date()
+          if str(day)!='2026-12-29' or os.environ['AI_CHANNEL_ID']!=target:raise SystemExit('Unexpected date or channel')
+          token=authorize()
+          state=State()
+          def yt(route,**params):
+              return api('https://www.googleapis.com/youtube/v3/'+route+'?'+urlencode(params),token)['items']
+          ch=yt('channels',part='contentDetails,snippet',mine='true')[0]
+          if ch['id']!=target or ch['snippet']['title']!='未来信号':raise SystemExit('Wrong channel')
+          playlist=ch['contentDetails']['relatedPlaylists']['uploads']
+          recent=yt('playlistItems',part='snippet',playlistId=playlist,maxResults=50)
+          vid=state.data.get('sent',{}).get(str(day))
+          for x in recent:
+              s=x['snippet']
+              if '输出速度榜' in s['title'] and str(day) in s['title']:
+                  vid=s['resourceId']['videoId']
+                  break
+          if not vid:
+              print('CHECK preflight passed')
+              orig=daily.upload
+              def send(token,meta,mode):
+                  if not meta['title'].startswith('输出速度榜') or str(day) not in meta['title']:raise RuntimeError('Unexpected topic')
+                  try:
+                      v=orig(token,meta,mode)
+                  except HTTPError as e:
+                      try:
+                          reason=json.load(e)['error']['errors'][0]['reason']
+                          if re.fullmatch('[a-zA-Z0-9_-]+',reason):print('CHECK refused',e.code,reason)
+                      finally: raise
+                  print('CHECK uploaded',v)
+                  return v
+              daily.upload=send
+              print('CHECK',daily.run(day,state,'public'))
+              vid=State().data['sent'][str(day)]
+          if not re.fullmatch(r'[A-Za-z0-9_-]{11}',vid):raise ValueError('Invalid ID')
+          for _ in range(45):
+              items=yt('videos',id=vid,part='status,snippet,contentDetails,processingDetails')
+              if items:
+                  v=items[0]
+                  if v['snippet']['channelId']!=target:raise RuntimeError('Wrong channel')
+                  status=v['status']
+                  proc=v.get('processingDetails',{}).get('processingStatus')
+                  print('CHECK state',status['privacyStatus'],status['uploadStatus'],proc,v['contentDetails']['duration'])
+                  if status['privacyStatus']=='public' and status['uploadStatus']=='processed' and proc in (None,'succeeded'):
+                      print('CHECK confirmed https://www.youtube.com/shorts/'+vid)
+                      break
+                  if status['uploadStatus'] in ('failed','rejected','deleted') or proc in ('failed','terminated'):raise RuntimeError('Processing failed')
+              time.sleep(8)
+          else:raise SystemExit('Check upload in Studio')
+          PY
