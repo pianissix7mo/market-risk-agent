@@ -6,6 +6,10 @@ from PIL import Image,ImageDraw,ImageFont,ImageChops
 from boards import TITLES,METRICS
 
 OUT=Path('out')
+MUSIC=Path(__file__).resolve().parents[1]/'assets/audio/a_night_alone_16s.mp3'
+FPS=30
+CARD_FRAMES=4*FPS
+DURATION=16
 W,H=1080,1920
 INK='#090912'
 WHITE='#f9f9ff'
@@ -212,7 +216,7 @@ class Design:
         if j==0:self.hero(im,orb)
         else:(self.standings,self.compare,self.finish)[j-1](im,i/30)
         x=74+j*207
-        ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/150),1438),LIME)
+        ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/CARD_FRAMES),1438),LIME)
         return im
 
     def metadata(self):
@@ -250,6 +254,29 @@ def wipe(im,previous,i):
         d.polygon([(p,H),(p+w,H),(p+325+w,0),(p+325,0)],col)
     return canvas
 
+def validate_media(path):
+    streams=json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(path)]))['streams']
+    video=[s for s in streams if s['codec_type']=='video']
+    audio=[s for s in streams if s['codec_type']=='audio']
+    if len(video)!=1 or len(audio)!=1:
+        raise ValueError('Required one video stream and one music stream')
+    v,a=video[0],audio[0]
+    if (v['width'],v['height'],v['codec_name'],int(v['nb_frames']))!=(1080,1920,'h264',DURATION*FPS):
+        raise ValueError('Video validation failed')
+    if (a['codec_name'],int(a['sample_rate']),a['channels'])!=('aac',48000,2):
+        raise ValueError('Music encoding mismatch')
+    for stream in (v,a):
+        if abs(float(stream['duration'])-DURATION)>.05 or abs(float(stream['start_time']))>.05:
+            raise ValueError('Music and video must both span 16 seconds')
+    # Decode the finished file. An AAC stream can be present but silent.
+    pcm=sp.check_output(['ffmpeg','-v','error','-xerror','-i',str(path),'-map','0:a:0',
+                         '-ar','8000','-ac','1','-f','s16le','pipe:1'])
+    import array
+    samples=array.array('h',pcm)
+    if len(samples)<(DURATION*8000-400) or any(
+            max(map(abs,samples[i:i+16000]),default=0)<200 for i in range(0,8000*DURATION,16000)):
+        raise ValueError('Missing or silent music segment')
+
 def render(*args):
     OUT.mkdir(exist_ok=True)
     design=Design(*args)
@@ -257,12 +284,16 @@ def render(*args):
     (OUT/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2))
     sp.run(['g++','-O3','-std=c++17','orbit.cpp','-o','out/orbit'],check=True)
     f=str(OUT/'short.mp4')
-    cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','1080x1920','-framerate','30','-i','pipe:0','-an','-pix_fmt','yuv420p','-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',f]
-    with sp.Popen(cmd,stdin=sp.PIPE) as enc, sp.Popen(['out/orbit','150'],stdout=sp.PIPE) as scene:
+    if not MUSIC.is_file():
+        raise FileNotFoundError(MUSIC)
+    cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','1080x1920','-framerate',str(FPS),'-i','pipe:0',
+         '-i',str(MUSIC),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
+         '-t',str(DURATION),'-pix_fmt','yuv420p','-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',f]
+    with sp.Popen(cmd,stdin=sp.PIPE) as enc, sp.Popen(['out/orbit',str(CARD_FRAMES)],stdout=sp.PIPE) as scene:
         previous=None
         for j in range(4):
             settled=None
-            for i in range(150):
+            for i in range(CARD_FRAMES):
                 if j==0:
                     im=design.frame(j,i,sculpture(scene.stdout.read(980*980*4)))
                 elif settled is None:
@@ -271,13 +302,12 @@ def render(*args):
                 else:
                     im=settled.copy()
                     x=74+j*207
-                    ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/150),1438),LIME)
+                    ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/CARD_FRAMES),1438),LIME)
                 im=wipe(im,previous,i)
                 if i==105:im.save(OUT/f'{j}.png')
                 enc.stdin.write(im.tobytes())
             previous=im
         enc.stdin.close()
         if enc.wait() or scene.wait():raise RuntimeError('video export failed')
-    v=json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-of','json',f]))['streams'][0]
-    if (v['width'],v['height'],v['codec_name'],int(v['nb_frames']))!=(1080,1920,'h264',600): raise ValueError('media validation')
+    validate_media(f)
     return meta

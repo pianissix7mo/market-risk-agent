@@ -76,3 +76,17 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):daily.run(D,Mock(data={}), 'public')
         upload.assert_not_called()
         render.assert_not_called()
+
+class SoundtrackTests(unittest.TestCase):
+    def test_finished_audio_gate(self):
+        import render
+        video=dict(codec_type='video',width=1080,height=1920,codec_name='h264',nb_frames='480',duration='16',start_time='0')
+        audio=dict(codec_type='audio',codec_name='aac',sample_rate='48000',channels=2,duration='16',start_time='0')
+        def check(streams,pcm=b''):
+            with patch('render.sp.check_output',side_effect=[json.dumps({'streams':streams}),pcm]):
+                render.validate_media('out/test.mp4')
+        with self.assertRaisesRegex(ValueError,'music stream'): check([video])
+        with self.assertRaisesRegex(ValueError,'16 seconds'): check([video,dict(audio,duration='12')])
+        with self.assertRaisesRegex(ValueError,'silent'): check([video,audio],bytes(256000))
+        with self.assertRaisesRegex(ValueError,'silent'): check([video,audio],b'\x00\x05'*112000+bytes(32000))
+        check([video,audio],b'\x00\x05'*128000)
