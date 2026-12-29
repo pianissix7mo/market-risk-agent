@@ -1,0 +1,58 @@
+import unittest, os, json
+from datetime import date,timedelta
+from unittest.mock import Mock,patch
+import daily,delivery
+from boards import board,select,OPEN
+from render import cards
+M={'intelligence_index_version':'5.1'}
+D=date(2026,12,28)
+def fixture():
+    return [dict(id=str(i),name=n,model_creator={'name':'DeepSeek'},evaluations={'artificial_analysis_intelligence_index':90-i},performance_v3={'mean_output_tokens_per_second':100+i},pricing={'price_1m_input_tokens':2+i,'price_1m_output_tokens':6},elo=1100+i) for i,n in enumerate(sorted(OPEN)[:9])]
+class Tests(unittest.TestCase):
+    def test_week(self):
+        for i in range(7):
+            get=Mock(return_value=({},fixture()))
+            main,b,news=select(D+timedelta(days=i),M,fixture(),None,get)
+            self.assertEqual(b['t'],i)
+            self.assertFalse(news)
+            if i==3: self.assertEqual(b['rows'][0]['c'],2.8)
+            if i==1: self.assertEqual(b['rows'][0]['s'],108)
+            if i>=5: self.assertEqual(b['rows'][0]['s'],1108)
+            cards(b,str(D),'',True)
+    def test_short(self):
+        with self.assertRaises(ValueError): board(0,M,fixture()[:4])
+    def test_tie(self):
+        rows=fixture()
+        rows[1]['evaluations']=rows[0]['evaluations']
+        self.assertEqual([r['rank'] for r in board(0,M,rows)['rows'][:3]],[1,1,3])
+    def test_override(self):
+        old=board(0,M,fixture())
+        r=fixture()
+        r[1]['evaluations']['artificial_analysis_intelligence_index']=94
+        self.assertEqual(select(D+timedelta(days=1),M,r,old)[1]['t'],0)
+        old['v']='4'
+        self.assertEqual(select(D+timedelta(days=1),M,r,old)[1]['t'],1)
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render')
+    def test_preview(self,render,fetch):
+        store=Mock(data={})
+        daily.run(D,store,'preview')
+        self.assertEqual(daily.run(D+timedelta(days=7),store,'preview'),'Unchanged')
+        render.assert_called_once()
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render')
+    @patch('daily.authorize')
+    @patch('daily.upload',side_effect=TimeoutError)
+    def test_uncertain(self,upload,*args):
+        store=Mock(data={})
+        with self.assertRaises(TimeoutError): daily.run(D,store,'private')
+        with self.assertRaises(RuntimeError): daily.run(D,store,'private')
+        upload.assert_called_once()
+    def test_sent(self):
+        self.assertEqual(daily.run(D,Mock(data={'sent':{str(D):'video'}}),'public'),'Already delivered')
+    @patch.dict(os.environ,AI_CHANNEL_ID='UC'+'a'*22,AI_RIGHTS='confirmed',AA_LOGO='logo',AI_OAUTH=json.dumps(dict(client_id='a',client_secret='b',refresh_token='c')))
+    @patch('delivery.api',return_value={'items':[{'id':'different'}]})
+    @patch('delivery.urlopen')
+    def test_channel(self,op,api):
+        op.return_value.__enter__.return_value.read.return_value=b'{"access_token":"test"}'
+        with self.assertRaisesRegex(ValueError,'Wrong channel'): delivery.authorize()
