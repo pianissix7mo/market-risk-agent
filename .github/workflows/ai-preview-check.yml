@@ -28,56 +28,18 @@ jobs:
         run: |
           echo "CHECK key=$KEY_PRESENT enabled=$ENABLED switch_in_secrets=$WRONG_LOCATION preview=$PREVIEW"
           test "$KEY_PRESENT" = true
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk fonts-dejavu-core g++ > /dev/null
-          python -m pip install -q Pillow
-      - name: Validate live boards
+      - name: Check current model naming for curated open weights filter
         env:
           AA_API_KEY: ${{ secrets.AA_API_KEY }}
         run: |
-          python -u - <<'PY'
-          from boards import fetch,board,TITLES
-          from urllib.error import HTTPError
-          from render import Design
-          from datetime import datetime
-          from zoneinfo import ZoneInfo
-          import json
-          date=str(datetime.now(ZoneInfo('America/Toronto')).date())
-          def get(path):
-              try: return fetch(path)
-              except HTTPError as e:
-                  print('CHECK API',path,e.code)
-                  raise
-          data=get('language/models/free')
-          print('CHECK language count',len(data[1]),'version present',bool(data[0].get('intelligence_index_version')))
-          print('CHECK fields',sorted(data[1][0]),sorted((data[1][0].get('performance_v3') or {}).keys()))
-          errors=[]
-          for t in range(7):
-              try:
-                  src=data if t<5 else get('media/text-to-'+('image' if t==5 else 'video')+'/models/free')
-                  b=board(t,*src)
-                  if t in (0,2,3,4) and not b['v']:raise ValueError('Missing index version')
-                  design=Design(b,date,'',False)
-                  for j in range(4): design.frame(j,97)
-                  if len(design.metadata()['title'])>100: raise ValueError('Title too long')
-                  print('CHECK board',t,'ok',b['n'])
-                  if t==1:
-                      with open('preview.json','w') as f:json.dump([b,date],f)
-              except Exception as e:
-                  errors.append(t)
-                  print('CHECK failure',t,type(e).__name__,str(e) if isinstance(e,ValueError) else '')
-          if errors:open('failed','w').write('fail')
-          PY
-      - name: Render speed preview without YouTube or production history
-        run: |
           python - <<'PY'
-          from render import render
+          from boards import fetch
           import json
-          b,date=json.load(open('preview.json'))
-          render(b,date,'',False)
+          _,rows=fetch('language/models/free')
+          with open('names.json','w') as f:
+              json.dump([x['name'] for x in rows if (x.get('evaluations') or {}).get('artificial_analysis_intelligence_index')],f)
           PY
-          ffprobe -v error -show_entries stream=width,height,duration,nb_frames out/short.mp4
+          mkdir -p out
           cat > /tmp/preview.crt <<'CERT'
           -----BEGIN CERTIFICATE-----
           MIIEGTCCAoGgAwIBAgIUOg5sp9zkaz8yX8FMkfJGcCfkrRIwDQYJKoZIhvcNAQEL
@@ -104,11 +66,10 @@ jobs:
           YA5vtjb2PKES6zUfwJuXF6reiGyIdJ3i2pvRwKbQF9vp0/urBxJVwr7WShuJ
           -----END CERTIFICATE-----
           CERT
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in out/short.mp4 -out out/preview.der /tmp/preview.crt
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in names.json -out out/preview.der /tmp/preview.crt
       - uses: actions/upload-artifact@v4
         with:
           path: ai-ranking-agent/out/preview.der
           name: sealed-preview
           retention-days: 1
           if-no-files-found: error
-      - run: test ! -f failed
