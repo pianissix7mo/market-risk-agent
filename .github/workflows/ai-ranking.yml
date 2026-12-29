@@ -34,7 +34,7 @@ jobs:
           python-version: '3.12'
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          sudo apt-get install -y ffmpeg fonts-noto-cjk fonts-dejavu-core g++
           python -m pip install Pillow cryptography
           python -m unittest
       - name: Render and verify

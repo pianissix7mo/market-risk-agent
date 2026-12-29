@@ -16,4 +16,8 @@
 
 专用 ai-ranking-state 分支存储 ai-history.enc。用 AA_API_KEY 派生的 Fernet 密钥加密快照和回执，换 key 前需用原密钥解密后再用新密钥加密。公开仓库不可提交原始数据或真实成片。上传前先写 pending，出现中断时禁止盲目重试。人工核对 Studio 后，在受信环境设置 GH_TOKEN、GITHUB_REPOSITORY、AA_API_KEY，进入 ai-ranking-agent 目录，运行 python recover.py 已上传的视频ID，确认没有上传则运行 python recover.py NO_UPLOAD。恢复只更新记录。重新跑当天可用 Actions 手动触发。
 
-本地 Ubuntu 需 Python 3.12、Pillow、cryptography、fonts-noto-cjk 和 FFmpeg。运行 python -m unittest 和 python demo.py。官方资料 https://artificialanalysis.ai/data-api/docs/reference 及 https://artificialanalysis.ai/brand-kit 。
+本地 Ubuntu 需 Python 3.12、Pillow、cryptography、fonts-noto-cjk、fonts-dejavu-core、g++（C++17）和 FFmpeg。运行 python -m unittest 和 python demo.py。官方资料 https://artificialanalysis.ai/data-api/docs/reference 及 https://artificialanalysis.ai/brand-kit 。
+
+## 竖屏视觉 V2
+
+首屏的金属环由 orbit.cpp 以三维网格、深度缓冲和虚拟条形灯逐帧渲染。其余页面使用同一组字号、对齐线和颜色，条形从零展开。高分低价榜以价格升序排列，短条代表更低的价格。速度榜的百分比以第二名为基准，末页用平均输出速度估算生成 1,000 个 Token 的时间，未计首字等待时间。存在可比的名次变化时，末页优先展示名次变化。本地输出 out/short.mp4，时长 20 秒，1080 × 1920，30 fps，无音轨。
