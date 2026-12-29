@@ -1,5 +1,8 @@
 name: Future Tech AI Shorts
 on:
+  push:
+    branches: [main, feature/future-tech-shorts]
+    paths: ['ai-ranking-agent/**', '.github/workflows/ai-ranking.yml']
   schedule:
     - cron: '0 8 * * *'
       timezone: America/Toronto
@@ -16,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   daily:
-    if: github.ref == 'refs/heads/main' && (inputs.demo || vars.AI_ENABLED == 'yes')
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && (inputs.demo || vars.AI_ENABLED == 'yes'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -36,17 +39,17 @@ jobs:
           python -m unittest
       - name: Render and verify
         env:
-          DEMO: ${{ inputs.demo }}
-          AA_API_KEY: ${{ secrets.AA_API_KEY }}
+          DEMO: ${{ github.event_name == 'push' || inputs.demo }}
+          AA_API_KEY: ${{ github.event_name != 'push' && !inputs.demo && secrets.AA_API_KEY || '' }}
           GH_TOKEN: ${{ github.token }}
           AI_MODE: ${{ vars.AI_MODE }}
           AI_RIGHTS: ${{ vars.AI_RIGHTS }}
           AI_CHANNEL_ID: ${{ vars.AI_CHANNEL_ID }}
-          AI_OAUTH: ${{ secrets.AI_OAUTH }}
-          AA_LOGO: ${{ secrets.AA_LOGO }}
+          AI_OAUTH: ${{ github.event_name != 'push' && !inputs.demo && secrets.AI_OAUTH || '' }}
+          AA_LOGO: ${{ github.event_name != 'push' && !inputs.demo && secrets.AA_LOGO || '' }}
         run: python daily.py
       - uses: actions/upload-artifact@v4
-        if: inputs.demo
+        if: github.event_name == 'push' || inputs.demo
         with:
           name: future-tech-demo
           path: ai-ranking-agent/out/short.mp4
