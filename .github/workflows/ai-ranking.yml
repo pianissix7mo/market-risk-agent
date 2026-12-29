@@ -43,7 +43,6 @@ jobs:
           AA_API_KEY: ${{ github.event_name != 'push' && !inputs.demo && secrets.AA_API_KEY || '' }}
           GH_TOKEN: ${{ github.token }}
           AI_MODE: ${{ vars.AI_MODE }}
-          AI_RIGHTS: ${{ vars.AI_RIGHTS }}
           AI_CHANNEL_ID: ${{ vars.AI_CHANNEL_ID }}
           AI_OAUTH: ${{ github.event_name != 'push' && !inputs.demo && secrets.AI_OAUTH || '' }}
           AA_LOGO: ${{ github.event_name != 'push' && !inputs.demo && secrets.AA_LOGO || '' }}

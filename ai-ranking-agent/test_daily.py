@@ -8,6 +8,7 @@ M={'intelligence_index_version':'5.1'}
 D=date(2026,12,28)
 def fixture():
     return [dict(id=str(i),name=n,model_creator={'name':'DeepSeek'},evaluations={'artificial_analysis_intelligence_index':90-i},performance_v3={'mean_output_tokens_per_second':100+i},pricing={'price_1m_input_tokens':2+i,'price_1m_output_tokens':6},elo=1100+i) for i,n in enumerate(sorted(OPEN)[:9])]
+@patch.dict(os.environ,GITHUB_ACTIONS='false')
 class Tests(unittest.TestCase):
     def test_week(self):
         for i in range(7):
@@ -50,9 +51,28 @@ class Tests(unittest.TestCase):
         upload.assert_called_once()
     def test_sent(self):
         self.assertEqual(daily.run(D,Mock(data={'sent':{str(D):'video'}}),'public'),'Already delivered')
-    @patch.dict(os.environ,AI_CHANNEL_ID='UC'+'a'*22,AI_RIGHTS='confirmed',AA_LOGO='logo',AI_OAUTH=json.dumps(dict(client_id='a',client_secret='b',refresh_token='c')))
+    @patch.dict(os.environ,AI_CHANNEL_ID='UC'+'a'*22,AA_LOGO='logo',AI_OAUTH=json.dumps(dict(client_id='a',client_secret='b',refresh_token='c')))
     @patch('delivery.api',return_value={'items':[{'id':'different'}]})
     @patch('delivery.urlopen')
     def test_channel(self,op,api):
         op.return_value.__enter__.return_value.read.return_value=b'{"access_token":"test"}'
         with self.assertRaisesRegex(ValueError,'Wrong channel'): delivery.authorize()
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render',return_value={'title':'test'})
+    @patch('daily.authorize',return_value='test')
+    @patch('daily.upload',return_value='mock-id')
+    def test_daily_public(self,upload,authorize,render,fetch):
+        store=Mock(data={})
+        self.assertEqual(daily.run(D,store,'public'),'Completed public')
+        self.assertEqual(daily.run(D,store,'public'),'Already delivered')
+        self.assertEqual(daily.run(D+timedelta(days=7),store,'public'),'Completed public')
+        self.assertEqual(upload.call_count,2)
+        upload.assert_called_with('test',{'title':'test'},'public')
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.authorize',side_effect=ValueError('Wrong channel'))
+    @patch('daily.render')
+    @patch('daily.upload')
+    def test_refuse_channel(self,upload,render,authorize,fetch):
+        with self.assertRaises(ValueError):daily.run(D,Mock(data={}), 'public')
+        upload.assert_not_called()
+        render.assert_not_called()

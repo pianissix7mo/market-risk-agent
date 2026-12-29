@@ -18,15 +18,18 @@ def run(day,store,mode):
     for k in sorted(past)[:-35]: del past[k]
     key=mode+str(b['t'])
     previous=state.setdefault('last',{}).get(key)
-    if previous and fingerprint(previous)==fingerprint(b):
+    if mode=='preview' and previous and fingerprint(previous)==fingerprint(b):
         store.save()
         return 'Unchanged'
     if previous and previous['v']!=b['v']: previous=None
     if b['t'] in (0,2,3,4) and not b['v']: raise ValueError('Missing index version')
+    if mode!='preview':
+        token=authorize()
     info=render(b,date,news,False,previous)
     b['date']=date
     if mode!='preview':
-        token=authorize()
+        if os.getenv('GITHUB_ACTIONS')=='true' and day!=datetime.now(ZoneInfo('America/Toronto')).date():
+            raise RuntimeError('Toronto date changed during render')
         state['pending']={'date':date,'mode':mode,'board':b}
         store.save()
         vid=upload(token,info,mode)

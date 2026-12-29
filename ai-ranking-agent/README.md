@@ -5,12 +5,12 @@
 ## 启用
 
 1. 在 https://artificialanalysis.ai/data-api/docs 创建 API key。在仓库 Settings → Secrets and variables → Actions → Secrets 设置 AA_API_KEY，Variables 设置 AI_ENABLED=yes。先不设置 AI_MODE，默认 preview。手工运行取消 demo 勾选即可测真实取数、渲染和验片。真实预览不存公开附件，验片后随 runner 清理。密钥勿写入代码、日志或聊天。
-2. 确认 AA 允许本频道按日自动分发后设置变量 AI_RIGHTS=confirmed。在 Secrets 中填 AA_LOGO（官方透明底浅色 PNG 的 Base64，不带 data 前缀），AI_OAUTH（仅未来科技频道的 Google OAuth 授权 JSON，包含 client_id、client_secret、refresh_token，须有 youtube.readonly 和 youtube.upload 权限）。变量 AI_CHANNEL_ID 填目标 UC 开头的完整频道 ID。不要复用股票授权。
-3. AI_MODE=private 后跑一次，确认 Studio 的频道、画面和可见性。AI_MODE=public 用于后续公开发布。当天已有上传则不再传，切换模式不改变旧片可见性。AI_ENABLED=no 停止日更。不得把 Google 登录密码填入仓库。
+2. 在本机运行频道绑定助手，选 Google 桌面客户端 JSON，在浏览器中授权 youtube.readonly 和 youtube.upload。核对未来科技的频道名、ID 后，助手向本仓库写入 AI_OAUTH、AA_LOGO（官方白色 PNG 的 Base64）两项 Actions Secrets 及 AI_CHANNEL_ID、AI_ENABLED、AI_MODE 三项变量。只使用未来科技的授权。禁止提交 JSON、Token 或授权码到仓库。助手不申请或确认数据许可。引用规范和系统性使用条款见 https://artificialanalysis.ai/brand-kit 。
+3. AI_MODE=public 开启每日公开发布。AI_ENABLED=no 暂停。AI_MODE=preview 仅预览。AI_MODE=private 仅私密上传。每个多伦多自然日最多传一次，改模式不自动修改旧片。GitHub Actions 任务只在 schedule 或手动取消 demo 时会真正上传。代码推送始终使用模拟数据。若 YouTube 限制为私密或 API 回执异常，请先查 Studio，勿直接重传。
 
 ## 统计范围
 
-按 AA model ID，保留不同推理配置。周一 Intelligence Index，周二按平均输出 tokens/s 降序，周三按 boards.py 的中国厂商名单筛选，周四在有正报价的模型中先取智能分达到最高分九成的配置，再按百万 Token 成本升序排列（输入 80%、输出 20%，美元，频道自算）。周五按 open.txt 的开放权重名称和可用的权重链接筛选。两份名单需定期核对，非全市场。周六文生图、周日文生视频按各自 Arena Elo 排序。每期四页各五秒，展示前五配置，末位同分按 ID 截取。与昨天同版本综合榜相比，原唯一冠军仍在前十且被另一唯一冠军超过，或前十中有模型上升至少五名进前三时，插播综合榜。上次同主题同模式前五及数值完全相同则跳过。按 AA API 主次版本隔离比较，补丁版本未必可见。
+按 AA model ID，保留不同推理配置。周一 Intelligence Index，周二按平均输出 tokens/s 降序，周三按 boards.py 的中国厂商名单筛选，周四在有正报价的模型中先取智能分达到最高分九成的配置，再按百万 Token 成本升序排列（输入 80%、输出 20%，美元，频道自算）。周五按 open.txt 的开放权重名称和可用的权重链接筛选。两份名单需定期核对，非全市场。周六文生图、周日文生视频按各自 Arena Elo 排序。每期四页各五秒，展示前五配置，末位同分按 ID 截取。与昨天同版本综合榜相比，原唯一冠军仍在前十且被另一唯一冠军超过，或前十中有模型上升至少五名进前三时，插播综合榜。发布模式按日期去重，即使前五不变也发布当天快照。仅预览模式会跳过内容相同的快照。按 AA API 主次版本隔离比较，补丁版本未必可见。
 
 ## 状态和恢复
 

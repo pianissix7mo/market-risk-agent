@@ -32,7 +32,7 @@ class State:
         self.sha=api(self.url,self.token,json.dumps(body).encode(),'PUT')['content']['sha']
 
 def authorize():
-    if os.environ.get('AI_RIGHTS')!='confirmed' or not os.environ.get('AA_LOGO'): raise ValueError('Confirm rights and configure AA logo')
+    if not os.environ.get('AA_LOGO'): raise ValueError('Missing attribution logo')
     wanted=os.environ['AI_CHANNEL_ID']
     if not re.fullmatch(r'UC[\w-]{22}',wanted): raise ValueError('AI channel ID')
     oauth=json.loads(os.environ['AI_OAUTH'])
