@@ -1,0 +1,114 @@
+name: Future Tech private preview check
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ai-preview-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ai-ranking-agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check configuration
+        env:
+          KEY_PRESENT: ${{ secrets.AA_API_KEY != '' }}
+          ENABLED: ${{ vars.AI_ENABLED == 'yes' }}
+          WRONG_LOCATION: ${{ secrets.AI_ENABLED != '' }}
+          PREVIEW: ${{ vars.AI_MODE == '' || vars.AI_MODE == 'preview' }}
+        run: |
+          echo "CHECK key=$KEY_PRESENT enabled=$ENABLED switch_in_secrets=$WRONG_LOCATION preview=$PREVIEW"
+          test "$KEY_PRESENT" = true
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk fonts-dejavu-core g++ > /dev/null
+          python -m pip install -q Pillow
+      - name: Validate live boards
+        env:
+          AA_API_KEY: ${{ secrets.AA_API_KEY }}
+        run: |
+          python -u - <<'PY'
+          from boards import fetch,board,TITLES
+          from urllib.error import HTTPError
+          from render import Design
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import json
+          date=str(datetime.now(ZoneInfo('America/Toronto')).date())
+          def get(path):
+              try: return fetch(path)
+              except HTTPError as e:
+                  print('CHECK API',path,e.code)
+                  raise
+          data=get('language/models/free')
+          print('CHECK language count',len(data[1]),'version present',bool(data[0].get('intelligence_index_version')))
+          print('CHECK fields',sorted(data[1][0]),sorted((data[1][0].get('performance_v3') or {}).keys()))
+          errors=[]
+          for t in range(7):
+              try:
+                  src=data if t<5 else get('media/text-to-'+('image' if t==5 else 'video')+'/models/free')
+                  b=board(t,*src)
+                  if t in (0,2,3,4) and not b['v']:raise ValueError('Missing index version')
+                  design=Design(b,date,'',False)
+                  for j in range(4): design.frame(j,97)
+                  if len(design.metadata()['title'])>100: raise ValueError('Title too long')
+                  print('CHECK board',t,'ok',b['n'])
+                  if t==1:
+                      with open('preview.json','w') as f:json.dump([b,date],f)
+              except Exception as e:
+                  errors.append(t)
+                  print('CHECK failure',t,type(e).__name__,str(e) if isinstance(e,ValueError) else '')
+          if errors:open('failed','w').write('fail')
+          PY
+      - name: Render speed preview without YouTube or production history
+        run: |
+          python - <<'PY'
+          from render import render
+          import json
+          b,date=json.load(open('preview.json'))
+          render(b,date,'',False)
+          PY
+          ffprobe -v error -show_entries stream=width,height,duration,nb_frames out/short.mp4
+          cat > /tmp/preview.crt <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEGTCCAoGgAwIBAgIUOg5sp9zkaz8yX8FMkfJGcCfkrRIwDQYJKoZIhvcNAQEL
+          BQAwHDEaMBgGA1UEAwwRdGVtcG9yYXJ5LXByZXZpZXcwHhcNMjYxMjI5MjMxNzE4
+          WhcNMjYxMjMxMjMxNzE4WjAcMRowGAYDVQQDDBF0ZW1wb3JhcnktcHJldmlldzCC
+          AaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBANMCW3e83d2EGMBBb2A1lmmd
+          9F62VYIzyI381v+l4BkcIe6qt2FvB+sesdXpi3LlsE6beMa9CglBUNg9gEhtsNSK
+          IeVkNTcVuANWYbbUtCSV7Us5n/k1wbqQQ1LM2LWdELjJzST2pb/pq6V0jmfg5bzb
+          aXXFjwmRIf1mrXSCy47vUxqY5wFPaN9xPjO0hGXHh/fY+M0H7C1fMu20O3cWJkat
+          H9QvelVJ4uWNxW14y8n/YKRtWVu9C+8F2Ia+bIB5S5MyTw6hfe+Vv0daqG4M++DO
+          oHnraB9fLbnk5vq5FVV7MpsRUfu09NOIvdPfCkFaZwMxH3iMaRErAW4QceKBEqW0
+          Y6P0ofXy8wWH+bZmTbY2Wk2KWn/qhQuPe6lo9FkvklTc8jUXZ60m9KeBlHafbgAm
+          wJisDrgCbtcV4i5eyK29PzEH8TrJCwq4AbkfhzD/xDl8VywVTjLDLrMyE6MON4YZ
+          U0Xb2FBC14Z9GQ3PXy004tEcicX/5+XjOWqr/tINfwIDAQABo1MwUTAdBgNVHQ4E
+          FgQUzKqDHzjPIivs7gtjxrzLAyCGjr4wHwYDVR0jBBgwFoAUzKqDHzjPIivs7gtj
+          xrzLAyCGjr4wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAyI6y
+          4MNpXsGh8cujB2wLa1jcsHDStxtxilCGsYZAMLG+GRqLC3SmPZiZhsqZ+jASKa4d
+          w4/f3ksCNK26aUcmllcZwqSG4IvE+CqTlgH4Ky+HDI+oif10l8/I6X8VKKbnxEYI
+          nrcfnVtLEuQSPSfUjVJjOB5a9bATeK2ZFPjIL51RuniEPHlisRyU9ejlXRdUa8m+
+          9BqHvtbRx5PK9psMaPeQWWc18EXkZSB7WnzepRe2ik0AcKyF9b9/fcAppm7NkYRt
+          Jlt2DFLw0izo8UtQscDZqXSSZruYFCgRGlBVMJ0PAjasBDnIOjtVuBlkDbFhefbv
+          /VPWNUF9M/Ti2CoYdBdARNLiaTR5kJMsfAsD7gK9CGjaPXkb2Sz4w2tZwummbR8q
+          sfmTtSAcX7ecVyN31RdO1msAIk6CiBDF2wXqTj3+u+GcnbKsiqa+CsOxFU0hjysi
+          YA5vtjb2PKES6zUfwJuXF6reiGyIdJ3i2pvRwKbQF9vp0/urBxJVwr7WShuJ
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in out/short.mp4 -out out/preview.der /tmp/preview.crt
+      - uses: actions/upload-artifact@v4
+        with:
+          path: ai-ranking-agent/out/preview.der
+          name: sealed-preview
+          retention-days: 1
+          if-no-files-found: error
+      - run: test ! -f failed
