@@ -1,0 +1,53 @@
+name: Future Tech read-only binding check
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ai-binding-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check channel and public mode without uploading
+        env:
+          ENABLED_OK: ${{ vars.AI_ENABLED == 'yes' }}
+          PUBLIC_OK: ${{ vars.AI_MODE == 'public' }}
+          CHANNEL: ${{ vars.AI_CHANNEL_ID }}
+          OAUTH: ${{ secrets.AI_OAUTH }}
+          AA_LOGO: ${{ secrets.AA_LOGO }}
+          AA_KEY_PRESENT: ${{ secrets.AA_API_KEY != '' }}
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, hashlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlencode
+          from urllib.error import HTTPError
+          expected='UCB7FkD8oiCOTwCC6T3d7kjQ'
+          e=os.environ
+          checks={'enabled':e['ENABLED_OK']=='true','public':e['PUBLIC_OK']=='true','channel':e['CHANNEL']==expected,'oauth':bool(e['OAUTH']),'aa_key':e['AA_KEY_PRESENT']=='true'}
+          try:
+              checks['logo']=hashlib.sha256(base64.b64decode(e['AA_LOGO'])).hexdigest()=='9e2dbb97acdde058a92fe14ef27c23a662470404831a48ef85e0a41da072bd59'
+          except Exception:checks['logo']=False
+          if checks['oauth']:
+              phase='refresh'
+              try:
+                  cfg=json.loads(e['OAUTH'])
+                  form={k:cfg[k] for k in ['client_id','client_secret','refresh_token']}
+                  form['grant_type']='refresh_token'
+                  with urlopen('https://oauth2.googleapis.com/token',urlencode(form).encode(),timeout=25) as r:
+                      data=json.load(r)
+                  checks['refresh']=bool(data['access_token'])
+                  checks['scope']='https://www.googleapis.com/auth/youtube.upload' in data.get('scope','').split()
+                  phase='identity'
+                  req=Request('https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true',headers={'Authorization':'Bearer '+data['access_token']})
+                  with urlopen(req,timeout=25) as r:items=json.load(r)['items']
+                  checks['identity']=[c['id'] for c in items]==[expected]
+                  checks['name']=len(items)==1 and items[0]['snippet']['title']=='未来信号'
+              except Exception as err:
+                  checks[phase]=False
+                  print('CHECK',phase,type(err).__name__,getattr(err,'code',0))
+          print('CHECK',checks)
+          if not all(checks.values()):raise SystemExit(1)
+          PY
