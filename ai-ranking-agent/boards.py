@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 
 TITLES = ['全球智能榜','输出速度榜','国产模型榜','高分低价榜','开放权重榜','文生图榜','文生视频榜']
 METRICS = ['Intelligence Index','Output Tokens / Second','Intelligence Index','Intelligence Index','Intelligence Index','Text-to-Image Arena · Elo','Text-to-Video Arena · Elo']
-CN = set('deepseek|alibaba|alibaba cloud|qwen|moonshot ai|moonshot|zhipu ai|z.ai|minimax|baidu|bytedance|tencent|xiaomi|stepfun|doubao|ant group|kuaishou|modelbest|01.ai|baichuan|huawei|ling|meituan'.split('|'))
+CN = set('deepseek|alibaba|alibaba cloud|qwen|moonshot ai|moonshot|kimi|inclusionai|zhipu ai|z.ai|minimax|baidu|bytedance|tencent|xiaomi|stepfun|doubao|ant group|kuaishou|modelbest|01.ai|baichuan|huawei|ling|meituan'.split('|'))
 # Curated families only. Exact base names, allow AA reasoning suffixes in parentheses.
 OPEN = {v.strip().lower() for v in Path('open.txt').read_text().splitlines() if v.strip()}
 def fetch(path):
