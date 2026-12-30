@@ -70,6 +70,13 @@ jobs:
             channels/space-archive/fetch_data.py \
             channels/space-archive/generate_short.py
 
+      - name: Ensure ffmpeg for offline media tests
+        run: |
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
       - name: Run offline unit tests
         run: |
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/market-risk" \
