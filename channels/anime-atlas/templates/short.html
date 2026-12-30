@@ -48,12 +48,12 @@ html, body {
   background: var(--bg);
 }
 body {
-  font-family: "Liberation Sans", "DejaVu Sans", "Noto Sans CJK JP", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", sans-serif;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .disp {
-  font-family: Smiley, "Liberation Sans", "DejaVu Sans", sans-serif;
+  font-family: Smiley, "Liberation Sans", "DejaVu Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", sans-serif;
 }
 .scene {
   position: absolute;
@@ -165,17 +165,17 @@ body {
 }
 .foot-bar {
   left: 48px;
-  top: 1456px;
-  width: 964px;
+  top: 1446px;
+  width: 852px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1.5px solid rgba(167, 139, 250, 0.24);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--muted);
-  letter-spacing: 0.6px;
+  letter-spacing: 0.5px;
 }
 .foot-accent {
   color: #d8b4fe;
@@ -183,22 +183,22 @@ body {
 }
 .ticker-wrap {
   position: absolute;
-  left: 0;
-  top: 1576px;
-  width: 1080px;
-  height: 86px;
+  left: 48px;
+  top: 1506px;
+  width: 852px;
+  height: 68px;
+  border-radius: 12px;
   background: linear-gradient(90deg, rgba(79, 70, 229, 0.22), rgba(168, 85, 247, 0.24), rgba(244, 63, 151, 0.20));
-  border-top: 2px solid rgba(192, 132, 252, 0.48);
-  border-bottom: 2px solid rgba(34, 211, 238, 0.34);
+  border: 1.5px solid rgba(192, 132, 252, 0.48);
   overflow: hidden;
   display: flex;
   align-items: center;
 }
 .ticker {
   white-space: nowrap;
-  font-size: 38px;
-  color: rgba(216, 180, 254, 0.72);
-  letter-spacing: 3px;
+  font-size: 32px;
+  color: rgba(216, 180, 254, 0.78);
+  letter-spacing: 2.5px;
   animation: ticker 16s linear both;
 }
 
@@ -207,25 +207,25 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 8px;
   background: rgba(99, 102, 241, 0.28);
   border: 1.5px solid rgba(129, 140, 248, 0.62);
   color: #e0e7ff;
-  font-size: 23px;
+  font-size: 21px;
   font-weight: 800;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.6px;
 }
 .genre-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 8px;
   background: rgba(168, 85, 247, 0.16);
   border: 1px solid rgba(192, 132, 252, 0.36);
   color: #e9d5ff;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: 0.4px;
 }
@@ -332,13 +332,13 @@ body {
 .hero-card {
   position: absolute;
   left: 48px;
-  top: 346px;
-  width: 964px;
-  height: 748px;
+  top: 344px;
+  width: 852px;
+  height: 744px;
   border-radius: 28px;
   background: linear-gradient(155deg, rgba(32, 22, 74, 0.94) 0%, rgba(14, 11, 36, 0.94) 76%);
   border: 2px solid rgba(192, 132, 252, 0.48);
-  padding: 30px 34px;
+  padding: 26px 28px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -350,31 +350,31 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 .crown-pill {
-  padding: 8px 20px;
+  padding: 7px 16px;
   border-radius: 10px;
   background: linear-gradient(90deg, var(--magenta), var(--violet));
   color: #fff;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 800;
   letter-spacing: 1px;
   box-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
 }
 .hero-delta-pill {
-  padding: 8px 22px;
-  font-size: 32px;
+  padding: 7px 18px;
+  font-size: 28px;
 }
 .hero-split {
   display: flex;
   align-items: stretch;
-  gap: 32px;
-  height: 468px;
+  gap: 24px;
+  height: 452px;
 }
 .hero-poster {
-  width: 318px;
-  height: 468px;
+  width: 282px;
+  height: 452px;
   border-radius: 20px;
 }
 .hero-info {
@@ -388,10 +388,10 @@ body {
 .hero-rank-row {
   display: flex;
   align-items: baseline;
-  gap: 18px;
+  gap: 14px;
 }
 .hero-rank-glow {
-  font-size: 112px;
+  font-size: 98px;
   line-height: 0.92;
   color: #fff;
   text-shadow:
@@ -399,13 +399,13 @@ body {
     0 0 42px rgba(168, 85, 247, 0.85);
 }
 .hero-rank-sub {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
   color: #e9d5ff;
-  letter-spacing: 2px;
+  letter-spacing: 1.6px;
 }
 .hero-anime-name {
-  font-size: 48px;
+  font-size: 44px;
   font-weight: 800;
   line-height: 1.16;
   color: #fff;
@@ -414,36 +414,36 @@ body {
 .hero-meta-pills {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .hero-stat-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 .hero-stat-box {
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(11, 9, 28, 0.78);
   border: 1.5px solid rgba(167, 139, 250, 0.30);
-  padding: 16px 20px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .hero-stat-label {
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--muted);
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
 }
 .hero-score-val {
-  font-size: 56px;
+  font-size: 48px;
   line-height: 1;
   color: var(--gold);
   text-shadow: 0 0 22px rgba(251, 191, 36, 0.40);
 }
 .hero-heat-val {
-  font-size: 56px;
+  font-size: 48px;
   line-height: 1;
   color: var(--cyan);
   text-shadow: 0 0 22px rgba(34, 211, 238, 0.42);
@@ -456,7 +456,7 @@ body {
 .hero-bar-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 23px;
+  font-size: 21px;
   font-weight: 700;
   color: var(--lavender);
 }
@@ -487,36 +487,36 @@ body {
 .pulse-grid {
   position: absolute;
   left: 48px;
-  top: 1122px;
-  width: 964px;
+  top: 1114px;
+  width: 852px;
   height: 300px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
+  gap: 18px;
 }
 .pulse-box {
   border-radius: 22px;
   background: var(--card);
   border: 1.5px solid var(--line);
-  padding: 22px 24px;
+  padding: 20px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .pulse-label {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: var(--muted);
-  letter-spacing: 1.6px;
+  letter-spacing: 1.4px;
 }
 .pulse-body {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
 }
 .mini-cover {
-  width: 92px;
-  height: 134px;
+  width: 84px;
+  height: 124px;
   border-radius: 12px;
 }
 .pulse-right {
@@ -524,27 +524,27 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 .pulse-big-delta {
-  font-size: 56px;
+  font-size: 48px;
   line-height: 1;
   font-weight: 800;
 }
 .pulse-big-score {
-  font-size: 62px;
+  font-size: 54px;
   line-height: 1;
   color: var(--gold);
   text-shadow: 0 0 20px rgba(251, 191, 36, 0.35);
 }
 .pulse-anime {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--ink);
   white-space: nowrap;
 }
 .pulse-sub-meta {
-  font-size: 22px;
+  font-size: 20px;
   color: var(--lavender);
   white-space: nowrap;
 }
@@ -570,7 +570,7 @@ body {
   position: absolute;
   left: 48px;
   top: 326px;
-  width: 964px;
+  width: 852px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -580,10 +580,10 @@ body {
   border-radius: 22px;
   background: var(--card);
   border: 1.5px solid var(--line);
-  padding: 16px 22px;
+  padding: 14px 18px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
 }
 .row-card.top-rank {
@@ -594,7 +594,7 @@ body {
     0 0 28px rgba(244, 63, 151, 0.22);
 }
 .rank-col {
-  width: 82px;
+  width: 68px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -602,7 +602,7 @@ body {
   justify-content: center;
 }
 .rank-glow {
-  font-size: 66px;
+  font-size: 58px;
   line-height: 1;
   color: #e9d5ff;
   text-shadow:
@@ -616,20 +616,20 @@ body {
     0 0 34px rgba(251, 191, 36, 0.72);
 }
 .row-cover {
-  width: 116px;
-  height: 166px;
+  width: 106px;
+  height: 158px;
   border-radius: 14px;
 }
 .row-mid {
   flex: 1;
   min-width: 0;
-  height: 162px;
+  height: 158px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .row-title {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   color: var(--ink);
   white-space: nowrap;
@@ -637,25 +637,25 @@ body {
 .row-pills {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .row-heat-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .row-heat-track {
   flex: 1;
 }
 .row-heat-text {
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--cyan);
   flex: none;
 }
 .row-right {
-  width: 186px;
-  height: 162px;
+  width: 162px;
+  height: 158px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -663,14 +663,14 @@ body {
   justify-content: space-between;
 }
 .row-score {
-  width: 172px;
-  height: 62px;
-  font-size: 34px;
+  width: 154px;
+  height: 60px;
+  font-size: 30px;
 }
 .row-delta {
-  width: 172px;
-  height: 64px;
-  font-size: 32px;
+  width: 154px;
+  height: 62px;
+  font-size: 29px;
 }
 
 /* Scene 3: Movers & CTA */
@@ -693,29 +693,29 @@ body {
 .focus-stack {
   position: absolute;
   left: 48px;
-  top: 344px;
-  width: 964px;
+  top: 342px;
+  width: 852px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
 }
 .focus-card {
   border-radius: 24px;
   background: var(--card);
   border: 2px solid var(--line);
-  padding: 26px 32px;
+  padding: 24px 26px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.50);
 }
 .focus-card.mover {
-  height: 416px;
+  height: 414px;
   border-color: rgba(34, 211, 238, 0.48);
   background: linear-gradient(150deg, rgba(24, 22, 68, 0.94) 0%, rgba(13, 12, 38, 0.94) 72%);
 }
 .focus-card.rated {
-  height: 368px;
+  height: 366px;
   border-color: rgba(251, 191, 36, 0.46);
   background: linear-gradient(150deg, rgba(35, 22, 66, 0.94) 0%, rgba(15, 12, 38, 0.94) 72%);
 }
@@ -723,39 +723,39 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .focus-tag-cyan {
-  padding: 7px 18px;
+  padding: 6px 16px;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--indigo), var(--cyan));
   color: #060614;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .focus-tag-gold {
-  padding: 7px 18px;
+  padding: 6px 16px;
   border-radius: 999px;
   background: linear-gradient(90deg, #f59e0b, #fde047);
   color: #090617;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .focus-body {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 22px;
 }
 .focus-cover-lg {
-  width: 176px;
-  height: 256px;
+  width: 160px;
+  height: 238px;
   border-radius: 16px;
 }
 .focus-cover-md {
-  width: 150px;
-  height: 218px;
+  width: 138px;
+  height: 204px;
   border-radius: 16px;
 }
 .focus-info {
@@ -763,10 +763,10 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 .focus-anime-title {
-  font-size: 44px;
+  font-size: 42px;
   font-weight: 800;
   color: #fff;
   white-space: nowrap;
@@ -774,21 +774,21 @@ body {
 .focus-metric-row {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 18px;
 }
 .focus-big-delta {
-  padding: 12px 26px;
-  font-size: 74px;
+  padding: 10px 22px;
+  font-size: 66px;
   line-height: 1;
 }
 .focus-big-score {
-  font-size: 86px;
+  font-size: 76px;
   line-height: 1;
   color: var(--gold);
   text-shadow: 0 0 28px rgba(251, 191, 36, 0.45);
 }
 .focus-meta-line {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 600;
   color: var(--lavender);
   white-space: nowrap;
@@ -797,24 +797,24 @@ body {
   color: #fff;
 }
 .cta-box {
-  height: 212px;
+  height: 210px;
   border-radius: 24px;
   background: linear-gradient(110deg, rgba(99, 102, 241, 0.34), rgba(168, 85, 247, 0.34), rgba(244, 63, 151, 0.30));
   border: 2px solid rgba(192, 132, 252, 0.62);
-  padding: 30px 36px;
+  padding: 26px 30px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-shadow: 0 0 34px rgba(168, 85, 247, 0.25);
 }
 .cta-main {
-  font-size: 48px;
+  font-size: 44px;
   color: #fff;
   white-space: nowrap;
   text-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
 }
 .cta-sub {
-  font-size: 29px;
+  font-size: 27px;
   font-weight: 700;
   color: #e0e7ff;
   white-space: nowrap;
@@ -873,8 +873,8 @@ function shell(inner) {
     </div>
     ${inner}
     <div class="abs foot-bar">
-      <span data-t data-fit="620">${esc(D.source_disclaimer)}</span>
-      <span class="foot-accent" data-t data-fit="300">${esc(D.footer_tag)}</span>
+      <span data-t data-fit="540">${esc(D.source_disclaimer)}</span>
+      <span class="foot-accent" data-t data-fit="275">${esc(D.footer_tag)}</span>
     </div>
     <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
   </section>`;
@@ -903,10 +903,10 @@ function sceneSpotlight() {
     <div class="hero-card up" style="--d:.16s">
       <div class="hero-top-row">
         <div class="brand-row">
-          <span class="crown-pill" data-t data-fit="310">${esc(D.spotlight_pill)}</span>
-          <span class="ep-pill" data-t data-fit="205">${esc(lead.episode_label)}</span>
+          <span class="crown-pill" data-t data-fit="260">${esc(D.spotlight_pill)}</span>
+          <span class="ep-pill" data-t data-fit="185">${esc(lead.episode_label)}</span>
         </div>
-        <span class="delta ${esc(D.hero_badge_tone)} hero-delta-pill pop" style="--d:.26s" data-t data-fit="215">${esc(D.hero_badge_label)}</span>
+        <span class="delta ${esc(D.hero_badge_tone)} hero-delta-pill pop" style="--d:.26s" data-t data-fit="190">${esc(D.hero_badge_label)}</span>
       </div>
 
       <div class="hero-split">
@@ -916,20 +916,20 @@ function sceneSpotlight() {
         <div class="hero-info">
           <div class="hero-rank-row">
             <span class="hero-rank-glow disp pop" style="--d:.24s" data-t>#01</span>
-            <span class="hero-rank-sub" data-t data-fit="330">${esc(D.spotlight_sub)}</span>
+            <span class="hero-rank-sub" data-t data-fit="265">${esc(D.spotlight_sub)}</span>
           </div>
-          <div class="hero-anime-name" data-t data-fit="540">${esc(lead.short_title)}</div>
+          <div class="hero-anime-name" data-t data-fit="475">${esc(lead.short_title)}</div>
           <div class="hero-meta-pills">
-            <span class="genre-pill" data-t data-fit="380">${esc(lead.genre_label)}</span>
+            <span class="genre-pill" data-t data-fit="350">${esc(lead.genre_label)}</span>
           </div>
           <div class="hero-stat-grid">
             <div class="hero-stat-box pop" style="--d:.32s">
-              <div class="hero-stat-label" data-t data-fit="210">ANILIST SCORE</div>
-              <div class="hero-score-val disp" data-t data-fit="210">★ ${esc(lead.score_label)}</div>
+              <div class="hero-stat-label" data-t data-fit="195">ANILIST SCORE</div>
+              <div class="hero-score-val disp" data-t data-fit="195">★ ${esc(lead.score_label)}</div>
             </div>
             <div class="hero-stat-box pop" style="--d:.38s">
-              <div class="hero-stat-label" data-t data-fit="210">${esc(D.stat2_label)}</div>
-              <div class="hero-heat-val disp" data-t data-fit="210">${esc(lead.stat2_value)}</div>
+              <div class="hero-stat-label" data-t data-fit="195">${esc(D.stat2_label)}</div>
+              <div class="hero-heat-val disp" data-t data-fit="195">${esc(lead.stat2_value)}</div>
             </div>
           </div>
         </div>
@@ -937,8 +937,8 @@ function sceneSpotlight() {
 
       <div class="hero-foot-bar">
         <div class="hero-bar-labels">
-          <span data-t data-fit="460">${esc(D.bar_label)}</span>
-          <span data-t data-fit="400">${esc(lead.popularity_label)} FANS TRACKING</span>
+          <span data-t data-fit="390">${esc(D.bar_label)}</span>
+          <span data-t data-fit="360">${esc(lead.popularity_label)} FANS TRACKING</span>
         </div>
         <div class="track track-lg">
           <div class="fill fill-neon grow" style="--d:.36s;width:${scorePct}%"></div>
@@ -948,29 +948,29 @@ function sceneSpotlight() {
 
     <div class="pulse-grid">
       <div class="pulse-box up" style="--d:.46s">
-        <div class="pulse-label" data-t data-fit="415">${esc(D.scene3_card1_tag)}</div>
+        <div class="pulse-label" data-t data-fit="365">${esc(D.scene3_card1_tag)}</div>
         <div class="pulse-body">
           <div class="cover-frame mini-cover" style="--accent:${esc(card1.accent_color)}">
             <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="pulse-right">
-            <div class="pulse-big-delta disp" style="color:${badgeColor(card1.badge_tone)}" data-t data-fit="290">${esc(card1.badge_label)}</div>
-            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(card1.short_title, 26))}</div>
-            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${card1.rank} · ${esc(card1.episode_label)}</div>
+            <div class="pulse-big-delta disp" style="color:${badgeColor(card1.badge_tone)}" data-t data-fit="265">${esc(card1.badge_label)}</div>
+            <div class="pulse-anime" data-t data-fit="265">${esc(compactTitle(card1.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="265">RANK #0${card1.rank} · ${esc(card1.episode_label)}</div>
           </div>
         </div>
       </div>
 
       <div class="pulse-box up" style="--d:.54s">
-        <div class="pulse-label" data-t data-fit="415">${esc(D.scene3_card2_tag)}</div>
+        <div class="pulse-label" data-t data-fit="365">${esc(D.scene3_card2_tag)}</div>
         <div class="pulse-body">
           <div class="cover-frame mini-cover" style="--accent:${esc(card2.accent_color)}">
             <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="pulse-right">
-            <div class="pulse-big-score disp" data-t data-fit="290">★ ${esc(card2.score_label)}</div>
-            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(card2.short_title, 26))}</div>
-            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${card2.rank} · ${esc(card2.episode_label)}</div>
+            <div class="pulse-big-score disp" data-t data-fit="265">★ ${esc(card2.score_label)}</div>
+            <div class="pulse-anime" data-t data-fit="265">${esc(compactTitle(card2.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="265">RANK #0${card2.rank} · ${esc(card2.episode_label)}</div>
           </div>
         </div>
       </div>
@@ -993,10 +993,10 @@ function sceneLeaderboard() {
         <img class="cover-img" src="${esc(item.cover_src)}" alt="${esc(item.title)}">
       </div>
       <div class="row-mid">
-        <div class="row-title" data-t data-fit="450">${esc(item.short_title)}</div>
+        <div class="row-title" data-t data-fit="420">${esc(item.short_title)}</div>
         <div class="row-pills">
-          <span class="ep-pill" data-t data-fit="205">${esc(item.episode_label)}</span>
-          <span class="genre-pill" data-t data-fit="205">${esc(item.genre_label)}</span>
+          <span class="ep-pill" data-t data-fit="185">${esc(item.episode_label)}</span>
+          <span class="genre-pill" data-t data-fit="185">${esc(item.genre_label)}</span>
         </div>
         <div class="row-heat-row">
           <div class="row-heat-track">
@@ -1004,12 +1004,12 @@ function sceneLeaderboard() {
               <div class="fill ${isTop ? 'fill-neon' : 'fill-violet'} grow" style="--d:${barDelay}s;width:${metricPct(item.metric_bar_value, maxMetric)}%"></div>
             </div>
           </div>
-          <span class="row-heat-text" data-t data-fit="165">${esc(item.metric_bar_label)}</span>
+          <span class="row-heat-text" data-t data-fit="150">${esc(item.metric_bar_label)}</span>
         </div>
       </div>
       <div class="row-right">
-        <div class="score-pill row-score pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.row_top_pill)}</div>
-        <div class="delta ${esc(item.badge_tone)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.badge_label)}</div>
+        <div class="score-pill row-score pop" style="--d:${barDelay}s" data-t data-fit="136">${esc(item.row_top_pill)}</div>
+        <div class="delta ${esc(item.badge_tone)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="136">${esc(item.badge_label)}</div>
       </div>
     </div>`;
   }).join('');
@@ -1031,9 +1031,9 @@ function sceneMovers() {
     <div class="focus-stack">
       <div class="focus-card mover up" style="--d:.16s">
         <div class="focus-head">
-          <span class="focus-tag-cyan" data-t data-fit="390">${esc(D.scene3_card1_tag)}</span>
+          <span class="focus-tag-cyan" data-t data-fit="310">${esc(D.scene3_card1_tag)}</span>
           <div class="brand-row">
-            <span class="ep-pill" data-t data-fit="220">${esc(card1.episode_label)}</span>
+            <span class="ep-pill" data-t data-fit="195">${esc(card1.episode_label)}</span>
             <span class="genre-pill" data-t>RANK #0${card1.rank}</span>
           </div>
         </div>
@@ -1042,21 +1042,21 @@ function sceneMovers() {
             <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="focus-info">
-            <div class="focus-anime-title" data-t data-fit="650">${esc(card1.short_title)}</div>
+            <div class="focus-anime-title" data-t data-fit="590">${esc(card1.short_title)}</div>
             <div class="focus-metric-row">
-              <div class="delta ${esc(card1.badge_tone)} focus-big-delta disp pop" style="--d:.30s" data-t data-fit="310">${esc(card1.badge_label)}</div>
-              <div class="focus-meta-line" data-t data-fit="300">Score <b>★ ${esc(card1.score_label)}</b></div>
+              <div class="delta ${esc(card1.badge_tone)} focus-big-delta disp pop" style="--d:.30s" data-t data-fit="270">${esc(card1.badge_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="280">Score <b>★ ${esc(card1.score_label)}</b></div>
             </div>
-            <div class="focus-meta-line" data-t data-fit="650">${esc(card1.genre_label)} · <b>${esc(card1.metric_bar_label)}</b></div>
+            <div class="focus-meta-line" data-t data-fit="590">${esc(card1.genre_label)} · <b>${esc(card1.metric_bar_label)}</b></div>
           </div>
         </div>
       </div>
 
       <div class="focus-card rated up" style="--d:.34s">
         <div class="focus-head">
-          <span class="focus-tag-gold" data-t data-fit="390">${esc(D.scene3_card2_tag)}</span>
+          <span class="focus-tag-gold" data-t data-fit="310">${esc(D.scene3_card2_tag)}</span>
           <div class="brand-row">
-            <span class="ep-pill" data-t data-fit="220">${esc(card2.episode_label)}</span>
+            <span class="ep-pill" data-t data-fit="195">${esc(card2.episode_label)}</span>
             <span class="genre-pill" data-t>RANK #0${card2.rank}</span>
           </div>
         </div>
@@ -1065,18 +1065,18 @@ function sceneMovers() {
             <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="focus-info">
-            <div class="focus-anime-title" data-t data-fit="680">${esc(card2.short_title)}</div>
+            <div class="focus-anime-title" data-t data-fit="610">${esc(card2.short_title)}</div>
             <div class="focus-metric-row">
-              <div class="focus-big-score disp pop" style="--d:.44s" data-t data-fit="310">★ ${esc(card2.score_label)}</div>
-              <div class="focus-meta-line" data-t data-fit="330"><b>${esc(card2.popularity_label)}</b> fans · ${esc(card2.badge_label)}</div>
+              <div class="focus-big-score disp pop" style="--d:.44s" data-t data-fit="270">★ ${esc(card2.score_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="310"><b>${esc(card2.popularity_label)}</b> fans · ${esc(card2.badge_label)}</div>
             </div>
           </div>
         </div>
       </div>
 
       <div class="cta-box up" style="--d:.52s">
-        <div class="cta-main disp" data-t data-fit="880">${esc(D.cta_main)}</div>
-        <div class="cta-sub" data-t data-fit="880">${esc(D.cta_sub)}</div>
+        <div class="cta-main disp" data-t data-fit="780">${esc(D.cta_main)}</div>
+        <div class="cta-sub" data-t data-fit="780">${esc(D.cta_sub)}</div>
       </div>
     </div>
   `);
@@ -1139,7 +1139,8 @@ window.layout = () => {
       };
     });
     boxes.forEach((a, i) => {
-      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+      const maxR = a.b > 880 ? 900 : 1030;
+      if (a.l < 30 || a.r > maxR || a.t < 90 || a.b > 1580) {
         problems.push(
           `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
         );

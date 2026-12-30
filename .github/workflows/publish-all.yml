@@ -62,7 +62,7 @@ concurrency:
 jobs:
   dispatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Dispatch channel workflows
         env:
@@ -76,7 +76,7 @@ jobs:
           GLOBAL_CITIES_DEMO: ${{ inputs.global_cities_demo }}
           DAILY_BOOK_DEMO: ${{ inputs.daily_book_demo }}
           HEALTH_PLANET_DEMO: ${{ inputs.health_planet_demo }}
-          DISPATCH_STAGGER_SECONDS: "10"
+          DISPATCH_STAGGER_SECONDS: "50"
         shell: bash
         run: |
           set -euo pipefail
@@ -90,7 +90,7 @@ jobs:
           global_cities_demo="${GLOBAL_CITIES_DEMO:-false}"
           daily_book_demo="${DAILY_BOOK_DEMO:-false}"
           health_planet_demo="${HEALTH_PLANET_DEMO:-false}"
-          stagger="${DISPATCH_STAGGER_SECONDS:-10}"
+          stagger="${DISPATCH_STAGGER_SECONDS:-50}"
 
           dispatched=0
           failed=0

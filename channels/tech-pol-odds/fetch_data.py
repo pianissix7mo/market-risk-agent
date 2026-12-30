@@ -1698,6 +1698,65 @@ def demo_raw_events() -> list[dict[str, Any]]:
     ]
 
 
+HISTORY_TTL_DAYS = 2
+
+
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/tech-pol-odds.json``."""
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "total_volume_24hr": (payload.get("summary") or {}).get("total_volume_24hr"),
+        "events": [
+            {
+                "id": item.get("id"),
+                "market_id": item.get("market_id"),
+                "rank": item.get("rank"),
+                "category": item.get("category"),
+                "title_zh": item.get("title_zh"),
+                "probability": item.get("probability"),
+                "delta_24h_pp": item.get("delta_24h_pp"),
+                "volume_24hr": item.get("volume_24hr"),
+            }
+            for item in (payload.get("events") or [])
+        ],
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    market_date = str(payload["market_date"])
+    events = payload.get("events") or []
+    meta_by_id = {
+        str(item["id"]): {
+            "probability": item["probability"],
+            "market_id": item.get("market_id"),
+            "market_date": market_date,
+        }
+        for item in events
+        if item.get("id")
+    }
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel="tech-pol-odds",
+        item_ids=list(meta_by_id.keys()),
+        meta_by_id=meta_by_id,
+        ttl_days=HISTORY_TTL_DAYS,
+        market_date=market_date,
+        message=f"Record tech-pol-odds cooldown history for {market_date}",
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel="tech-pol-odds",
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record tech-pol-odds snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch Polymarket politics/macro/tech Top 5 odds.")
     parser.add_argument(
@@ -1710,6 +1769,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Use deterministic offline demo data instead of querying Polymarket API.",
     )
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Skip reading remote HistoryStore and staging pending files (dry run).",
+    )
     args = parser.parse_args(argv)
 
     if args.demo:
@@ -1719,11 +1783,18 @@ def main(argv: list[str] | None = None) -> int:
         raw_events = fetch_raw_events()
         source_mode = "live"
 
-    history = None if args.demo else history_store.HistoryStore("tech-pol-odds").load()
+    history = (
+        None
+        if (args.demo or args.no_history)
+        else history_store.HistoryStore("tech-pol-odds", ttl_days=HISTORY_TTL_DAYS).load()
+    )
     payload = build_daily_payload(raw_events, source_mode=source_mode, history=history)
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, out_path.parent)
 
     print(
         f"Wrote {len(payload['events'])} events ({source_mode}) for {payload['market_date']} to {out_path}"

@@ -42,6 +42,7 @@ jobs:
           DEMO: ${{ github.event_name == 'push' || inputs.demo == true }}
           AA_API_KEY: ${{ github.event_name != 'push' && inputs.demo != true && secrets.AA_API_KEY || '' }}
           GH_TOKEN: ${{ github.token }}
+          UPLOAD_STATE_BRANCH: upload-state
           AI_MODE: ${{ vars.AI_MODE }}
           AI_CHANNEL_ID: ${{ vars.AI_CHANNEL_ID }}
           AI_OAUTH: ${{ github.event_name != 'push' && inputs.demo != true && secrets.AI_OAUTH || '' }}

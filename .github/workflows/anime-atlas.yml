@@ -67,6 +67,7 @@ jobs:
             shared/state_sync.py \
             shared/http_utils.py \
             shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/anime-atlas/fetch_data.py \
@@ -150,11 +151,14 @@ jobs:
           if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Liberation Sans"; then
             packages+=(fonts-liberation)
           fi
+          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Sans CJK"; then
+            packages+=(fonts-noto-cjk)
+          fi
           if (( ${#packages[@]} )); then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends "${packages[@]}"
           else
-            echo "ffmpeg and Liberation fonts already available; skipping apt install."
+            echo "ffmpeg, Liberation, and Noto CJK fonts already available; skipping apt install."
           fi
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
             python -m playwright install --with-deps chromium
@@ -223,3 +227,8 @@ jobs:
             --video-glob "Anime Lore Atlas *.mp4" \
             --category-id "1" \
             --tags "Shorts,Anime,Trending Anime,Top 5 Anime,Anime Ranking,Seasonal Anime,AniList,Anime Lore Atlas"
+          python -u shared/history_store.py commit \
+            --channel anime-atlas \
+            --receipt channels/anime-atlas/output/upload_receipt.json \
+            --pending-history channels/anime-atlas/output/pending_history.json \
+            --pending-snapshot channels/anime-atlas/output/pending_snapshot.json

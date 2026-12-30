@@ -205,17 +205,17 @@ body {
   flex: none;
 }
 
-/* Mandatory Medical Disclaimer Footer Bar (strictly inside y <= 1515) */
+/* Mandatory Medical Disclaimer Footer Bar (strictly inside Shorts safe area) */
 .foot-bar {
   left: 48px;
-  top: 1458px;
-  width: 964px;
+  top: 1446px;
+  width: 852px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1.5px solid rgba(15, 118, 92, 0.20);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 600;
   color: var(--ink-muted);
 }
@@ -237,35 +237,35 @@ body {
   font-weight: 700;
 }
 
-/* Subtle ticker below safe area */
+/* Ticker lifted inside Shorts bottom safe area (<= 1580px) and right-safe (<= 900px) */
 .ticker-wrap {
   position: absolute;
-  left: 0;
-  top: 1568px;
-  width: 1080px;
-  height: 74px;
-  background: linear-gradient(90deg, rgba(236, 253, 245, 0.92), rgba(255, 255, 255, 0.95), rgba(236, 253, 245, 0.92));
-  border-top: 1.5px solid rgba(16, 185, 129, 0.20);
-  border-bottom: 1.5px solid rgba(16, 185, 129, 0.14);
+  left: 48px;
+  top: 1506px;
+  width: 852px;
+  height: 68px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(236, 253, 245, 0.94), rgba(255, 255, 255, 0.96), rgba(236, 253, 245, 0.94));
+  border: 1.5px solid rgba(16, 185, 129, 0.26);
   overflow: hidden;
   display: flex;
   align-items: center;
 }
 .ticker {
   white-space: nowrap;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 600;
-  color: rgba(6, 95, 70, 0.52);
-  letter-spacing: 3px;
+  color: rgba(6, 95, 70, 0.64);
+  letter-spacing: 2.5px;
   animation: ticker 16s linear both;
 }
 
-/* Shared Content Container */
+/* Shared Content Container (right edge = 48 + 852 = 900px) */
 .content-col {
   position: absolute;
   left: 48px;
   top: 196px;
-  width: 964px;
+  width: 852px;
 }
 
 /* Scene 1: Hero Cover */
@@ -273,17 +273,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 .cat-pill {
   display: inline-flex;
   align-items: center;
-  padding: 8px 20px;
+  padding: 8px 18px;
   border-radius: 12px;
   background: var(--mint-light);
   color: var(--forest-deep);
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 700;
   letter-spacing: 1px;
   white-space: nowrap;
@@ -294,30 +294,30 @@ body {
   color: var(--caution-ink);
 }
 .s1-title {
-  font-size: 66px;
-  line-height: 1.16;
+  font-size: 62px;
+  line-height: 1.15;
   color: var(--ink);
   letter-spacing: 1px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   white-space: nowrap;
 }
 .s1-subtitle {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 600;
   color: var(--ink-secondary);
   line-height: 1.38;
-  margin-bottom: 34px;
+  margin-bottom: 28px;
   white-space: nowrap;
 }
 
 .hero-card {
   position: relative;
-  width: 964px;
-  border-radius: 32px;
+  width: 852px;
+  border-radius: 30px;
   background: var(--card);
   border: 2px solid var(--card-border-strong);
   box-shadow: var(--card-shadow);
-  padding: 44px 44px 40px;
+  padding: 36px 36px 34px;
   overflow: hidden;
 }
 .hero-card.caution {
@@ -338,65 +338,65 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 30px;
+  margin-bottom: 26px;
 }
 .rank-one-chip {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 24px;
+  padding: 9px 20px;
   border-radius: 999px;
   background: linear-gradient(135deg, #10b981 0%, #047857 100%);
   color: #ffffff;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .rank-one-chip.caution {
   background: linear-gradient(135deg, #f59e0b 0%, #c2410c 100%);
 }
 .hero-main-name {
-  font-size: 80px;
+  font-size: 74px;
   line-height: 1.12;
   color: var(--ink);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   white-space: nowrap;
 }
 .hero-big-val {
-  font-size: 122px;
+  font-size: 110px;
   line-height: 1.04;
   color: var(--emerald);
   letter-spacing: 1px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
   white-space: nowrap;
 }
 .hero-big-val.caution {
   color: var(--caution-ink);
 }
 .hero-sub-line {
-  font-size: 27px;
+  font-size: 25px;
   font-weight: 600;
   color: var(--ink-secondary);
-  padding-top: 22px;
+  padding-top: 20px;
   border-top: 1.5px solid rgba(15, 118, 92, 0.14);
   white-space: nowrap;
 }
 
 .s1-preview-strip {
-  margin-top: 30px;
+  margin-top: 26px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 24px;
+  gap: 18px;
 }
 .preview-tile {
   background: var(--card-soft);
   border: 1.5px solid var(--card-border);
   border-radius: 24px;
-  padding: 28px 30px;
+  padding: 24px 24px;
   box-shadow: 0 8px 22px rgba(6, 78, 59, 0.05);
 }
 .preview-rank {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 800;
   color: var(--emerald);
   letter-spacing: 1px;
@@ -406,14 +406,14 @@ body {
   color: var(--caution-ink);
 }
 .preview-name {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   color: var(--ink);
   margin-bottom: 10px;
   white-space: nowrap;
 }
 .preview-val {
-  font-size: 46px;
+  font-size: 42px;
   color: var(--forest);
   white-space: nowrap;
 }
@@ -422,23 +422,23 @@ body {
 }
 
 .s1-teaser-banner {
-  margin-top: 30px;
+  margin-top: 26px;
   border-radius: 22px;
   background: var(--card-mint);
   border: 1.5px solid var(--card-border-strong);
-  padding: 26px 32px;
+  padding: 24px 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .s1-teaser-left {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--forest-deep);
   white-space: nowrap;
 }
 .s1-teaser-right {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--emerald);
   white-space: nowrap;
@@ -449,10 +449,10 @@ body {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .s2-title {
-  font-size: 54px;
+  font-size: 50px;
   color: var(--ink);
   line-height: 1.14;
   white-space: nowrap;
@@ -461,10 +461,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 26px;
+  margin-bottom: 22px;
 }
 .s2-metric-label {
-  font-size: 25px;
+  font-size: 23px;
   font-weight: 700;
   color: var(--ink-secondary);
   white-space: nowrap;
@@ -472,13 +472,13 @@ body {
 .bar-list {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 .bar-card {
   background: var(--card);
   border: 1.5px solid var(--card-border);
-  border-radius: 24px;
-  padding: 25px 30px 23px;
+  border-radius: 22px;
+  padding: 22px 24px 20px;
   box-shadow: 0 10px 24px rgba(6, 78, 59, 0.06);
 }
 .bar-card.top-one {
@@ -495,21 +495,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .bar-left {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
 }
 .rank-circle {
-  width: 56px;
-  height: 56px;
-  border-radius: 15px;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30px;
+  font-size: 28px;
   background: var(--mint-light);
   color: var(--forest-deep);
   flex: none;
@@ -528,33 +528,33 @@ body {
   gap: 4px;
 }
 .bar-name {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   color: var(--ink);
   line-height: 1.15;
   white-space: nowrap;
 }
 .bar-sub {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 600;
   color: var(--ink-muted);
   white-space: nowrap;
 }
 .bar-val {
-  font-size: 46px;
+  font-size: 42px;
   color: var(--forest);
   white-space: nowrap;
 }
 .bar-val.top-one {
   color: var(--emerald);
-  font-size: 50px;
+  font-size: 46px;
 }
 .bar-val.caution {
   color: var(--caution-ink);
 }
 .bar-track {
   width: 100%;
-  height: 26px;
+  height: 24px;
   border-radius: 999px;
   background: var(--track-bg);
   overflow: hidden;
@@ -579,15 +579,15 @@ body {
   background: var(--caution-bar-top);
 }
 .s2-footnote-pill {
-  margin-top: 24px;
+  margin-top: 20px;
   border-radius: 18px;
   background: var(--card-mint);
   border: 1.5px solid var(--card-border-strong);
-  padding: 18px 26px;
+  padding: 16px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 23px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--forest-deep);
 }
@@ -600,68 +600,68 @@ body {
 /* Scene 1 & 2 for Friday Research Digest & Sunday Prevention Checklist */
 .paper-cover-card {
   position: relative;
-  width: 964px;
-  border-radius: 30px;
+  width: 852px;
+  border-radius: 28px;
   background: var(--card);
   border: 2px solid var(--card-border-strong);
   box-shadow: var(--card-shadow);
-  padding: 44px 44px 40px;
+  padding: 36px 36px 34px;
   overflow: hidden;
 }
 .journal-seal {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 26px;
+  padding: 10px 22px;
   border-radius: 14px;
   background: linear-gradient(135deg, #065f46 0%, #047857 100%);
   color: #ffffff;
-  font-size: 29px;
+  font-size: 27px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .pmid-chip {
   display: inline-flex;
   align-items: center;
-  padding: 9px 20px;
+  padding: 8px 18px;
   border-radius: 999px;
   background: #ecfdf5;
   border: 1.5px solid rgba(5, 150, 105, 0.35);
   color: var(--forest);
-  font-size: 23px;
+  font-size: 21px;
   font-weight: 700;
 }
 .paper-en-title {
-  font-size: 35px;
+  font-size: 33px;
   font-weight: 700;
   line-height: 1.44;
   color: var(--ink);
-  margin: 28px 0 24px;
+  margin: 24px 0 22px;
 }
 .paper-authors {
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 600;
   color: var(--ink-muted);
-  padding-top: 20px;
+  padding-top: 18px;
   border-top: 1.5px solid rgba(15, 118, 92, 0.14);
   white-space: nowrap;
 }
 .paper-highlight-box {
-  margin-top: 30px;
-  border-radius: 26px;
+  margin-top: 26px;
+  border-radius: 24px;
   background: var(--card-mint);
   border: 1.5px solid var(--card-border-strong);
-  padding: 32px 36px;
+  padding: 28px 32px;
 }
 .paper-hl-tag {
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 800;
   color: var(--emerald);
   letter-spacing: 1.2px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .paper-hl-text {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   line-height: 1.50;
   color: var(--ink);
@@ -670,14 +670,14 @@ body {
 .step-stack {
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 24px;
 }
 .step-card {
   position: relative;
   background: var(--card);
   border: 1.5px solid var(--card-border-strong);
-  border-radius: 26px;
-  padding: 36px 38px 36px 46px;
+  border-radius: 24px;
+  padding: 28px 30px 28px 38px;
   box-shadow: 0 12px 28px rgba(6, 78, 59, 0.07);
   overflow: hidden;
 }
@@ -692,33 +692,33 @@ body {
 .step-head {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-bottom: 16px;
+  gap: 16px;
+  margin-bottom: 14px;
 }
 .step-num-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 66px;
-  height: 50px;
-  padding: 0 16px;
+  min-width: 62px;
+  height: 46px;
+  padding: 0 14px;
   border-radius: 14px;
   background: linear-gradient(135deg, #10b981 0%, #065f46 100%);
   color: #ffffff;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 800;
   flex: none;
 }
 .step-headline {
-  font-size: 38px;
+  font-size: 35px;
   font-weight: 800;
   color: var(--ink);
   white-space: nowrap;
 }
 .step-detail {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 500;
-  line-height: 1.54;
+  line-height: 1.52;
   color: var(--ink-secondary);
 }
 
@@ -726,42 +726,42 @@ body {
 .s3-stack {
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 26px;
 }
 .bench-card {
   background: var(--card);
   border: 1.5px solid var(--card-border-strong);
-  border-radius: 26px;
-  padding: 32px 36px;
+  border-radius: 24px;
+  padding: 28px 30px;
   box-shadow: var(--card-shadow);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 22px;
+  gap: 18px;
 }
 .bench-left {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .bench-kicker {
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 800;
   color: var(--emerald);
   letter-spacing: 1px;
 }
 .bench-sub {
-  font-size: 27px;
+  font-size: 25px;
   font-weight: 600;
   color: var(--ink-secondary);
   line-height: 1.42;
 }
 .bench-val-pill {
-  padding: 18px 28px;
-  border-radius: 20px;
+  padding: 16px 24px;
+  border-radius: 18px;
   background: var(--mint-light);
   color: var(--forest-deep);
-  font-size: 48px;
+  font-size: 44px;
   flex: none;
   white-space: nowrap;
 }
@@ -769,8 +769,8 @@ body {
   position: relative;
   background: var(--card);
   border: 1.5px solid var(--card-border);
-  border-radius: 26px;
-  padding: 36px 38px 36px 46px;
+  border-radius: 24px;
+  padding: 32px 32px 32px 40px;
   box-shadow: var(--card-shadow);
   overflow: hidden;
 }
@@ -783,23 +783,23 @@ body {
   background: var(--bar-grad);
 }
 .insight-tag {
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 800;
   color: var(--forest);
   letter-spacing: 1px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .insight-body {
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.52;
   color: var(--ink);
 }
 .cite-card {
   background: var(--card-soft);
   border: 1.5px solid var(--card-border);
   border-radius: 22px;
-  padding: 26px 32px;
+  padding: 24px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -810,49 +810,49 @@ body {
   gap: 8px;
 }
 .cite-label {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--ink-muted);
   letter-spacing: 0.8px;
 }
 .cite-ref {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 800;
   color: var(--forest-deep);
   white-space: nowrap;
 }
 .cite-badge {
-  padding: 10px 20px;
+  padding: 9px 18px;
   border-radius: 999px;
   background: #065f46;
   color: #ffffff;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
   white-space: nowrap;
 }
 .cta-card {
-  border-radius: 28px;
+  border-radius: 26px;
   background: linear-gradient(135deg, #065f46 0%, #047857 52%, #059669 100%);
   color: #ffffff;
-  padding: 38px 40px;
+  padding: 34px 34px;
   box-shadow: 0 18px 36px rgba(5, 150, 105, 0.24);
 }
 .cta-kicker {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: 2.5px;
+  letter-spacing: 2.2px;
   color: #a7f3d0;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .cta-main {
-  font-size: 42px;
+  font-size: 38px;
   line-height: 1.24;
   color: #ffffff;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   white-space: nowrap;
 }
 .cta-sub {
-  font-size: 25px;
+  font-size: 23px;
   font-weight: 600;
   color: #d1fae5;
   white-space: nowrap;
@@ -910,7 +910,7 @@ const bgDecorSvg = `<svg class="bg-botanical-svg" viewBox="0 0 1080 1920" fill="
   <circle class="pulse-halo" cx="890" cy="330" r="210" stroke="rgba(16,185,129,0.14)" stroke-width="2" stroke-dasharray="8 8"/>
   <circle cx="890" cy="330" r="145" stroke="rgba(5,150,105,0.09)" stroke-width="1.5"/>
   <circle cx="130" cy="1380" r="180" stroke="rgba(16,185,129,0.10)" stroke-width="1.5"/>
-  <path d="M 48 1538 L 360 1538 L 392 1538 L 408 1510 L 426 1562 L 444 1524 L 458 1538 L 1032 1538"
+  <path d="M 48 1492 L 340 1492 L 372 1492 L 388 1468 L 406 1514 L 424 1480 L 438 1492 L 900 1492"
         stroke="rgba(5,150,105,0.16)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
@@ -934,8 +934,8 @@ function shell(inner) {
     </div>
 
     <div class="abs foot-bar sans">
-      <span class="foot-disclaimer" data-t data-fit="640"><span class="foot-shield"></span>${esc(D.disclaimer)}</span>
-      <span class="foot-source" data-t data-fit="290">${esc(D.source_name)}</span>
+      <span class="foot-disclaimer" data-t data-fit="560"><span class="foot-shield"></span>${esc(D.disclaimer)}</span>
+      <span class="foot-source" data-t data-fit="250">${esc(D.source_name)}</span>
     </div>
 
     <div class="ticker-wrap">
@@ -945,7 +945,7 @@ function shell(inner) {
 }
 
 function sourceCorner(label) {
-  return `<div class="source-corner sans" data-t data-fit="610"><span class="src-dot"></span>来源：${esc(label)}</div>`;
+  return `<div class="source-corner sans" data-t data-fit="560"><span class="src-dot"></span>来源：${esc(label)}</div>`;
 }
 
 /* =========================================================================
@@ -958,39 +958,39 @@ function rankingScene1() {
   const third = items[2];
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans${cCls}" data-t data-fit="260">${esc(D.category_zh)}</div>
+      <div class="cat-pill sans${cCls}" data-t data-fit="215">${esc(D.category_zh)}</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
-    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh)}</div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="845">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="845">${esc(D.subtitle_zh)}</div>
 
     <div class="hero-card${cCls} up" style="--d:.18s">
       <div class="hero-card-bar${cCls}"></div>
       <div class="hero-top-row">
-        <div class="rank-one-chip sans${cCls}" data-t data-fit="420">TOP 01 · ${esc(D.metric_label_zh)}</div>
-        <div class="pmid-chip mono" data-t data-fit="320">${esc(lead.code)}</div>
+        <div class="rank-one-chip sans${cCls}" data-t data-fit="380">TOP 01 · ${esc(D.metric_label_zh)}</div>
+        <div class="pmid-chip mono" data-t data-fit="280">${esc(lead.code)}</div>
       </div>
-      <div class="hero-main-name disp pop" style="--d:.24s" data-t data-fit="880">${esc(lead.label_zh)}</div>
-      <div class="hero-big-val disp${cCls} pop" style="--d:.30s" data-t data-fit="880">${esc(lead.value_label)}</div>
-      <div class="hero-sub-line sans" data-t data-fit="880">${esc(D.hero_stat_sub)}</div>
+      <div class="hero-main-name disp pop" style="--d:.24s" data-t data-fit="765">${esc(lead.label_zh)}</div>
+      <div class="hero-big-val disp${cCls} pop" style="--d:.30s" data-t data-fit="765">${esc(lead.value_label)}</div>
+      <div class="hero-sub-line sans" data-t data-fit="765">${esc(D.hero_stat_sub)}</div>
     </div>
 
     <div class="s1-preview-strip">
       <div class="preview-tile up" style="--d:.34s">
         <div class="preview-rank sans${cCls}" data-t>TOP 02</div>
-        <div class="preview-name sans" data-t data-fit="410">${esc(second.label_zh)}</div>
-        <div class="preview-val disp${cCls}" data-t data-fit="410">${esc(second.value_label)}</div>
+        <div class="preview-name sans" data-t data-fit="355">${esc(second.label_zh)}</div>
+        <div class="preview-val disp${cCls}" data-t data-fit="355">${esc(second.value_label)}</div>
       </div>
       <div class="preview-tile up" style="--d:.40s">
         <div class="preview-rank sans${cCls}" data-t>TOP 03</div>
-        <div class="preview-name sans" data-t data-fit="410">${esc(third.label_zh)}</div>
-        <div class="preview-val disp${cCls}" data-t data-fit="410">${esc(third.value_label)}</div>
+        <div class="preview-name sans" data-t data-fit="355">${esc(third.label_zh)}</div>
+        <div class="preview-val disp${cCls}" data-t data-fit="355">${esc(third.value_label)}</div>
       </div>
     </div>
 
     <div class="s1-teaser-banner up" style="--d:.46s">
-      <div class="s1-teaser-left sans" data-t data-fit="640">接下来揭晓完整 Top 5 动态对比榜单</div>
-      <div class="s1-teaser-right sans" data-t data-fit="240">纯循证官方数据 →</div>
+      <div class="s1-teaser-left sans" data-t data-fit="540">接下来揭晓完整 Top 5 动态对比榜单</div>
+      <div class="s1-teaser-right sans" data-t data-fit="220">纯循证官方数据 →</div>
     </div>
   `);
 }
@@ -1006,11 +1006,11 @@ function rankingScene2() {
         <div class="bar-left">
           <div class="rank-circle disp${isTop ? ' top-one' : ''}${cCls}" data-t>${rankStr}</div>
           <div class="bar-name-col">
-            <div class="bar-name sans" data-t data-fit="540">${esc(item.label_zh)}</div>
-            <div class="bar-sub sans" data-t data-fit="540">${esc(item.sub_label)}</div>
+            <div class="bar-name sans" data-t data-fit="460">${esc(item.label_zh)}</div>
+            <div class="bar-sub sans" data-t data-fit="460">${esc(item.sub_label)}</div>
           </div>
         </div>
-        <div class="bar-val disp${isTop ? ' top-one' : ''}${cCls}" data-t data-fit="260">${esc(item.value_label)}</div>
+        <div class="bar-val disp${isTop ? ' top-one' : ''}${cCls}" data-t data-fit="230">${esc(item.value_label)}</div>
       </div>
       <div class="bar-track${cCls}">
         <div class="bar-fill${isTop ? ' top-one' : ''}${cCls}" style="width:${item.bar_pct}%;--bd:${barDelay}s"></div>
@@ -1020,16 +1020,16 @@ function rankingScene2() {
 
   return shell(`
     <div class="s2-header up">
-      <div class="s2-title disp" data-t data-fit="960">${esc(D.title_zh)}</div>
+      <div class="s2-title disp" data-t data-fit="845">${esc(D.title_zh)}</div>
     </div>
     <div class="s2-meta-row up" style="--d:.06s">
-      <div class="s2-metric-label sans" data-t data-fit="360">指标：${esc(D.metric_label_zh)}</div>
+      <div class="s2-metric-label sans" data-t data-fit="240">指标：${esc(D.metric_label_zh)}</div>
       ${sourceCorner(D.source_ref)}
     </div>
     <div class="bar-list">${rows}</div>
     <div class="s2-footnote-pill sans${cCls} up" style="--d:.62s">
-      <span data-t data-fit="640">${esc(D.benchmark_label_zh)}：${esc(D.benchmark_sub_zh)}</span>
-      <span data-t data-fit="240">${esc(D.benchmark_value_label)}</span>
+      <span data-t data-fit="550">${esc(D.benchmark_label_zh)}：${esc(D.benchmark_sub_zh)}</span>
+      <span data-t data-fit="215">${esc(D.benchmark_value_label)}</span>
     </div>
   `);
 }
@@ -1037,38 +1037,38 @@ function rankingScene2() {
 function rankingScene3() {
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans${cCls}" data-t data-fit="280">循证数据解读</div>
+      <div class="cat-pill sans${cCls}" data-t data-fit="240">循证数据解读</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">看懂数据背后的健康参考</div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="845">看懂数据背后的健康参考</div>
 
-    <div class="s3-stack" style="margin-top:20px;">
+    <div class="s3-stack" style="margin-top:18px;">
       <div class="bench-card up" style="--d:.12s">
         <div class="bench-left">
-          <div class="bench-kicker sans" data-t data-fit="580">${esc(D.benchmark_label_zh)}</div>
-          <div class="bench-sub sans" data-t data-fit-height="96" style="max-width:580px;">${esc(D.benchmark_sub_zh)}</div>
+          <div class="bench-kicker sans" data-t data-fit="490">${esc(D.benchmark_label_zh)}</div>
+          <div class="bench-sub sans" data-t data-fit-height="96" style="max-width:490px;">${esc(D.benchmark_sub_zh)}</div>
         </div>
-        <div class="bench-val-pill disp pop" style="--d:.20s" data-t data-fit="280">${esc(D.benchmark_value_label)}</div>
+        <div class="bench-val-pill disp pop" style="--d:.20s" data-t data-fit="250">${esc(D.benchmark_value_label)}</div>
       </div>
 
       <div class="insight-card up" style="--d:.22s">
         <div class="insight-stripe"></div>
         <div class="insight-tag sans" data-t>权威科普要点</div>
-        <div class="insight-body sans" data-t data-fit-height="230">${esc(D.takeaway_zh)}</div>
+        <div class="insight-body sans" data-t data-fit-height="220">${esc(D.takeaway_zh)}</div>
       </div>
 
       <div class="cite-card up" style="--d:.30s">
         <div class="cite-left">
           <div class="cite-label sans" data-t>原始数据出处核验</div>
-          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+          <div class="cite-ref mono" data-t data-fit="580">${esc(D.source_ref)}</div>
         </div>
-        <div class="cite-badge sans" data-t data-fit="190">已核验来源</div>
+        <div class="cite-badge sans" data-t data-fit="175">已核验来源</div>
       </div>
 
       <div class="cta-card up" style="--d:.38s">
         <div class="cta-kicker sans" data-t>HEALTH PLANET · MON / WED / FRI / SUN</div>
-        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
-        <div class="cta-sub sans" data-t data-fit="890">关注「健康星球」· 每周一 / 三 / 五 / 日 循证健康数据更新</div>
+        <div class="cta-main disp" data-t data-fit="775">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="775">关注「健康星球」· 每周一 / 三 / 五 / 日 循证健康数据更新</div>
       </div>
     </div>
   `);
@@ -1081,25 +1081,25 @@ function researchScene1() {
   const st = D.study;
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans" data-t data-fit="260">${esc(D.category_zh)}</div>
+      <div class="cat-pill sans" data-t data-fit="230">${esc(D.category_zh)}</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
-    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh)}</div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="845">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="845">${esc(D.subtitle_zh)}</div>
 
     <div class="paper-cover-card up" style="--d:.18s">
       <div class="hero-card-bar"></div>
       <div class="hero-top-row">
-        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="440">${esc(st.journal)} · ${esc(st.pub_year)}</div>
-        <div class="pmid-chip mono" data-t data-fit="320">PMID:${esc(st.pmid)}</div>
+        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="400">${esc(st.journal)} · ${esc(st.pub_year)}</div>
+        <div class="pmid-chip mono" data-t data-fit="280">PMID:${esc(st.pmid)}</div>
       </div>
-      <div class="paper-en-title sans" data-t data-fit-height="250">${esc(st.paper_title_zh || st.paper_title)}</div>
-      <div class="paper-authors sans" data-t data-fit="880">作者：${esc(st.authors)} · 发表：${esc(st.pub_date)}</div>
+      <div class="paper-en-title sans" data-t data-fit-height="230">${esc(st.paper_title_zh || st.paper_title)}</div>
+      <div class="paper-authors sans" data-t data-fit="765">作者：${esc(st.authors)} · 发表：${esc(st.pub_date)}</div>
     </div>
 
     <div class="paper-highlight-box up" style="--d:.34s">
       <div class="paper-hl-tag sans" data-t>一句话核心发现</div>
-      <div class="paper-hl-text sans" data-t data-fit-height="200">${esc(st.summary_zh)}</div>
+      <div class="paper-hl-text sans" data-t data-fit-height="190">${esc(st.summary_zh)}</div>
     </div>
   `);
 }
@@ -1112,24 +1112,24 @@ function researchScene2() {
       <div class="step-stripe"></div>
       <div class="step-head">
         <div class="step-num-badge disp" data-t>0${idx + 1}</div>
-        <div class="step-headline sans" data-t data-fit="760">${esc(pt.tag)}</div>
+        <div class="step-headline sans" data-t data-fit="650">${esc(pt.tag)}</div>
       </div>
-      <div class="step-detail sans" data-t data-fit-height="210">${esc(pt.text)}</div>
+      <div class="step-detail sans" data-t data-fit-height="195">${esc(pt.text)}</div>
     </div>`;
   }).join('');
 
   return shell(`
     <div class="s2-header up">
-      <div class="s2-title disp" data-t data-fit="960">${esc(st.journal)} 论文核心拆解</div>
+      <div class="s2-title disp" data-t data-fit="845">${esc(st.journal)} 论文核心拆解</div>
     </div>
     <div class="s2-meta-row up" style="--d:.06s">
-      <div class="s2-metric-label sans" data-t data-fit="380">主题：${esc(st.theme_zh)}</div>
+      <div class="s2-metric-label sans" data-t data-fit="310">主题：${esc(st.theme_zh)}</div>
       ${sourceCorner(D.source_ref)}
     </div>
     <div class="step-stack">${cards}</div>
     <div class="s2-footnote-pill sans up" style="--d:.56s">
-      <span data-t data-fit="640">原始同行评审文献可查证 · ${esc(st.journal)} (${esc(st.pub_year)})</span>
-      <span class="mono" data-t data-fit="240">PMID:${esc(st.pmid)}</span>
+      <span data-t data-fit="550">原始同行评审文献可查证 · ${esc(st.journal)} (${esc(st.pub_year)})</span>
+      <span class="mono" data-t data-fit="215">PMID:${esc(st.pmid)}</span>
     </div>
   `);
 }
@@ -1139,38 +1139,38 @@ function researchScene3() {
   const doiLine = st.doi ? `DOI: ${st.doi}` : `Europe PMC · MED/${st.pmid}`;
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans" data-t data-fit="280">顶刊循证总结</div>
+      <div class="cat-pill sans" data-t data-fit="240">顶刊循证总结</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">文献溯源与日常参考</div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="845">文献溯源与日常参考</div>
 
-    <div class="s3-stack" style="margin-top:20px;">
+    <div class="s3-stack" style="margin-top:18px;">
       <div class="insight-card up" style="--d:.14s">
         <div class="insight-stripe"></div>
         <div class="insight-tag sans" data-t>研究结论摘要</div>
-        <div class="insight-body sans" data-t data-fit-height="260">${esc(st.summary_zh)}</div>
+        <div class="insight-body sans" data-t data-fit-height="240">${esc(st.summary_zh)}</div>
       </div>
 
       <div class="cite-card up" style="--d:.24s">
         <div class="cite-left">
           <div class="cite-label sans" data-t>同行评审文献编号（可查证）</div>
-          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+          <div class="cite-ref mono" data-t data-fit="580">${esc(D.source_ref)}</div>
         </div>
-        <div class="cite-badge sans" data-t data-fit="190">Europe PMC</div>
+        <div class="cite-badge sans" data-t data-fit="175">Europe PMC</div>
       </div>
 
       <div class="bench-card up" style="--d:.32s">
         <div class="bench-left">
           <div class="bench-kicker sans" data-t>文献索引标识</div>
-          <div class="bench-sub mono" data-t data-fit="620">${esc(doiLine)}</div>
+          <div class="bench-sub mono" data-t data-fit="530">${esc(doiLine)}</div>
         </div>
-        <div class="bench-val-pill disp" data-t data-fit="220">${esc(st.pub_year)}</div>
+        <div class="bench-val-pill disp" data-t data-fit="200">${esc(st.pub_year)}</div>
       </div>
 
       <div class="cta-card up" style="--d:.40s">
         <div class="cta-kicker sans" data-t>FRIDAY TOP JOURNAL DIGEST</div>
-        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
-        <div class="cta-sub sans" data-t data-fit="890">关注「健康星球」· 每周五精读 1 篇顶刊循证新研究</div>
+        <div class="cta-main disp" data-t data-fit="775">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="775">关注「健康星球」· 每周五精读 1 篇顶刊循证新研究</div>
       </div>
     </div>
   `);
@@ -1184,25 +1184,25 @@ function checklistScene1() {
   const upd = cl.last_updated ? `官方指南更新：${cl.last_updated}` : '美国卫生部 ODPHP 循证预防指南';
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans" data-t data-fit="260">${esc(D.category_zh)}</div>
+      <div class="cat-pill sans" data-t data-fit="230">${esc(D.category_zh)}</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
-    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh || cl.title_en)}</div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="845">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="845">${esc(D.subtitle_zh || cl.title_en)}</div>
 
     <div class="paper-cover-card up" style="--d:.18s">
       <div class="hero-card-bar"></div>
       <div class="hero-top-row">
-        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="460">NIH ODPHP · 循证预防</div>
-        <div class="pmid-chip mono" data-t data-fit="300">Topic #${esc(cl.topic_id)}</div>
+        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="420">NIH ODPHP · 循证预防</div>
+        <div class="pmid-chip mono" data-t data-fit="270">Topic #${esc(cl.topic_id)}</div>
       </div>
-      <div class="hero-main-name disp" style="font-size:62px;margin-bottom:14px;" data-t data-fit="880">3 条核心体检与行动要点</div>
-      <div class="hero-sub-line sans" data-t data-fit="880">${esc(upd)}</div>
+      <div class="hero-main-name disp" style="font-size:56px;margin-bottom:14px;" data-t data-fit="765">3 条核心体检与行动要点</div>
+      <div class="hero-sub-line sans" data-t data-fit="765">${esc(upd)}</div>
     </div>
 
     <div class="paper-highlight-box up" style="--d:.34s">
       <div class="paper-hl-tag sans" data-t>本期核对预告</div>
-      <div class="paper-hl-text sans" data-t data-fit-height="220">
+      <div class="paper-hl-text sans" data-t data-fit-height="210">
         01 ${esc(cl.actions[0].headline)}<br>
         02 ${esc(cl.actions[1].headline)}<br>
         03 ${esc(cl.actions[2].headline)}
@@ -1219,24 +1219,24 @@ function checklistScene2() {
       <div class="step-stripe"></div>
       <div class="step-head">
         <div class="step-num-badge disp" data-t>✓ ${esc(act.step)}</div>
-        <div class="step-headline sans" data-t data-fit="740">${esc(act.headline)}</div>
+        <div class="step-headline sans" data-t data-fit="630">${esc(act.headline)}</div>
       </div>
-      <div class="step-detail sans" data-t data-fit-height="210">${esc(act.detail)}</div>
+      <div class="step-detail sans" data-t data-fit-height="195">${esc(act.detail)}</div>
     </div>`;
   }).join('');
 
   return shell(`
     <div class="s2-header up">
-      <div class="s2-title disp" data-t data-fit="960">${esc(D.title_zh)}</div>
+      <div class="s2-title disp" data-t data-fit="845">${esc(D.title_zh)}</div>
     </div>
     <div class="s2-meta-row up" style="--d:.06s">
-      <div class="s2-metric-label sans" data-t data-fit="380">3 条循证行动核对项</div>
+      <div class="s2-metric-label sans" data-t data-fit="310">3 条循证行动核对项</div>
       ${sourceCorner(D.source_ref)}
     </div>
     <div class="step-stack">${cards}</div>
     <div class="s2-footnote-pill sans up" style="--d:.56s">
-      <span data-t data-fit="640">美国卫生部 ODPHP 循证预防服务建议</span>
-      <span class="mono" data-t data-fit="240">Topic #${esc(cl.topic_id)}</span>
+      <span data-t data-fit="550">美国卫生部 ODPHP 循证预防服务建议</span>
+      <span class="mono" data-t data-fit="215">Topic #${esc(cl.topic_id)}</span>
     </div>
   `);
 }
@@ -1245,30 +1245,30 @@ function checklistScene3() {
   const cl = D.checklist;
   return shell(`
     <div class="s1-kicker-row up">
-      <div class="cat-pill sans" data-t data-fit="280">周日预防提醒</div>
+      <div class="cat-pill sans" data-t data-fit="240">周日预防提醒</div>
       ${sourceCorner(D.source_ref)}
     </div>
-    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">把体检预防落到日常行动</div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="845">把体检预防落到日常行动</div>
 
-    <div class="s3-stack" style="margin-top:20px;">
+    <div class="s3-stack" style="margin-top:18px;">
       <div class="insight-card up" style="--d:.14s">
         <div class="insight-stripe"></div>
         <div class="insight-tag sans" data-t>循证健康提示</div>
-        <div class="insight-body sans" data-t data-fit-height="270">${esc(D.takeaway_zh)}</div>
+        <div class="insight-body sans" data-t data-fit-height="250">${esc(D.takeaway_zh)}</div>
       </div>
 
       <div class="cite-card up" style="--d:.26s">
         <div class="cite-left">
           <div class="cite-label sans" data-t>权威指南出处</div>
-          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+          <div class="cite-ref mono" data-t data-fit="580">${esc(D.source_ref)}</div>
         </div>
-        <div class="cite-badge sans" data-t data-fit="190">MyHealthfinder</div>
+        <div class="cite-badge sans" data-t data-fit="175">MyHealthfinder</div>
       </div>
 
       <div class="cta-card up" style="--d:.36s">
         <div class="cta-kicker sans" data-t>SUNDAY EVIDENCE-BASED CHECKLIST</div>
-        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
-        <div class="cta-sub sans" data-t data-fit="890">收藏转发给家人 · 关注「健康星球」周一 / 三 / 五 / 日见</div>
+        <div class="cta-main disp" data-t data-fit="775">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="775">收藏转发给家人 · 关注「健康星球」周一 / 三 / 五 / 日见</div>
       </div>
     </div>
   `);
@@ -1311,7 +1311,7 @@ window.layout = () => {
       range.selectNodeContents(e);
       return range.getBoundingClientRect().width;
     };
-    while (measure() > limit && size > 14) {
+    while (measure() > limit && size > 12) {
       size -= 1;
       e.style.fontSize = `${size}px`;
     }
@@ -1350,7 +1350,8 @@ window.layout = () => {
       };
     });
     boxes.forEach((a, i) => {
-      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+      const maxR = a.b > 880 ? 900 : 1030;
+      if (a.l < 30 || a.r > maxR || a.t < 90 || a.b > 1580) {
         problems.push(
           `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
         );

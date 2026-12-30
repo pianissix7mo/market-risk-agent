@@ -1,12 +1,18 @@
 """Future Tech Shorts. Compose type and charts at 1080p and stream frames to FFmpeg."""
-import base64, io, json, os, math, subprocess as sp
+import base64, io, json, os, math, sys, subprocess as sp
 from functools import lru_cache
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont,ImageChops
 from boards import TITLES,METRICS
 
+REPO_ROOT=Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import audio_pool
+
 OUT=Path('out')
-MUSIC=Path(__file__).resolve().parents[2]/'shared/assets/audio/a_night_alone_16s.mp3'
+MUSIC=audio_pool.FALLBACK_MUSIC_FILE
 FPS=30
 CARD_FRAMES=4*FPS
 DURATION=16
@@ -76,9 +82,13 @@ def backdrop(j):
 def trim(v):
     return f'{v:.2f}'.rstrip('0').rstrip('.')
 
+PROGRESS_Y=1368
+METRIC_Y=1426
+ATTRIBUTION_Y=1488
+
 def ribbon(im,y,text):
-    ImageDraw.Draw(im).polygon([(72,y-53),(910,y-53),(873,y+53),(72,y+53)],LIME)
-    label(im,100,y,text,46,INK,750)
+    ImageDraw.Draw(im).polygon([(72,y-48),(896,y-48),(860,y+48),(72,y+48)],LIME)
+    label(im,100,y,text,44,INK,740)
 
 def track(im,y,ratio,progress,hot=False):
     d=ImageDraw.Draw(im)
@@ -107,7 +117,7 @@ class Design:
         self.logo=None
         if not demo and os.getenv('AA_LOGO'):
             self.logo=Image.open(io.BytesIO(base64.b64decode(os.environ['AA_LOGO']))).convert('RGBA')
-            self.logo.thumbnail((240,68))
+            self.logo.thumbnail((240,60))
         self.bases=[self.base(j) for j in range(4)]
 
     def val(self,r):
@@ -123,14 +133,14 @@ class Design:
         d.line((74,229,890,229),EDGE,2)
         for k in range(4):
             x=74+k*207
-            d.rectangle((x,1433,x+193,1438),EDGE)
-            if k<j:d.rectangle((x,1433,x+193,1438),LIME)
-        label(im,74,1502,self.metric,30,SOFT,815,2)
+            d.rectangle((x,PROGRESS_Y,x+193,PROGRESS_Y+5),EDGE)
+            if k<j:d.rectangle((x,PROGRESS_Y,x+193,PROGRESS_Y+5),LIME)
+        label(im,74,METRIC_Y,self.metric,30,SOFT,815,2)
         if self.demo:
-            label(im,74,1566,'模拟数据   /   仅供预览',30,SOFT)
+            label(im,74,ATTRIBUTION_Y,'模拟数据   /   仅供预览',30,SOFT,815)
         else:
-            label(im,74,1566,'Source: Artificial Analysis',28,WHITE,505,1)
-            if self.logo: im.paste(self.logo,(890-self.logo.width,1566-self.logo.height//2),self.logo)
+            label(im,74,ATTRIBUTION_Y,'Source: Artificial Analysis',28,WHITE,505,1)
+            if self.logo: im.paste(self.logo,(890-self.logo.width,ATTRIBUTION_Y-self.logo.height//2),self.logo)
         return im
 
     def hero(self,im,orb):
@@ -139,26 +149,26 @@ class Design:
         a,z=self.first,self.second
         label(im,68,360,self.title,107)
         label(im,74,497,self.news or ('并列第一' if self.tie else '今日榜首'),46,LIME,460)
-        label(im,60,717,self.val(a),222,WHITE,518,1)
-        label(im,78,898,self.unit,53,VIOLET,447)
-        model(im,69,1100,a['name'],815,108,81)
+        label(im,60,712,self.val(a),222,WHITE,518,1)
+        label(im,78,888,self.unit,53,VIOLET,447)
+        model(im,69,1072,a['name'],815,104,78)
         text=self.note
         if self.t==1 and not self.tie: text=f"比第二名每秒多输出 {fmt(a['s']-z['s'])} 个 Token"
         if self.t==3: text='每百万 Token · 输入 80% + 输出 20%'
-        ribbon(im,1310,text)
+        ribbon(im,1258,text)
 
     def standings(self,im,s):
-        label(im,72,352,self.title,86,WHITE,635)
-        label(im,892,352,'TOP 5',47,LIME,175,1,True)
-        label(im,74,465,self.note+'   /   '+self.unit if self.t!=1 else self.note,36,SOFT)
+        label(im,72,346,self.title,86,WHITE,635)
+        label(im,892,346,'TOP 5',47,LIME,175,1,True)
+        label(im,74,454,self.note+'   /   '+self.unit if self.t!=1 else self.note,36,SOFT,815)
         peak=max(x['c'] or x['s'] for x in self.rows)
         for i,x in enumerate(self.rows):
-            y=594+174*i
+            y=574+158*i
             hot=x['rank']==1
             label(im,72,y,str(x['rank']).zfill(2),49,LIME if hot else VIOLET,81,2)
-            model(im,165,y,x['name'],512,56,47)
+            model(im,165,y,x['name'],512,56,46)
             label(im,886,y,self.val(x),58,LIME if hot else WHITE,189,1,True)
-            track(im,y+68,(x['c'] or x['s'])/peak,ease((s-i*.11)/1.1),hot)
+            track(im,y+64,(x['c'] or x['s'])/peak,ease((s-i*.11)/1.1),hot)
 
     def compare(self,im,s):
         a,z=self.first,self.second
@@ -167,56 +177,56 @@ class Design:
         text='前两名相差多少？'
         if self.t==1:text='第一名快多少？'
         if self.t==3:text='最低价能省多少？'
-        label(im,70,355,text,93)
-        label(im,73,491,self.title+'   /   '+self.unit,39,VIOLET)
+        label(im,70,350,text,93)
+        label(im,73,482,self.title+'   /   '+self.unit,39,VIOLET,815)
         for i,x in enumerate((a,z)):
-            y=636+236*i
+            y=616+220*i
             label(im,73,y,str(x['rank']).zfill(2),50,LIME if not i else VIOLET,80,2)
-            model(im,165,y,x['name'],494,57,54)
+            model(im,165,y,x['name'],494,57,52)
             label(im,880,y,self.val(x),64,LIME if not i else WHITE,198,1,True)
-            track(im,y+84,(x['c'] or x['s'])/max(av,zv),ease(s/1.55),not i)
+            track(im,y+78,(x['c'] or x['s'])/max(av,zv),ease(s/1.55),not i)
         if self.tie:
-            label(im,72,1160,'两者并列第一',98,LIME)
+            label(im,72,1118,'两者并列第一',98,LIME,815)
         elif self.t in (1,3):
-            label(im,67,1150,f"{gap/zv:.1%}",149,LIME,822,1)
-            label(im,74,1320,('每百万 Token 省 $' if self.t==3 else '每秒多输出 ')+fmt(gap)+(' 个 Token' if self.t==1 else ''),48)
+            label(im,67,1110,f"{gap/zv:.1%}",149,LIME,822,1)
+            label(im,74,1268,('每百万 Token 省 $' if self.t==3 else '每秒多输出 ')+fmt(gap)+(' 个 Token' if self.t==1 else ''),48,WHITE,815)
         else:
-            label(im,68,1160,fmt(gap),156,LIME,808,1)
-            label(im,73,1325,'前两名的'+self.unit+'差距',49)
+            label(im,68,1118,fmt(gap),156,LIME,808,1)
+            label(im,73,1272,'前两名的'+self.unit+'差距',49,WHITE,815)
 
     def finish(self,im,s):
         a,z=self.first,self.rows[-1]
         if self.change:
             delta,x=self.change
-            label(im,70,357,'前五名次变化',94)
-            label(im,75,500,self.old['date']+'  →  '+self.date,40,SOFT)
-            model(im,70,705,x['name'],824,95,82)
-            label(im,70,966,f"第 {x['rank']+delta} 名   →   第 {x['rank']} 名",86,LIME)
-            ribbon(im,1266,('上升' if delta>0 else '下降')+str(abs(delta))+' 位   /   '+self.title)
+            label(im,70,354,'前五名次变化',94)
+            label(im,75,494,self.old['date']+'  →  '+self.date,40,SOFT,815)
+            model(im,70,692,x['name'],824,95,82)
+            label(im,70,948,f"第 {x['rank']+delta} 名   →   第 {x['rank']} 名",86,LIME,820)
+            ribbon(im,1246,('上升' if delta>0 else '下降')+str(abs(delta))+' 位   /   '+self.title)
         elif self.t==1:
-            label(im,70,350,'输出 1,000 个 Token',82)
-            label(im,73,487,'要等多久？',92,LIME)
+            label(im,70,346,'输出 1,000 个 Token',82)
+            label(im,73,480,'要等多久？',92,LIME)
             for i,x in enumerate((a,z)):
-                y=686+i*306
+                y=656+i*284
                 label(im,75,y,str(x['rank']).zfill(2),48,VIOLET,80,2)
                 model(im,166,y,x['name'],707,59,49)
-                label(im,161,y+124,trim(1000/x['s'])+' 秒',80,LIME if not i else WHITE,720)
-                track(im,y+211,z['s']/x['s'],ease(s/1.35),not i)
-            label(im,75,1341,'按平均速度估算，不含首个 Token 等待时间',36,SOFT)
+                label(im,161,y+118,trim(1000/x['s'])+' 秒',80,LIME if not i else WHITE,720)
+                track(im,y+198,z['s']/x['s'],ease(s/1.35),not i)
+            label(im,75,1284,'按平均速度估算，不含首个 Token 等待时间',36,SOFT,815)
         else:
-            label(im,73,360,'前五门槛',106)
-            label(im,73,497,f"{self.title}   /   共比较 {self.b['n']} 个配置",42,SOFT)
-            label(im,68,760,self.val(z),188,LIME,821,1)
-            label(im,75,933,self.unit,47,VIOLET)
-            model(im,69,1111,z['name'],822,92,79)
-            ribbon(im,1310,'输入 80% + 输出 20%   /   按价格升序' if self.t==3 else self.note)
+            label(im,73,356,'前五门槛',106)
+            label(im,73,490,f"{self.title}   /   共比较 {self.b['n']} 个配置",42,SOFT,815)
+            label(im,68,742,self.val(z),188,LIME,821,1)
+            label(im,75,912,self.unit,47,VIOLET,815)
+            model(im,69,1078,z['name'],822,90,78)
+            ribbon(im,1258,'输入 80% + 输出 20%   /   按价格升序' if self.t==3 else self.note)
 
     def frame(self,j,i,orb=None):
         im=self.bases[j].copy()
         if j==0:self.hero(im,orb)
         else:(self.standings,self.compare,self.finish)[j-1](im,i/30)
         x=74+j*207
-        ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/CARD_FRAMES),1438),LIME)
+        ImageDraw.Draw(im).rectangle((x,PROGRESS_Y,x+int(193*(i+1)/CARD_FRAMES),PROGRESS_Y+5),LIME)
         return im
 
     def metadata(self):
@@ -277,7 +287,35 @@ def validate_media(path):
             max(map(abs,samples[i:i+16000]),default=0)<200 for i in range(0,8000*DURATION,16000)):
         raise ValueError('Missing or silent music segment')
 
-def render(*args):
+def resolve_music_file(music_file=None, *, last_track=None):
+    selected = (
+        Path(music_file)
+        if music_file is not None
+        else audio_pool.pick_track(fallback=MUSIC, last_track=last_track)
+    )
+    if not selected.is_file():
+        raise FileNotFoundError(selected)
+    return selected
+
+
+def build_ffmpeg_cmd(selected_music, output_path):
+    audio_filter=audio_pool.build_audio_filter(duration_seconds=DURATION)
+    return [
+        'ffmpeg','-loglevel','error','-y',
+        '-f','rawvideo','-pixel_format','rgb24','-video_size','1080x1920','-framerate',str(FPS),'-i','pipe:0',
+        *audio_pool.audio_input_args(selected_music),
+        '-map','0:v:0','-map','1:a:0',
+        '-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1,setdar=9/16',
+        '-af',audio_filter,'-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
+        '-t',str(DURATION),
+        '-pix_fmt','yuv420p',
+        '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-color_range','tv',
+        '-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',
+        str(output_path),
+    ]
+
+
+def render(*args, music_file=None, last_track=None):
     OUT.mkdir(exist_ok=True)
     design=Design(*args)
     meta=design.metadata()
@@ -286,11 +324,8 @@ def render(*args):
     orbit_bin=str(OUT/'orbit')
     sp.run(['g++','-O3','-std=c++17',orbit_src,'-o',orbit_bin],check=True)
     f=str(OUT/'short.mp4')
-    if not MUSIC.is_file():
-        raise FileNotFoundError(MUSIC)
-    cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','1080x1920','-framerate',str(FPS),'-i','pipe:0',
-         '-i',str(MUSIC),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
-         '-t',str(DURATION),'-pix_fmt','yuv420p','-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',f]
+    selected_music=resolve_music_file(music_file, last_track=last_track)
+    cmd=build_ffmpeg_cmd(selected_music, f)
     with sp.Popen(cmd,stdin=sp.PIPE) as enc, sp.Popen([orbit_bin,str(CARD_FRAMES)],stdout=sp.PIPE) as scene:
         previous=None
         for j in range(4):
@@ -304,7 +339,7 @@ def render(*args):
                 else:
                     im=settled.copy()
                     x=74+j*207
-                    ImageDraw.Draw(im).rectangle((x,1433,x+int(193*(i+1)/CARD_FRAMES),1438),LIME)
+                    ImageDraw.Draw(im).rectangle((x,PROGRESS_Y,x+int(193*(i+1)/CARD_FRAMES),PROGRESS_Y+5),LIME)
                 im=wipe(im,previous,i)
                 if i==105:im.save(OUT/f'{j}.png')
                 enc.stdin.write(im.tobytes())

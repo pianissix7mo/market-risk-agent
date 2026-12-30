@@ -53,6 +53,7 @@ jobs:
             shared/state_sync.py \
             shared/http_utils.py \
             shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/space-archive/fetch_data.py \
@@ -205,3 +206,8 @@ jobs:
             --video-glob "Space Archive *.mp4" \
             --category-id "28" \
             --tags "Shorts,宇宙档案,太阳风暴,极光,火箭发射,小行星,天文,航天"
+          python -u shared/history_store.py commit \
+            --channel space-archive \
+            --receipt channels/space-archive/output/upload_receipt.json \
+            --pending-history channels/space-archive/output/pending_history.json \
+            --pending-snapshot channels/space-archive/output/pending_snapshot.json

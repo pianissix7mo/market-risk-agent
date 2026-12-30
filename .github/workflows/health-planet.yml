@@ -64,6 +64,7 @@ jobs:
             shared/state_sync.py \
             shared/http_utils.py \
             shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/health-planet/fetch_data.py \
@@ -224,3 +225,8 @@ jobs:
             --video-glob "Health Planet *.mp4" \
             --category-id "27" \
             --tags "Shorts,健康星球,循证科普,健康数据,WHO,USDA营养,医学新研究,体检预防"
+          python -u shared/history_store.py commit \
+            --channel health-planet \
+            --receipt channels/health-planet/output/upload_receipt.json \
+            --pending-history channels/health-planet/output/pending_history.json \
+            --pending-snapshot channels/health-planet/output/pending_snapshot.json

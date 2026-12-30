@@ -8,9 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from shared import audio_pool
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SHARED_ASSETS_DIR = REPO_ROOT / "shared" / "assets"
-DEFAULT_MUSIC_FILE = SHARED_ASSETS_DIR / "audio" / "a_night_alone_16s.mp3"
+DEFAULT_MUSIC_FILE = audio_pool.FALLBACK_MUSIC_FILE
 DEFAULT_FONT_FILE = SHARED_ASSETS_DIR / "fonts" / "SmileySans-Oblique.woff2"
 
 
@@ -60,22 +62,36 @@ def probe_duration(path: Path) -> float:
 
 
 def ensure_music(
-    music_file: Path = DEFAULT_MUSIC_FILE,
+    music_file: Path | None = None,
     *,
-    min_duration: float = 15.8,
-    max_duration: float = 16.2,
+    min_duration: float = 0.1,
+    max_duration: float | None = None,
+    last_track: str | Path | None = None,
 ) -> Path:
-    if not music_file.exists():
+    """Resolve and validate a BGM file (defaults to shared.audio_pool.pick_track()).
+
+    Any valid positive-duration audio file is accepted because FFmpeg automatically
+    loops tracks shorter than 16.0s and trims tracks longer than 16.0s.
+    """
+    resolved = (
+        Path(music_file)
+        if music_file is not None
+        else audio_pool.pick_track(fallback=DEFAULT_MUSIC_FILE, last_track=last_track)
+    )
+    if not resolved.exists():
         raise FileNotFoundError(
-            f"Fixed Short music is missing: {music_file}. "
-            "The approved 16-second music file must remain at this exact path."
+            f"Short music file is missing: {resolved}."
         )
-    duration = probe_duration(music_file)
-    if not min_duration <= duration <= max_duration:
+    duration = probe_duration(resolved)
+    if duration < min_duration:
         raise RuntimeError(
-            f"Fixed music must be between {min_duration:.1f}s and {max_duration:.1f}s; got {duration:.3f}s"
+            f"Music duration must be at least {min_duration:.1f}s; got {duration:.3f}s ({resolved})"
         )
-    return music_file
+    if max_duration is not None and duration > max_duration:
+        raise RuntimeError(
+            f"Music duration must be at most {max_duration:.1f}s; got {duration:.3f}s ({resolved})"
+        )
+    return resolved
 
 
 def assert_faststart(path: Path) -> None:
@@ -177,20 +193,24 @@ def encode_frames_with_music(
     *,
     fps: int = 30,
     duration_seconds: int = 16,
-    music_file: Path = DEFAULT_MUSIC_FILE,
+    music_file: Path | None = None,
+    last_track: str | Path | None = None,
     frame_pattern: str = "%04d.jpg",
 ) -> dict[str, Any]:
-    """Encode rendered JPEG frames and BGM into a Shorts-ready BT.709 H.264/AAC MP4."""
+    """Encode rendered JPEG frames and BGM into a Shorts-ready BT.709 H.264/AAC MP4.
+
+    Uses ``shared.audio_pool`` by default when ``music_file`` is omitted, looping
+    tracks shorter than ``duration_seconds`` and trimming tracks longer than
+    ``duration_seconds`` to strictly maintain 16.0s duration with 0.3s fade-in,
+    0.8s fade-out, and volume balancing.
+    """
     expected = fps * duration_seconds
     suffix = Path(frame_pattern).suffix or ".jpg"
     found = len(list(frames_dir.glob(f"*{suffix}")))
     if found != expected:
         raise RuntimeError(f"Expected {expected} video frames, got {found}")
-    music = ensure_music(
-        music_file,
-        min_duration=duration_seconds - 0.2,
-        max_duration=duration_seconds + 0.2,
-    )
+    music = ensure_music(music_file, last_track=last_track)
+    audio_filter = audio_pool.build_audio_filter(duration_seconds=float(duration_seconds))
 
     command = [
         "ffmpeg",
@@ -199,11 +219,12 @@ def encode_frames_with_music(
         str(fps),
         "-i",
         str(frames_dir / frame_pattern),
-        "-i",
-        str(music),
+        *audio_pool.audio_input_args(music),
         "-vf",
         "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,"
         "format=yuv420p,setsar=1,setdar=9/16",
+        "-af",
+        audio_filter,
         "-colorspace",
         "bt709",
         "-color_primaries",
@@ -248,8 +269,10 @@ def encode_frames_with_music(
         str(output),
     ]
     run(command)
-    return validate_final_video(
+    info = validate_final_video(
         output,
         min_duration=duration_seconds - 0.2,
         max_duration=duration_seconds + 0.2,
     )
+    info["music_track"] = music.name
+    return info

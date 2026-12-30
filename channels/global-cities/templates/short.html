@@ -181,16 +181,16 @@ body {
 
 .foot-bar {
   left: 44px;
-  top: 1456px;
-  width: 972px;
+  top: 1446px;
+  width: 856px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1.5px solid rgba(148, 197, 255, 0.28);
-  font-size: 22px;
+  font-size: 20px;
   color: rgba(219, 234, 254, 0.90);
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
 }
 .foot-status {
   color: var(--clean-bright);
@@ -199,22 +199,22 @@ body {
 
 .ticker-wrap {
   position: absolute;
-  left: 0;
-  top: 1568px;
-  width: 1080px;
-  height: 80px;
+  left: 44px;
+  top: 1506px;
+  width: 856px;
+  height: 68px;
+  border-radius: 12px;
   background: linear-gradient(90deg, rgba(249, 115, 22, 0.16), rgba(14, 165, 233, 0.22), rgba(16, 185, 129, 0.16), rgba(168, 85, 247, 0.18));
-  border-top: 1.5px solid rgba(125, 211, 252, 0.42);
-  border-bottom: 1.5px solid rgba(168, 85, 247, 0.36);
+  border: 1.5px solid rgba(125, 211, 252, 0.42);
   overflow: hidden;
   display: flex;
   align-items: center;
 }
 .ticker {
   white-space: nowrap;
-  font-size: 33px;
-  color: rgba(224, 242, 254, 0.88);
-  letter-spacing: 2px;
+  font-size: 29px;
+  color: rgba(224, 242, 254, 0.90);
+  letter-spacing: 1.8px;
   animation: ticker 16s linear both;
 }
 
@@ -227,7 +227,7 @@ body {
   box-shadow:
     0 20px 44px rgba(2, 8, 23, 0.62),
     inset 0 1px 0 rgba(224, 242, 254, 0.16);
-  padding: 18px 24px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -265,26 +265,26 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .sec-tag {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 24px;
+  gap: 8px;
+  font-size: 22px;
   color: var(--sub);
-  letter-spacing: 0.8px;
+  letter-spacing: 0.6px;
 }
 .sec-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 7px;
   background: rgba(56, 189, 248, 0.20);
   border: 1px solid rgba(125, 211, 252, 0.52);
   color: #e0f2fe;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
 }
 .sec-num.hot {
@@ -311,12 +311,12 @@ body {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 14px;
+  gap: 6px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.5px;
   background: rgba(56, 189, 248, 0.14);
   border: 1.5px solid rgba(125, 211, 252, 0.48);
   color: #e0f2fe;
@@ -387,45 +387,45 @@ body {
   position: absolute;
   left: 44px;
   top: 312px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.s1-temp-card { height: 374px; }
+.s1-temp-card { height: 372px; }
 .s1-map-card { height: 344px; }
-.s1-aqi-card { height: 362px; }
+.s1-aqi-card { height: 360px; }
 
 .pole-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 .pole-box {
   border-radius: 16px;
-  padding: 15px 18px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
 }
 .pole-box.hot {
-  height: 224px;
+  height: 222px;
   background: linear-gradient(142deg, rgba(154, 52, 18, 0.36) 0%, rgba(15, 23, 42, 0.90) 76%);
   border: 1.5px solid rgba(251, 146, 60, 0.62);
 }
 .pole-box.cold {
-  height: 224px;
+  height: 222px;
   background: linear-gradient(142deg, rgba(3, 105, 161, 0.38) 0%, rgba(15, 23, 42, 0.90) 76%);
   border: 1.5px solid rgba(56, 189, 248, 0.62);
 }
 .pole-box.clean {
-  height: 226px;
+  height: 224px;
   background: linear-gradient(142deg, rgba(6, 95, 70, 0.38) 0%, rgba(12, 22, 42, 0.92) 78%);
   border: 1.5px solid rgba(52, 211, 153, 0.60);
 }
 .pole-box.polluted {
-  height: 226px;
+  height: 224px;
   background: linear-gradient(142deg, rgba(107, 33, 168, 0.42) 0%, rgba(15, 18, 42, 0.92) 78%);
   border: 1.5px solid rgba(192, 132, 252, 0.64);
 }
@@ -433,29 +433,29 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .pole-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 20px;
+  gap: 7px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.5px;
 }
 .pole-city-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .pole-city {
-  font-size: 40px;
+  font-size: 36px;
   line-height: 1.08;
   color: #fff;
 }
 .pole-country {
-  font-size: 20px;
+  font-size: 18px;
   color: var(--muted);
 }
 .pole-metric-row {
@@ -465,18 +465,18 @@ body {
   gap: 8px;
 }
 .pole-big-val {
-  font-size: 60px;
+  font-size: 52px;
   line-height: 0.98;
   font-weight: 800;
   letter-spacing: -1.5px;
   white-space: nowrap;
 }
 .pole-big-val.aqi-big {
-  font-size: 50px;
+  font-size: 42px;
   letter-spacing: -1px;
 }
 .pole-sub-val {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -497,11 +497,11 @@ body {
 .spectrum-strip {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   padding-top: 6px;
 }
 .spectrum-lbl {
-  font-size: 19px;
+  font-size: 18px;
   color: var(--muted);
   flex: none;
 }
@@ -518,11 +518,11 @@ body {
 .map-legend {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-  font-size: 18px;
+  gap: 10px;
+  font-size: 17px;
 }
 .map-frame {
-  width: 924px;
+  width: 813px;
   height: 262px;
   border-radius: 14px;
   background: radial-gradient(circle at 50% 48%, rgba(15, 39, 78, 0.90) 0%, rgba(5, 13, 30, 0.98) 84%);
@@ -548,7 +548,7 @@ body {
   justify-content: space-between;
   padding-top: 6px;
   border-top: 1px solid var(--line-soft);
-  font-size: 21px;
+  font-size: 19px;
   color: var(--sub);
 }
 
@@ -559,15 +559,15 @@ body {
   position: absolute;
   left: 44px;
   top: 312px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.s2-half-card { height: 492px; }
+.s2-half-card { height: 490px; }
 .s2-divider-card {
-  height: 96px;
-  padding: 14px 24px;
+  height: 94px;
+  padding: 12px 20px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -577,20 +577,20 @@ body {
 .s2-span-left {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 .s2-span-k {
-  font-size: 24px;
+  font-size: 22px;
   color: var(--sub);
 }
 .s2-span-v {
-  font-size: 48px;
+  font-size: 44px;
   font-weight: 800;
   color: var(--gold);
   text-shadow: 0 0 22px rgba(252, 211, 77, 0.48);
 }
 .s2-span-right {
-  font-size: 23px;
+  font-size: 21px;
   color: #bae6fd;
 }
 
@@ -602,14 +602,14 @@ body {
   justify-content: center;
 }
 .temp-row {
-  height: 124px;
+  height: 122px;
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1.5px solid var(--line-soft);
-  padding: 14px 20px;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
 }
 .temp-row.hot-1 {
   border-color: rgba(251, 146, 60, 0.72);
@@ -620,14 +620,14 @@ body {
   background: linear-gradient(110deg, rgba(3, 105, 161, 0.36) 0%, rgba(8, 17, 36, 0.94) 64%);
 }
 .rank-badge {
-  width: 68px;
-  height: 68px;
-  border-radius: 16px;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 800;
 }
 .rank-badge.hot {
@@ -651,15 +651,15 @@ body {
 .row-title-line {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .row-city {
-  font-size: 38px;
+  font-size: 34px;
   line-height: 1.08;
   color: #fff;
 }
 .row-meta {
-  font-size: 21px;
+  font-size: 19px;
   color: var(--muted);
 }
 .row-bar-track {
@@ -670,7 +670,7 @@ body {
   overflow: hidden;
 }
 .row-right {
-  width: 248px;
+  width: 214px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -679,12 +679,12 @@ body {
   gap: 6px;
 }
 .row-temp-val {
-  font-size: 52px;
+  font-size: 46px;
   line-height: 1;
   font-weight: 800;
 }
 .row-coord {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--muted);
 }
 
@@ -695,14 +695,14 @@ body {
   position: absolute;
   left: 44px;
   top: 312px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.s3-aqi-half { height: 440px; }
+.s3-aqi-half { height: 438px; }
 .s3-cta-card {
-  height: 200px;
+  height: 198px;
   background: linear-gradient(125deg, rgba(14, 116, 144, 0.34), rgba(15, 32, 64, 0.94) 48%, rgba(126, 34, 206, 0.34));
   border: 2px solid rgba(125, 211, 252, 0.62);
 }
@@ -715,14 +715,14 @@ body {
   justify-content: center;
 }
 .aqi-row {
-  height: 108px;
+  height: 106px;
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1.5px solid var(--line-soft);
-  padding: 12px 18px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .aqi-row.clean-1 {
   border-color: rgba(52, 211, 153, 0.72);
@@ -733,20 +733,20 @@ body {
   background: linear-gradient(110deg, rgba(107, 33, 168, 0.38) 0%, rgba(8, 17, 36, 0.94) 64%);
 }
 .aqi-led-box {
-  width: 68px;
-  height: 68px;
-  border-radius: 16px;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   background: rgba(6, 14, 30, 0.82);
   border: 1.5px solid var(--line-soft);
 }
 .aqi-led-rank {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--sub);
 }
@@ -759,37 +759,37 @@ body {
   gap: 8px;
 }
 .aqi-right {
-  width: 268px;
+  width: 224px;
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
 }
 .aqi-val-big {
-  font-size: 44px;
+  font-size: 38px;
   line-height: 1;
   font-weight: 800;
 }
 .aqi-pm-val {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
 }
 
 .cta-verdict {
-  font-size: 22px;
+  font-size: 21px;
   color: var(--gold);
   white-space: nowrap;
 }
 .cta-main {
-  font-size: 42px;
+  font-size: 38px;
   color: #fff;
   white-space: nowrap;
   text-shadow: 0 0 22px rgba(56, 189, 248, 0.48);
 }
 .cta-sub {
-  font-size: 24px;
+  font-size: 22px;
   color: var(--sub);
   white-space: nowrap;
 }
@@ -983,7 +983,7 @@ function globalAtlasMapSvg(hottest, coldest, cleanest, polluted) {
     <text x="${(coldBox.bx + 67).toFixed(1)}" y="${(coldBox.by + 17).toFixed(1)}" text-anchor="middle" fill="#f0f9ff" font-size="14" font-weight="700" font-family="DejaVu Sans Mono, monospace">COLD ${esc(cold1.temperature_label)}</text>
   `;
 
-  return `<svg width="924" height="262" viewBox="0 0 924 262" fill="none">
+  return `<svg width="813" height="262" viewBox="0 0 924 262" preserveAspectRatio="xMidYMid meet" fill="none">
     <defs>
       <linearGradient id="atlasSweepGrad" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
@@ -1063,8 +1063,8 @@ function shell(inner) {
     </div>
     ${inner}
     <div class="abs foot-bar">
-      <span data-t data-fit="650">${esc(D.footer_left)}</span>
-      <span class="foot-status mono" data-t>${esc(D.coverage_label)}</span>
+      <span data-t data-fit="560">${esc(D.footer_left)}</span>
+      <span class="foot-status mono" data-t data-fit="265">${esc(D.coverage_label)}</span>
     </div>
     <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
   </section>`;
@@ -1098,8 +1098,8 @@ function sceneOverview() {
               <span class="chip chip-hot" data-t>${esc(hot1.badge || hot1.weather_label_zh)}</span>
             </div>
             <div class="pole-city-row">
-              <span class="pole-city disp" data-t data-fit="235">${esc(hot1.name_zh)}</span>
-              <span class="pole-country" data-t data-fit="175">${esc(hot1.country_zh)} · ${esc(hot1.region)}</span>
+              <span class="pole-city disp" data-t data-fit="185">${esc(hot1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="160">${esc(hot1.country_zh)} · ${esc(hot1.region)}</span>
             </div>
             <div class="pole-metric-row">
               <span class="pole-big-val mono" style="color:#fb923c;text-shadow:0 0 24px rgba(249,115,22,0.58)" data-t>${esc(hot1.temperature_label)}</span>
@@ -1116,8 +1116,8 @@ function sceneOverview() {
               <span class="chip chip-cold" data-t>${esc(cold1.badge || cold1.weather_label_zh)}</span>
             </div>
             <div class="pole-city-row">
-              <span class="pole-city disp" data-t data-fit="235">${esc(cold1.name_zh)}</span>
-              <span class="pole-country" data-t data-fit="175">${esc(cold1.country_zh)} · ${esc(cold1.region)}</span>
+              <span class="pole-city disp" data-t data-fit="185">${esc(cold1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="160">${esc(cold1.country_zh)} · ${esc(cold1.region)}</span>
             </div>
             <div class="pole-metric-row">
               <span class="pole-big-val mono" style="color:#7dd3fc;text-shadow:0 0 24px rgba(56,189,248,0.58)" data-t>${esc(cold1.temperature_label)}</span>
@@ -1166,12 +1166,12 @@ function sceneOverview() {
               <span class="chip chip-clean" data-t>${esc(clean1.badge || clean1.aqi_level)}</span>
             </div>
             <div class="pole-city-row">
-              <span class="pole-city disp" data-t data-fit="235">${esc(clean1.name_zh)}</span>
-              <span class="pole-country" data-t data-fit="175">${esc(clean1.country_zh)} · ${esc(clean1.region)}</span>
+              <span class="pole-city disp" data-t data-fit="185">${esc(clean1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="160">${esc(clean1.country_zh)} · ${esc(clean1.region)}</span>
             </div>
             <div class="pole-metric-row">
-              <span class="pole-big-val aqi-big mono" style="color:#34d399;text-shadow:0 0 22px rgba(16,185,129,0.52)" data-t data-fit="205">AQI ${esc(clean1.us_aqi)}</span>
-              <span class="pole-sub-val mono" style="color:#a7f3d0" data-t data-fit="195">PM2.5 ${esc(clean1.pm2_5_label)}</span>
+              <span class="pole-big-val aqi-big mono" style="color:#34d399;text-shadow:0 0 22px rgba(16,185,129,0.52)" data-t data-fit="175">AQI ${esc(clean1.us_aqi)}</span>
+              <span class="pole-sub-val mono" style="color:#a7f3d0" data-t data-fit="175">PM2.5 ${esc(clean1.pm2_5_label)}</span>
             </div>
             <div class="bar-track">
               <div class="bar-fill grow-x" style="--d:.44s;width:${cleanBarPct(clean1.us_aqi)}%;background:linear-gradient(90deg,#10b981,#34d399,#6ee7b7)"></div>
@@ -1184,12 +1184,12 @@ function sceneOverview() {
               <span class="chip ${aqiChipClass(bad1.aqi_code)}" data-t>${esc(bad1.badge || bad1.aqi_level)}</span>
             </div>
             <div class="pole-city-row">
-              <span class="pole-city disp" data-t data-fit="235">${esc(bad1.name_zh)}</span>
-              <span class="pole-country" data-t data-fit="175">${esc(bad1.country_zh)} · ${esc(bad1.region)}</span>
+              <span class="pole-city disp" data-t data-fit="185">${esc(bad1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="160">${esc(bad1.country_zh)} · ${esc(bad1.region)}</span>
             </div>
             <div class="pole-metric-row">
-              <span class="pole-big-val aqi-big mono" style="color:${badCol};text-shadow:0 0 24px ${badCol}77" data-t data-fit="205">AQI ${esc(bad1.us_aqi)}</span>
-              <span class="pole-sub-val mono" style="color:#f3e8ff" data-t data-fit="195">PM2.5 ${esc(bad1.pm2_5_label)}</span>
+              <span class="pole-big-val aqi-big mono" style="color:${badCol};text-shadow:0 0 24px ${badCol}77" data-t data-fit="175">AQI ${esc(bad1.us_aqi)}</span>
+              <span class="pole-sub-val mono" style="color:#f3e8ff" data-t data-fit="175">PM2.5 ${esc(bad1.pm2_5_label)}</span>
             </div>
             <div class="bar-track">
               <div class="bar-fill grow-x" style="--d:.48s;width:${pollutedBarPct(bad1.us_aqi)}%;background:linear-gradient(90deg,#f97316,#ef4444,#a855f7)"></div>
@@ -1198,8 +1198,8 @@ function sceneOverview() {
         </div>
 
         <div class="aqi-summary-strip">
-          <span data-t data-fit="560">${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)} · 平均 US AQI ${esc(A.mean_us_aqi)}</span>
-          <span class="mono" style="color:#7dd3fc" data-t data-fit="320">${esc(D.rule_badge || 'TOP 3 同国限 1 城')}</span>
+          <span data-t data-fit="495">${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)} · 平均 US AQI ${esc(A.mean_us_aqi)}</span>
+          <span class="mono" style="color:#7dd3fc" data-t data-fit="280">${esc(D.rule_badge || 'TOP 3 同国限 1 城')}</span>
         </div>
       </div>
     </div>
@@ -1216,8 +1216,8 @@ function sceneThermalTop3() {
       <div class="rank-badge hot mono" data-t>0${c.rank}</div>
       <div class="row-mid">
         <div class="row-title-line">
-          <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
-          <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="row-city disp" data-t data-fit="195">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="145">${esc(c.country_zh)} · ${esc(c.region)}</span>
           <span class="chip chip-hot" data-t>${esc(c.badge || c.weather_label_zh)}</span>
         </div>
         <div class="row-bar-track">
@@ -1238,8 +1238,8 @@ function sceneThermalTop3() {
       <div class="rank-badge cold mono" data-t>0${c.rank}</div>
       <div class="row-mid">
         <div class="row-title-line">
-          <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
-          <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="row-city disp" data-t data-fit="195">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="145">${esc(c.country_zh)} · ${esc(c.region)}</span>
           <span class="chip chip-cold" data-t>${esc(c.badge || c.weather_label_zh)}</span>
         </div>
         <div class="row-bar-track">
@@ -1271,7 +1271,7 @@ function sceneThermalTop3() {
           <span class="s2-span-k" data-t>两极温差</span>
           <span class="s2-span-v mono" data-t>${esc(T.spread_label)}</span>
         </div>
-        <span class="s2-span-right mono" data-t>${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)}</span>
+        <span class="s2-span-right mono" data-t data-fit="370">${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)}</span>
       </div>
 
       <div class="atlas-card accent-cold s2-half-card up" style="--d:.22s">
@@ -1298,8 +1298,8 @@ function sceneAirQualityAndCta() {
       </div>
       <div class="aqi-mid">
         <div class="row-title-line">
-          <span class="row-city disp" data-t data-fit="255">${esc(c.name_zh)}</span>
-          <span class="row-meta" data-t data-fit="170">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="row-city disp" data-t data-fit="195">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="140">${esc(c.country_zh)} · ${esc(c.region)}</span>
           <span class="chip chip-clean" data-t>${esc(c.badge || c.aqi_level)}</span>
         </div>
         <div class="row-bar-track">
@@ -1307,8 +1307,8 @@ function sceneAirQualityAndCta() {
         </div>
       </div>
       <div class="aqi-right">
-        <span class="aqi-val-big mono" style="color:#34d399;text-shadow:0 0 18px rgba(16,185,129,0.50)" data-t>AQI ${esc(c.us_aqi)}</span>
-        <span class="aqi-pm-val mono" style="color:#a7f3d0" data-t data-fit="255">PM2.5 ${esc(c.pm2_5_label)}</span>
+        <span class="aqi-val-big mono" style="color:#34d399;text-shadow:0 0 18px rgba(16,185,129,0.50)" data-t data-fit="218">AQI ${esc(c.us_aqi)}</span>
+        <span class="aqi-pm-val mono" style="color:#a7f3d0" data-t data-fit="218">PM2.5 ${esc(c.pm2_5_label)}</span>
       </div>
     </div>`;
   }).join('');
@@ -1324,8 +1324,8 @@ function sceneAirQualityAndCta() {
       </div>
       <div class="aqi-mid">
         <div class="row-title-line">
-          <span class="row-city disp" data-t data-fit="230">${esc(c.name_zh)}</span>
-          <span class="row-meta" data-t data-fit="160">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="row-city disp" data-t data-fit="180">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="130">${esc(c.country_zh)} · ${esc(c.region)}</span>
           <span class="chip ${aqiChipClass(c.aqi_code)}" data-t>${esc(c.badge || c.aqi_level)}</span>
         </div>
         <div class="row-bar-track">
@@ -1333,8 +1333,8 @@ function sceneAirQualityAndCta() {
         </div>
       </div>
       <div class="aqi-right">
-        <span class="aqi-val-big mono" style="color:${col};text-shadow:0 0 20px ${col}66" data-t>AQI ${esc(c.us_aqi)}</span>
-        <span class="aqi-pm-val mono" style="color:#f3e8ff" data-t data-fit="255">PM2.5 ${esc(c.pm2_5_label)}</span>
+        <span class="aqi-val-big mono" style="color:${col};text-shadow:0 0 20px ${col}66" data-t data-fit="218">AQI ${esc(c.us_aqi)}</span>
+        <span class="aqi-pm-val mono" style="color:#f3e8ff" data-t data-fit="218">PM2.5 ${esc(c.pm2_5_label)}</span>
       </div>
     </div>`;
   }).join('');
@@ -1361,9 +1361,9 @@ function sceneAirQualityAndCta() {
       </div>
 
       <div class="atlas-card s3-cta-card up" style="--d:.40s">
-        <div class="cta-verdict" data-t data-fit="915">今日图鉴：${esc(D.headline)}</div>
-        <div class="cta-main disp" data-t data-fit="915">你的城市今天几度、空气怎么样？评论区报坐标！</div>
-        <div class="cta-sub" data-t data-fit="915">关注「全球城市档案」· 每日 16 秒打卡全球极温两极与呼吸红黑榜</div>
+        <div class="cta-verdict" data-t data-fit="800">今日图鉴：${esc(D.headline)}</div>
+        <div class="cta-main disp" data-t data-fit="800">你的城市今天几度、空气怎么样？评论区报坐标！</div>
+        <div class="cta-sub" data-t data-fit="800">关注「全球城市档案」· 每日 16 秒打卡全球极温两极与呼吸红黑榜</div>
       </div>
     </div>
   `);
@@ -1381,22 +1381,22 @@ function topicScene(groups, title, note) {
     const height = groups.length === 2 ? 538 : 1092;
     const items = g.rows.map((r, j) => `
       <div class="up" style="--d:${.16+j*.09}s;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #80baff44;padding:20px 8px">
-        <span class="mono" data-t style="font-size:40px;color:${g.color}">0${j+1}</span>
-        <div style="width:420px">
-          <div class="disp" data-t data-fit="410" style="font-size:56px">${esc(r.city)}</div>
-          <div data-t data-fit="405" style="color:#adc9e8;font-size:24px">${esc(r.country)} · ${esc(r.coords)}</div>
+        <span class="mono" data-t style="font-size:38px;color:${g.color}">0${j+1}</span>
+        <div style="width:375px">
+          <div class="disp" data-t data-fit="365" style="font-size:50px">${esc(r.city)}</div>
+          <div data-t data-fit="360" style="color:#adc9e8;font-size:22px">${esc(r.country)} · ${esc(r.coords)}</div>
         </div>
-        <div style="text-align:right;width:330px">
-          <div class="mono" data-t data-fit="326" style="color:${g.color};font-size:58px">${esc(r.value)}</div>
-          <div data-t data-fit="320" style="font-size:29px">${esc(r.detail)}</div>
+        <div style="text-align:right;width:290px">
+          <div class="mono" data-t data-fit="285" style="color:${g.color};font-size:50px">${esc(r.value)}</div>
+          <div data-t data-fit="280" style="font-size:26px">${esc(r.detail)}</div>
         </div>
       </div>`).join('');
     return `<div class="atlas-card up" style="height:${height}px;border-color:${g.color}88;--d:${.06+i*.1}s">
       <div class="card-head">
-        <span class="disp" data-t style="font-size:39px;color:${g.color}">${esc(g.label)}</span>
+        <span class="disp" data-t style="font-size:36px;color:${g.color}">${esc(g.label)}</span>
         <span class="chip chip-gold mono" data-t>${g.rows.length ? 'TOP '+g.rows.length : '今日空榜'}</span>
       </div>
-      ${items || '<div class="disp" data-t style="font-size:46px;margin:auto">今日暂无符合条件的城市</div>'}
+      ${items || '<div class="disp" data-t style="font-size:44px;margin:auto">今日暂无符合条件的城市</div>'}
     </div>`;
   }).join('');
   return shell(`<div class="abs eyebrow mono slam" data-t data-fit="940">CITY ATLAS · ${D.demo ? '模拟数据 · ' : ''}${esc(note)}</div>
@@ -1475,7 +1475,8 @@ window.layout = () => {
       };
     });
     boxes.forEach((a, i) => {
-      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+      const maxR = a.b > 880 ? 900 : 1030;
+      if (a.l < 30 || a.r > maxR || a.t < 90 || a.b > 1580) {
         problems.push(
           `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
         );

@@ -170,16 +170,16 @@ body {
 }
 .foot-bar {
   left: 44px;
-  top: 1458px;
-  width: 972px;
+  top: 1446px;
+  width: 856px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1.5px solid rgba(56, 189, 248, 0.28);
-  font-size: 22px;
-  color: rgba(186, 230, 253, 0.82);
-  letter-spacing: 0.5px;
+  font-size: 20px;
+  color: rgba(186, 230, 253, 0.85);
+  letter-spacing: 0.4px;
 }
 .foot-status {
   color: var(--cyan);
@@ -187,22 +187,22 @@ body {
 }
 .ticker-wrap {
   position: absolute;
-  left: 0;
-  top: 1568px;
-  width: 1080px;
-  height: 82px;
+  left: 44px;
+  top: 1506px;
+  width: 856px;
+  height: 68px;
+  border-radius: 12px;
   background: linear-gradient(90deg, rgba(14, 165, 233, 0.16), rgba(34, 211, 238, 0.20), rgba(29, 78, 216, 0.16));
-  border-top: 1.5px solid rgba(56, 189, 248, 0.48);
-  border-bottom: 1.5px solid rgba(34, 211, 238, 0.34);
+  border: 1.5px solid rgba(56, 189, 248, 0.48);
   overflow: hidden;
   display: flex;
   align-items: center;
 }
 .ticker {
   white-space: nowrap;
-  font-size: 36px;
-  color: rgba(165, 243, 252, 0.78);
-  letter-spacing: 2.4px;
+  font-size: 30px;
+  color: rgba(165, 243, 252, 0.82);
+  letter-spacing: 2px;
   animation: ticker 16s linear both;
 }
 
@@ -233,7 +233,7 @@ body {
   box-shadow:
     0 18px 42px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(165, 243, 252, 0.16);
-  padding: 20px 26px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -278,33 +278,33 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .mod-tag {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 26px;
+  font-size: 24px;
   color: var(--cyan-bright);
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .mod-idx {
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 6px;
   background: rgba(56, 189, 248, 0.18);
   border: 1px solid rgba(56, 189, 248, 0.52);
   color: var(--cyan);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 700;
 }
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 9px;
-  font-size: 22px;
-  letter-spacing: 0.6px;
+  font-size: 20px;
+  letter-spacing: 0.5px;
   border: 1.5px solid rgba(56, 189, 248, 0.42);
   background: rgba(14, 165, 233, 0.14);
   color: var(--sub);
@@ -337,7 +337,7 @@ body {
   position: absolute;
   left: 44px;
   top: 320px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -349,13 +349,13 @@ body {
 .solar-body {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 20px;
   flex: 1;
   padding-top: 8px;
 }
 .gauge-box {
-  width: 318px;
-  height: 248px;
+  width: 274px;
+  height: 242px;
   flex: none;
   position: relative;
   display: flex;
@@ -367,7 +367,7 @@ body {
 }
 .gauge-val-wrap {
   position: absolute;
-  bottom: 22px;
+  bottom: 20px;
   left: 0;
   right: 0;
   display: flex;
@@ -376,22 +376,22 @@ body {
   gap: 4px;
 }
 .gauge-kp-num {
-  font-size: 48px;
+  font-size: 44px;
   line-height: 1;
   font-weight: 800;
   text-shadow: 0 0 20px currentColor;
   white-space: nowrap;
 }
 .gauge-kp-sub {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--muted);
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
   white-space: nowrap;
 }
 .solar-right {
   flex: 1;
   min-width: 0;
-  height: 248px;
+  height: 242px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -400,14 +400,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .storm-badge-lg {
   display: inline-flex;
   align-items: center;
-  padding: 8px 22px;
+  padding: 6px 16px;
   border-radius: 12px;
-  font-size: 44px;
+  font-size: 38px;
   line-height: 1.05;
   border: 2px solid currentColor;
   background: rgba(2, 12, 28, 0.65);
@@ -417,30 +417,30 @@ body {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 12px 18px;
+  padding: 10px 14px;
   border-radius: 14px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
 }
 .wind-label {
-  font-size: 24px;
+  font-size: 22px;
   color: var(--muted);
 }
 .wind-val-wrap {
   display: inline-flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
 }
 .wind-val {
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 800;
   color: var(--cyan-bright);
   text-shadow: 0 0 14px rgba(34, 211, 238, 0.45);
 }
 .wind-delta {
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 7px;
   border: 1px solid rgba(56, 189, 248, 0.45);
   background: rgba(14, 165, 233, 0.16);
@@ -457,7 +457,7 @@ body {
   color: #a7f3d0;
 }
 .aurora-comment {
-  font-size: 27px;
+  font-size: 24px;
   line-height: 1.3;
   color: var(--ink);
   white-space: nowrap;
@@ -476,7 +476,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 .launch-left {
   flex: 1;
@@ -488,30 +488,30 @@ body {
 .agency-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .agency-pill {
-  padding: 5px 15px;
+  padding: 4px 12px;
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(14, 165, 233, 0.34), rgba(34, 211, 238, 0.24));
   border: 1.5px solid rgba(56, 189, 248, 0.62);
   color: #fff;
-  font-size: 24px;
-  letter-spacing: 0.6px;
+  font-size: 22px;
+  letter-spacing: 0.5px;
 }
 .utc-pill {
-  font-size: 21px;
+  font-size: 19px;
   color: var(--muted);
 }
 .launch-mission-name {
-  font-size: 40px;
+  font-size: 36px;
   color: var(--ink);
   white-space: nowrap;
 }
 .countdown-box {
   flex: none;
-  min-width: 288px;
-  padding: 16px 24px;
+  min-width: 244px;
+  padding: 14px 18px;
   border-radius: 16px;
   background: linear-gradient(140deg, rgba(8, 34, 68, 0.94), rgba(4, 18, 40, 0.94));
   border: 2px solid rgba(34, 211, 238, 0.68);
@@ -522,12 +522,12 @@ body {
   gap: 4px;
 }
 .countdown-kicker {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--cyan);
-  letter-spacing: 2px;
+  letter-spacing: 1.6px;
 }
 .countdown-val {
-  font-size: 54px;
+  font-size: 46px;
   line-height: 1.05;
   font-weight: 800;
   color: #ecfeff;
@@ -537,11 +537,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 18px;
+  padding: 10px 14px;
   border-radius: 12px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.22);
-  font-size: 24px;
+  font-size: 22px;
   color: var(--sub);
 }
 .launch-next-cd {
@@ -556,38 +556,38 @@ body {
   justify-content: space-between;
   flex: 1;
   padding-top: 8px;
-  gap: 14px;
+  gap: 12px;
 }
 .ast-metrics {
   display: grid;
   grid-template-columns: 1.2fr 1.15fr 1.1fr;
-  gap: 14px;
+  gap: 12px;
 }
 .ast-stat {
   border-radius: 14px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  padding: 16px 18px;
+  padding: 14px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .ast-stat-lbl {
-  font-size: 20px;
+  font-size: 18px;
   color: var(--muted);
-  letter-spacing: 1px;
+  letter-spacing: 0.6px;
   white-space: nowrap;
 }
 .ast-des-val {
-  font-size: 44px;
+  font-size: 38px;
   line-height: 1.05;
   font-weight: 800;
   color: #fff;
   white-space: nowrap;
 }
 .ast-ld-val {
-  font-size: 44px;
+  font-size: 38px;
   line-height: 1.05;
   font-weight: 800;
   color: var(--cyan);
@@ -595,7 +595,7 @@ body {
   white-space: nowrap;
 }
 .ast-vel-val {
-  font-size: 38px;
+  font-size: 34px;
   line-height: 1.05;
   font-weight: 800;
   color: #7dd3fc;
@@ -605,7 +605,7 @@ body {
   border-radius: 14px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  padding: 12px 20px;
+  padding: 10px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -614,7 +614,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 21px;
+  font-size: 19px;
   color: var(--sub);
 }
 
@@ -626,17 +626,17 @@ body {
   align-items: flex-start;
   justify-content: center;
   gap: 10px;
-  padding: 18px 22px;
+  padding: 18px 20px;
   border-radius: 14px;
   background: rgba(15, 23, 42, 0.72);
   border: 1px dashed rgba(148, 163, 184, 0.36);
 }
 .degraded-title {
-  font-size: 36px;
+  font-size: 34px;
   color: #cbd5e1;
 }
 .degraded-sub {
-  font-size: 24px;
+  font-size: 22px;
   color: #94a3b8;
 }
 
@@ -647,10 +647,10 @@ body {
   position: absolute;
   left: 44px;
   top: 320px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 .s2-solar { height: 544px; }
 .s2-launches { height: 538px; }
@@ -658,33 +658,33 @@ body {
 .s2-solar-grid {
   display: flex;
   align-items: stretch;
-  gap: 24px;
+  gap: 18px;
   height: 274px;
 }
 .s2-kp-big-box {
-  width: 316px;
+  width: 268px;
   flex: none;
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1.5px solid rgba(56, 189, 248, 0.28);
-  padding: 18px 22px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .s2-kp-kicker {
-  font-size: 20px;
+  font-size: 18px;
   color: var(--muted);
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
 }
 .s2-kp-giant {
-  font-size: 98px;
+  font-size: 86px;
   line-height: 0.94;
   font-weight: 800;
   text-shadow: 0 0 28px currentColor;
 }
 .s2-kp-peak {
-  font-size: 24px;
+  font-size: 22px;
   color: var(--sub);
 }
 .s2-chart-box {
@@ -693,7 +693,7 @@ body {
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  padding: 16px 20px 14px;
+  padding: 14px 16px 12px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -702,7 +702,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 21px;
+  font-size: 19px;
   color: var(--muted);
 }
 .kp-bars-wrap {
@@ -718,7 +718,7 @@ body {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .kp-threshold-line {
   position: absolute;
@@ -741,7 +741,7 @@ body {
 .kp-bar-val {
   position: absolute;
   top: -26px;
-  font-size: 18px;
+  font-size: 17px;
   color: var(--sub);
   white-space: nowrap;
 }
@@ -755,24 +755,24 @@ body {
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  padding: 16px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .s2-wind-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 .s2-wind-num {
-  font-size: 38px;
+  font-size: 34px;
   font-weight: 800;
   color: var(--cyan-bright);
 }
 .s2-wind-meta {
-  font-size: 24px;
+  font-size: 22px;
   color: var(--sub);
 }
 .bar-track {
@@ -791,7 +791,7 @@ body {
   transform-origin: left center;
 }
 .s2-aurora-line {
-  font-size: 26px;
+  font-size: 24px;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -808,11 +808,11 @@ body {
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1.5px solid rgba(56, 189, 248, 0.26);
-  padding: 18px 22px;
+  padding: 16px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 .mission-row.primary {
   background: linear-gradient(140deg, rgba(10, 34, 68, 0.92), rgba(4, 16, 36, 0.90));
@@ -831,12 +831,12 @@ body {
   gap: 10px;
 }
 .mission-title {
-  font-size: 38px;
+  font-size: 34px;
   color: #fff;
   white-space: nowrap;
 }
 .mission-sub {
-  font-size: 23px;
+  font-size: 21px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -848,14 +848,14 @@ body {
   gap: 8px;
 }
 .mission-cd {
-  font-size: 50px;
+  font-size: 44px;
   line-height: 1;
   font-weight: 800;
   color: #ecfeff;
   text-shadow: 0 0 18px rgba(34, 211, 238, 0.64);
 }
 .mission-date {
-  font-size: 21px;
+  font-size: 19px;
   color: var(--sub);
 }
 
@@ -866,14 +866,14 @@ body {
   position: absolute;
   left: 44px;
   top: 320px;
-  width: 972px;
+  width: 856px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 .s3-radar-card { height: 836px; }
 .s3-cta-card {
-  height: 246px;
+  height: 244px;
   background: linear-gradient(120deg, rgba(14, 116, 144, 0.34), rgba(14, 165, 233, 0.28), rgba(30, 58, 138, 0.38));
   border: 2px solid rgba(34, 211, 238, 0.62);
 }
@@ -881,12 +881,12 @@ body {
 .s3-radar-split {
   display: flex;
   align-items: center;
-  gap: 26px;
-  height: 440px;
+  gap: 20px;
+  height: 400px;
 }
 .radar-scope-box {
-  width: 420px;
-  height: 420px;
+  width: 360px;
+  height: 360px;
   flex: none;
   border-radius: 20px;
   background: radial-gradient(circle at 50% 50%, rgba(8, 47, 73, 0.68) 0%, rgba(2, 10, 24, 0.96) 76%);
@@ -908,18 +908,18 @@ body {
 .s3-ast-info {
   flex: 1;
   min-width: 0;
-  height: 420px;
+  height: 380px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .s3-ast-kicker {
-  font-size: 21px;
+  font-size: 19px;
   color: var(--cyan);
-  letter-spacing: 2px;
+  letter-spacing: 1.6px;
 }
 .s3-ast-des {
-  font-size: 72px;
+  font-size: 62px;
   line-height: 1;
   font-weight: 800;
   color: #fff;
@@ -929,42 +929,42 @@ body {
   border-radius: 16px;
   background: var(--panel-inner);
   border: 1.5px solid rgba(34, 211, 238, 0.48);
-  padding: 16px 20px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 .s3-ast-ld-num {
-  font-size: 68px;
+  font-size: 58px;
   line-height: 1;
   font-weight: 800;
   color: var(--cyan);
   text-shadow: 0 0 22px rgba(34, 211, 238, 0.65);
 }
 .s3-ast-ld-km {
-  font-size: 23px;
+  font-size: 21px;
   color: var(--sub);
 }
 .s3-ast-subgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 .s3-mini-stat {
   border-radius: 12px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 .s3-mini-lbl {
-  font-size: 19px;
+  font-size: 17px;
   color: var(--muted);
 }
 .s3-mini-val {
-  font-size: 30px;
+  font-size: 27px;
   font-weight: 800;
   color: #fff;
 }
@@ -974,37 +974,37 @@ body {
   gap: 12px;
 }
 .s3-other-head {
-  font-size: 22px;
+  font-size: 20px;
   color: var(--muted);
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 .s3-other-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  padding: 13px 16px;
   border-radius: 14px;
   background: var(--panel-inner);
   border: 1px solid rgba(56, 189, 248, 0.24);
-  font-size: 26px;
+  font-size: 23px;
 }
 .s3-other-des { color: #fff; font-weight: 700; }
 .s3-other-ld { color: var(--cyan); font-weight: 700; }
 .s3-other-vel { color: var(--sub); }
 
 .cta-verdict {
-  font-size: 26px;
+  font-size: 24px;
   color: var(--cyan-bright);
   white-space: nowrap;
 }
 .cta-main {
-  font-size: 46px;
+  font-size: 42px;
   color: #fff;
   white-space: nowrap;
   text-shadow: 0 0 22px rgba(34, 211, 238, 0.45);
 }
 .cta-sub {
-  font-size: 28px;
+  font-size: 26px;
   color: var(--sub);
   white-space: nowrap;
 }
@@ -1080,7 +1080,7 @@ function kpGaugeSvg(kp, severity) {
   const rad = angleDeg * Math.PI / 180;
   const nx = (155 + Math.cos(rad) * 108).toFixed(1);
   const ny = (146 + Math.sin(rad) * 108).toFixed(1);
-  return `<svg width="310" height="236" viewBox="0 0 310 236" fill="none">
+  return `<svg width="262" height="200" viewBox="0 0 310 236" fill="none">
     <defs>
       <linearGradient id="kpGrad" x1="47" y1="146" x2="263" y2="146" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#38bdf8"/>
@@ -1107,7 +1107,7 @@ function orbitDistanceTrackSvg(ld) {
   const mapX = d => 62 + (Math.min(maxScale, d) / maxScale) * 788;
   const moonX = mapX(1.0);
   const astX = Math.max(100, Math.min(846, mapX(val)));
-  return `<svg width="900" height="58" viewBox="0 0 900 58" fill="none">
+  return `<svg width="772" height="54" viewBox="0 0 900 58" fill="none">
     <line x1="62" y1="30" x2="854" y2="30" stroke="rgba(56,189,248,0.28)" stroke-width="4" stroke-linecap="round"/>
     <line x1="62" y1="30" x2="${astX.toFixed(1)}" y2="30" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>
     <circle cx="62" cy="30" r="14" fill="#0284c7" stroke="#bae6fd" stroke-width="2.5"/>
@@ -1152,7 +1152,7 @@ function asteroidRadarScopeSvg(approaches) {
     `;
   }).join('');
 
-  return `<svg width="400" height="400" viewBox="0 0 400 400" fill="none">
+  return `<svg width="344" height="344" viewBox="0 0 400 400" fill="none">
     <defs>
       <radialGradient id="earthCore" cx="50%" cy="50%" r="50%">
         <stop offset="0%" stop-color="#bae6fd"/>
@@ -1196,8 +1196,8 @@ function shell(inner) {
     </div>
     ${inner}
     <div class="abs foot-bar">
-      <span data-t data-fit="720">${esc(D.source_disclaimer)}</span>
-      <span class="foot-status mono" data-t>${esc(D.module_status_label)}</span>
+      <span data-t data-fit="580">${esc(D.source_disclaimer)}</span>
+      <span class="foot-status mono" data-t data-fit="245">${esc(D.module_status_label)}</span>
     </div>
     <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
   </section>`;
@@ -1215,12 +1215,12 @@ function sceneOverview() {
     const second = launches.missions.length > 1 ? launches.missions[1] : null;
     const nextLine = second
       ? `<div class="launch-next-strip">
-           <span data-t data-fit="650">下一发射：${esc(second.short_name)} · ${esc(second.agency)}</span>
-           <span class="launch-next-cd mono" data-t>${esc(second.countdown_label)}</span>
+           <span data-t data-fit="560">下一发射：${esc(second.short_name)} · ${esc(second.agency)}</span>
+           <span class="launch-next-cd mono" data-t data-fit="175">${esc(second.countdown_label)}</span>
          </div>`
       : `<div class="launch-next-strip">
-           <span data-t data-fit="650">发射窗口：${esc(p.net_short_label)} · 轨道任务待命</span>
-           <span class="launch-next-cd mono" data-t>${esc(p.status_abbrev)}</span>
+           <span data-t data-fit="560">发射窗口：${esc(p.net_short_label)} · 轨道任务待命</span>
+           <span class="launch-next-cd mono" data-t data-fit="175">${esc(p.status_abbrev)}</span>
          </div>`;
     launchInner = `
       <div class="card-head">
@@ -1231,14 +1231,14 @@ function sceneOverview() {
         <div class="launch-hero-row">
           <div class="launch-left">
             <div class="agency-row">
-              <span class="agency-pill" data-t data-fit="320">${esc(p.agency)}</span>
-              <span class="utc-pill mono" data-t>${esc(p.net_short_label)}</span>
+              <span class="agency-pill" data-t data-fit="250">${esc(p.agency)}</span>
+              <span class="utc-pill mono" data-t data-fit="210">${esc(p.net_short_label)}</span>
             </div>
-            <div class="launch-mission-name" data-t data-fit="580">${esc(p.short_name)}</div>
+            <div class="launch-mission-name" data-t data-fit="520">${esc(p.short_name)}</div>
           </div>
           <div class="countdown-box pop" style="--d:.34s">
             <div class="countdown-kicker mono" data-t>LAUNCH COUNTDOWN</div>
-            <div class="countdown-val mono" data-t data-fit="250">${esc(p.countdown_label)}</div>
+            <div class="countdown-val mono" data-t data-fit="210">${esc(p.countdown_label)}</div>
           </div>
         </div>
         ${nextLine}
@@ -1250,8 +1250,8 @@ function sceneOverview() {
         <span class="chip mono" data-t>NOAA SWPC</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t data-fit="840">24h 峰值 Kp ${esc(sw.peak_24h_kp_label)}</div>
-        <div class="degraded-sub" data-t data-fit="840">当前 Kp ${esc(sw.kp_label)} · ${esc(sw.storm_label)}</div>
+        <div class="degraded-title" data-t data-fit="750">24h 峰值 Kp ${esc(sw.peak_24h_kp_label)}</div>
+        <div class="degraded-sub" data-t data-fit="750">当前 Kp ${esc(sw.kp_label)} · ${esc(sw.storm_label)}</div>
       </div>`;
   }
 
@@ -1269,22 +1269,22 @@ function sceneOverview() {
       <div class="ast-body">
         <div class="ast-metrics">
           <div class="ast-stat pop" style="--d:.44s">
-            <div class="ast-stat-lbl" data-t>目标编号 (JPL SBDB)</div>
-            <div class="ast-des-val mono" data-t data-fit="290">${esc(c.designation)}</div>
+            <div class="ast-stat-lbl" data-t data-fit="230">目标编号 (JPL SBDB)</div>
+            <div class="ast-des-val mono" data-t data-fit="230">${esc(c.designation)}</div>
           </div>
           <div class="ast-stat pop" style="--d:.50s">
-            <div class="ast-stat-lbl" data-t>最近飞掠距离</div>
-            <div class="ast-ld-val mono" data-t data-fit="260">${esc(c.distance_ld_label)}</div>
+            <div class="ast-stat-lbl" data-t data-fit="220">最近飞掠距离</div>
+            <div class="ast-ld-val mono" data-t data-fit="220">${esc(c.distance_ld_label)}</div>
           </div>
           <div class="ast-stat pop" style="--d:.56s">
-            <div class="ast-stat-lbl" data-t>相对飞掠速度</div>
-            <div class="ast-vel-val mono" data-t data-fit="240">${esc(c.velocity_label)}</div>
+            <div class="ast-stat-lbl" data-t data-fit="210">相对飞掠速度</div>
+            <div class="ast-vel-val mono" data-t data-fit="210">${esc(c.velocity_label)}</div>
           </div>
         </div>
         <div class="orbit-track-box">
           <div class="orbit-track-head">
-            <span data-t data-fit="455">${esc(trackLeft)}</span>
-            <span class="mono" data-t data-fit="395">${esc(c.distance_km_label)} · ${esc(c.approach_time_label)}</span>
+            <span data-t data-fit="395">${esc(trackLeft)}</span>
+            <span class="mono" data-t data-fit="355">${esc(c.distance_km_label)} · ${esc(c.approach_time_label)}</span>
           </div>
           ${orbitDistanceTrackSvg(c.distance_ld)}
         </div>
@@ -1296,13 +1296,13 @@ function sceneOverview() {
         <span class="chip mono" data-t>NOAA SWPC</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t data-fit="840">${esc(sw.aurora_status)}</div>
-        <div class="degraded-sub" data-t data-fit="840">${esc(sw.aurora_commentary)}</div>
+        <div class="degraded-title" data-t data-fit="750">${esc(sw.aurora_status)}</div>
+        <div class="degraded-sub" data-t data-fit="750">${esc(sw.aurora_commentary)}</div>
       </div>`;
   }
 
   const windDeltaHtml = sw.solar_wind_delta_label
-    ? `<span class="wind-delta ${esc(sw.solar_wind_trend_direction || '')} mono" data-t data-fit="125">${esc(sw.solar_wind_delta_label)}</span>`
+    ? `<span class="wind-delta ${esc(sw.solar_wind_trend_direction || '')} mono" data-t data-fit="105">${esc(sw.solar_wind_delta_label)}</span>`
     : '';
 
   return shell(`
@@ -1313,7 +1313,7 @@ function sceneOverview() {
       <div class="hud-card accent-cyan panel-solar up" style="--d:.12s">
         <div class="card-head">
           <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>太阳风暴 & 极光指数</span></div>
-          <span class="chip mono" data-t data-fit="320">${esc(sw.header_chip || 'NOAA SWPC')}</span>
+          <span class="chip mono" data-t data-fit="280">${esc(sw.header_chip || 'NOAA SWPC')}</span>
         </div>
         <div class="solar-body">
           <div class="gauge-box">
@@ -1325,17 +1325,17 @@ function sceneOverview() {
           </div>
           <div class="solar-right">
             <div class="storm-row">
-              <span class="storm-badge-lg pop" style="--d:.24s;color:${sc}" data-t>${esc(sw.storm_label)}</span>
-              <span class="chip" style="border-color:${sc};color:${sc}" data-t>${esc(sw.aurora_status)}</span>
+              <span class="storm-badge-lg pop" style="--d:.24s;color:${sc}" data-t data-fit="260">${esc(sw.storm_label)}</span>
+              <span class="chip" style="border-color:${sc};color:${sc}" data-t data-fit="215">${esc(sw.aurora_status)}</span>
             </div>
             <div class="wind-metric-row">
               <span class="wind-label" data-t>实时太阳风速</span>
               <div class="wind-val-wrap">
-                <span class="wind-val mono" data-t data-fit="230">${esc(sw.solar_wind_label)}</span>
+                <span class="wind-val mono" data-t data-fit="185">${esc(sw.solar_wind_label)}</span>
                 ${windDeltaHtml}
               </div>
             </div>
-            <div class="aurora-comment" data-t data-fit="565">${esc(sw.aurora_commentary)}</div>
+            <div class="aurora-comment" data-t data-fit="495">${esc(sw.aurora_commentary)}</div>
           </div>
         </div>
       </div>
@@ -1376,22 +1376,22 @@ function sceneSolarAndLaunches() {
       return `<div class="mission-row ${isPrimary ? 'primary' : ''} up" style="--d:${delay}s">
         <div class="mission-left">
           <div class="mission-top-tags">
-            <span class="agency-pill" data-t data-fit="280">${esc(m.agency)}</span>
+            <span class="agency-pill" data-t data-fit="240">${esc(m.agency)}</span>
             <span class="chip ${m.status_abbrev === 'Go' ? 'chip-ok' : 'chip-warn'}" data-t>${esc(m.status_zh)}</span>
           </div>
-          <div class="mission-title" data-t data-fit="560">${esc(m.short_name)}</div>
-          <div class="mission-sub mono" data-t data-fit="560">NET ${esc(m.net_short_label)} · ${esc(m.vehicle)}</div>
+          <div class="mission-title" data-t data-fit="495">${esc(m.short_name)}</div>
+          <div class="mission-sub mono" data-t data-fit="495">NET ${esc(m.net_short_label)} · ${esc(m.vehicle)}</div>
         </div>
         <div class="mission-right">
-          <div class="mission-cd mono pop" style="--d:${(0.42 + idx * 0.14).toFixed(2)}s" data-t data-fit="260">${esc(m.countdown_label)}</div>
+          <div class="mission-cd mono pop" style="--d:${(0.42 + idx * 0.14).toFixed(2)}s" data-t data-fit="220">${esc(m.countdown_label)}</div>
           <div class="mission-date mono" data-t>${esc(m.date_label)}</div>
         </div>
       </div>`;
     }).join('');
   } else {
     missionRowsHtml = `<div class="degraded-box">
-      <div class="degraded-title" data-t>${esc(D.asteroid.closest.designation)} · ${esc(D.asteroid.closest.distance_ld_label)}</div>
-      <div class="degraded-sub" data-t data-fit="860">${esc(D.asteroid.closest.approach_time_label)} · ${esc(D.asteroid.closest.distance_km_label)}</div>
+      <div class="degraded-title" data-t data-fit="750">${esc(D.asteroid.closest.designation)} · ${esc(D.asteroid.closest.distance_ld_label)}</div>
+      <div class="degraded-sub" data-t data-fit="750">${esc(D.asteroid.closest.approach_time_label)} · ${esc(D.asteroid.closest.distance_km_label)}</div>
     </div>`;
   }
 
@@ -1403,20 +1403,20 @@ function sceneSolarAndLaunches() {
       <div class="hud-card accent-cyan s2-solar up" style="--d:.12s">
         <div class="card-head">
           <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>地磁暴 24H Kp 走势 & 太阳风</span></div>
-          <span class="chip" style="border-color:${sc};color:${sc}" data-t data-fit="350">${esc(sw.s2_header_chip || (sw.storm_label + ' · ' + sw.aurora_status))}</span>
+          <span class="chip" style="border-color:${sc};color:${sc}" data-t data-fit="290">${esc(sw.s2_header_chip || (sw.storm_label + ' · ' + sw.aurora_status))}</span>
         </div>
 
         <div class="s2-solar-grid">
           <div class="s2-kp-big-box">
             <div class="s2-kp-kicker mono" data-t>CURRENT KP INDEX</div>
             <div class="s2-kp-giant mono pop" style="--d:.20s;color:${sc}" data-t>${esc(sw.kp_label)}</div>
-            <div class="s2-kp-peak" data-t data-fit="265">${esc(sw.s2_kp_sub_label || ('24h 峰值 Kp ' + sw.peak_24h_kp_label))}</div>
+            <div class="s2-kp-peak" data-t data-fit="225">${esc(sw.s2_kp_sub_label || ('24h 峰值 Kp ' + sw.peak_24h_kp_label))}</div>
           </div>
 
           <div class="s2-chart-box">
             <div class="s2-chart-head">
-              <span data-t>近 24 小时 Kp 指数序列 (3h/格)</span>
-              <span class="mono" style="color:#fbbf24" data-t>G1 阈值 Kp=5</span>
+              <span data-t data-fit="310">近 24 小时 Kp 指数序列 (3h/格)</span>
+              <span class="mono" style="color:#fbbf24" data-t data-fit="155">G1 阈值 Kp=5</span>
             </div>
             <div class="kp-bars-wrap">
               <div class="kp-bars">
@@ -1429,13 +1429,13 @@ function sceneSolarAndLaunches() {
 
         <div class="s2-wind-strip">
           <div class="s2-wind-top">
-            <span class="s2-wind-num mono" data-t data-fit="340">太阳风 ${esc(sw.solar_wind_label)}</span>
-            <span class="s2-wind-meta" data-t data-fit="500">${esc(sw.solar_wind_meta)}</span>
+            <span class="s2-wind-num mono" data-t data-fit="300">太阳风 ${esc(sw.solar_wind_label)}</span>
+            <span class="s2-wind-meta" data-t data-fit="440">${esc(sw.solar_wind_meta)}</span>
           </div>
           <div class="bar-track">
             <div class="bar-fill-cyan grow-x" style="--d:.34s;width:${windPct}%"></div>
           </div>
-          <div class="s2-aurora-line" data-t data-fit="880">${esc(sw.aurora_commentary)}</div>
+          <div class="s2-aurora-line" data-t data-fit="760">${esc(sw.aurora_commentary)}</div>
         </div>
       </div>
 
@@ -1462,20 +1462,20 @@ function sceneAsteroidRadar() {
     const othersHead = ast.others_head_label || 'UPCOMING CLOSE APPROACHES · 未来 7 日备选监测目标';
     const othersHtml = others.length
       ? `<div class="s3-other-list">
-           <div class="s3-other-head mono" data-t data-fit="900">${esc(othersHead)}</div>
+           <div class="s3-other-head mono" data-t data-fit="790">${esc(othersHead)}</div>
            ${others.map((item, idx) => `
              <div class="s3-other-row up" style="--d:${(0.42 + idx * 0.10).toFixed(2)}s">
-               <span class="s3-other-des mono" data-t>${esc(item.designation)}</span>
-               <span class="s3-other-ld mono" data-t>${esc(item.distance_ld_label)}</span>
-               <span class="s3-other-vel mono" data-t>${esc(item.velocity_label)}</span>
-               <span class="s3-other-vel mono" data-t>${esc(item.approach_time_label)}</span>
+               <span class="s3-other-des mono" data-t data-fit="220">${esc(item.designation)}</span>
+               <span class="s3-other-ld mono" data-t data-fit="160">${esc(item.distance_ld_label)}</span>
+               <span class="s3-other-vel mono" data-t data-fit="170">${esc(item.velocity_label)}</span>
+               <span class="s3-other-vel mono" data-t data-fit="190">${esc(item.approach_time_label)}</span>
              </div>
            `).join('')}
          </div>`
       : `<div class="s3-other-list">
-           <div class="s3-other-head mono" data-t data-fit="900">${esc(ast.weekly_count_label ? ast.weekly_count_label + ' · 已锁定最近飞掠天体' : 'ORBITAL SAFETY · 未来 7 日内已锁定最近飞掠天体')}</div>
+           <div class="s3-other-head mono" data-t data-fit="790">${esc(ast.weekly_count_label ? ast.weekly_count_label + ' · 已锁定最近飞掠天体' : 'ORBITAL SAFETY · 未来 7 日内已锁定最近飞掠天体')}</div>
            <div class="s3-other-row">
-             <span class="s3-other-des" data-t>1 AU ≈ 389.17 LD (地月平均距离约 38.44 万公里)</span>
+             <span class="s3-other-des" data-t data-fit="620">1 AU ≈ 389.17 LD (地月平均距离约 38.44 万公里)</span>
              <span class="s3-other-ld mono" data-t>NASA/JPL</span>
            </div>
          </div>`;
@@ -1490,21 +1490,21 @@ function sceneAsteroidRadar() {
           ${asteroidRadarScopeSvg(ast.approaches)}
         </div>
         <div class="s3-ast-info">
-          <div class="s3-ast-kicker mono" data-t data-fit="460">${esc(ast.kicker_label || 'CLOSEST NEO TARGET')}</div>
-          <div class="s3-ast-des mono slam" style="--d:.22s" data-t data-fit="460">${esc(c.designation)}</div>
+          <div class="s3-ast-kicker mono" data-t data-fit="415">${esc(ast.kicker_label || 'CLOSEST NEO TARGET')}</div>
+          <div class="s3-ast-des mono slam" style="--d:.22s" data-t data-fit="415">${esc(c.designation)}</div>
           <div class="s3-ast-ld-box pop" style="--d:.28s">
             <div class="s3-mini-lbl" data-t>最近飞掠距离 (月球距离倍数)</div>
-            <div class="s3-ast-ld-num mono" data-t data-fit="420">${esc(c.distance_ld_label)}</div>
-            <div class="s3-ast-ld-km mono" data-t data-fit="420">≈ ${esc(c.distance_km_label)} (${esc(c.distance_au_label)})</div>
+            <div class="s3-ast-ld-num mono" data-t data-fit="380">${esc(c.distance_ld_label)}</div>
+            <div class="s3-ast-ld-km mono" data-t data-fit="380">≈ ${esc(c.distance_km_label)} (${esc(c.distance_au_label)})</div>
           </div>
           <div class="s3-ast-subgrid">
             <div class="s3-mini-stat">
               <div class="s3-mini-lbl" data-t>相对速度</div>
-              <div class="s3-mini-val mono" data-t data-fit="190">${esc(c.velocity_label)}</div>
+              <div class="s3-mini-val mono" data-t data-fit="170">${esc(c.velocity_label)}</div>
             </div>
             <div class="s3-mini-stat">
               <div class="s3-mini-lbl" data-t>过境时刻</div>
-              <div class="s3-mini-val mono" data-t data-fit="190">${esc(c.approach_short_time)}</div>
+              <div class="s3-mini-val mono" data-t data-fit="170">${esc(c.approach_short_time)}</div>
             </div>
           </div>
         </div>
@@ -1518,8 +1518,8 @@ function sceneAsteroidRadar() {
         <span class="chip mono" data-t>LAUNCH LIBRARY</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t data-fit="840">${esc(D.launches.primary.short_name)}</div>
-        <div class="degraded-sub" data-t data-fit="840">${esc(D.launches.primary.agency)} · ${esc(D.launches.primary.net_short_label)}</div>
+        <div class="degraded-title" data-t data-fit="750">${esc(D.launches.primary.short_name)}</div>
+        <div class="degraded-sub" data-t data-fit="750">${esc(D.launches.primary.agency)} · ${esc(D.launches.primary.net_short_label)}</div>
       </div>`;
   }
 
@@ -1533,9 +1533,9 @@ function sceneAsteroidRadar() {
       </div>
 
       <div class="hud-card s3-cta-card up" style="--d:.46s">
-        <div class="cta-verdict" data-t data-fit="900">今日态势：${esc(D.headline)}</div>
-        <div class="cta-main disp" data-t data-fit="900">今晚能看到极光吗？评论区报出你的城市！</div>
-        <div class="cta-sub" data-t data-fit="900">关注「宇宙档案」· 每日 16 秒同步全球太阳风暴、发射倒计时与小行星雷达</div>
+        <div class="cta-verdict" data-t data-fit="795">今日态势：${esc(D.headline)}</div>
+        <div class="cta-main disp" data-t data-fit="795">今晚能看到极光吗？评论区报出你的城市！</div>
+        <div class="cta-sub" data-t data-fit="795">关注「宇宙档案」· 每日 16 秒同步全球太阳风暴、发射倒计时与小行星雷达</div>
       </div>
     </div>
   `);
@@ -1600,7 +1600,8 @@ window.layout = () => {
       };
     });
     boxes.forEach((a, i) => {
-      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+      const maxR = a.b > 880 ? 900 : 1030;
+      if (a.l < 30 || a.r > maxR || a.t < 90 || a.b > 1580) {
         problems.push(
           `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
         );

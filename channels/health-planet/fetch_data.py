@@ -2013,14 +2013,8 @@ def seen_history_ids(history_data: dict[str, Any] | None) -> set[str]:
     return {str(k).strip() for k in entries.keys() if str(k).strip()}
 
 
-def record_history_item(
-    payload: dict[str, Any],
-    *,
-    history_file: Path | None = None,
-    store: history_store.HistoryStore | None = None,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Permanently record published item ID into ``history/health-planet.json``."""
+def build_history_record_spec(payload: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
+    """Return ``(item_id, meta, commit_message)`` for permanent health-planet history."""
     item_id = _clean_text(payload.get("history_id"))
     if not item_id:
         raise ValueError("Cannot record history without non-empty history_id")
@@ -2044,13 +2038,80 @@ def record_history_item(
         meta["slice"] = wm.get("slice")
         meta["topic_key"] = wm.get("topic_key")
 
+    commit_msg = f"Record health-planet ({payload.get('slot')}) item {item_id} for {payload.get('market_date')}"
+    return item_id, meta, commit_msg
+
+
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/health-planet.json``."""
+    raw_items = payload.get("items") or payload.get("rows") or []
+    compact_items: list[dict[str, Any]] = []
+    if isinstance(raw_items, list):
+        for item in raw_items[:5]:
+            if isinstance(item, dict):
+                compact_items.append(
+                    {
+                        "label": item.get("name_zh") or item.get("label") or item.get("title"),
+                        "value": item.get("value_label") or item.get("value"),
+                    }
+                )
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "slot": payload.get("slot"),
+        "kind": payload.get("kind"),
+        "history_id": payload.get("history_id"),
+        "title_zh": payload.get("title_zh"),
+        "source_name": payload.get("source_name"),
+        "source_ref": payload.get("source_ref"),
+        "items": compact_items,
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    item_id, meta, commit_msg = build_history_record_spec(payload)
+    market_date = str(payload.get("market_date") or "")
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=[item_id],
+        meta=meta,
+        permanent=True,
+        ttl_days=None,
+        market_date=market_date,
+        message=commit_msg,
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record health-planet snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
+def record_history_item(
+    payload: dict[str, Any],
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Permanently record published item ID into ``history/health-planet.json``."""
+    item_id, meta, commit_msg = build_history_record_spec(payload)
     ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     timestamp = ref_now.isoformat(timespec="seconds")
+    day_str = history_store.toronto_date_str(ref_now)
 
     if history_file is not None:
         existing = load_history(history_file=history_file, now=ref_now)
         existing["entries"][item_id] = {
             "recorded_at": timestamp,
+            "date_toronto": day_str,
             "permanent": True,
             "meta": meta,
         }
@@ -2067,7 +2128,7 @@ def record_history_item(
         item_id,
         meta=meta,
         permanent=True,
-        message=f"Record health-planet ({payload.get('slot')}) item {item_id} for {payload.get('market_date')}",
+        message=commit_msg,
         now=ref_now,
     )
 
@@ -4124,9 +4185,6 @@ def main(argv: list[str] | None = None) -> int:
             strict_schedule=args.strict_schedule,
         )
 
-        if not args.no_history:
-            record_history_item(payload, history_file=history_file, now=now_dt)
-
     # Final fail-closed compliance verification before persisting output JSON
     payload["quality_gate"] = validate_medical_compliance(payload)
 
@@ -4136,6 +4194,9 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, output_path.parent)
 
     print(
         f"Wrote {output_path} (date={payload['market_date']}, slot={payload['slot']}, "

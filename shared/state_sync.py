@@ -20,14 +20,21 @@ from typing import Any, Callable
 
 
 DEFAULT_STATE_BRANCH = "upload-state"
-MAX_PUSH_ATTEMPTS = 5
+MAX_PUSH_ATTEMPTS = 10
 RETRY_SLEEP_MIN = 1.0
-RETRY_SLEEP_MAX = 3.5
+RETRY_SLEEP_MAX = 2.5
+RETRY_MAX_BACKOFF = 30.0
 GIT_BOT_NAME = "github-actions[bot]"
 GIT_BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 GIT_TIMEOUT_SECONDS = 60
 
 _CHANNEL_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_RETRYABLE_HTTP_RE = re.compile(
+    r"(?:returned error:|http(?:/[\d.]+)?|status)\s*:?\s*(?:409|422|429|5\d\d)\b"
+)
+_PERMANENT_HTTP_RE = re.compile(
+    r"(?:returned error:|http(?:/[\d.]+)?|status)\s*:?\s*(?:400|401|403|404)\b"
+)
 _INHERITED_GIT_ENV_VARS = (
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -79,8 +86,30 @@ def is_missing_remote_ref_error(stderr: str, stdout: str = "") -> bool:
     )
 
 
+def _is_permanent_git_error(stderr: str, stdout: str = "") -> bool:
+    combined = f"{stderr}\n{stdout}".lower()
+    permanent_markers = (
+        "permission to ",
+        "permission denied",
+        "denied (",
+        "authentication failed",
+        "invalid username or password",
+        "invalid credentials",
+        "repository not found",
+        "does not appear to be a git repository",
+        "remote: write access to repository not granted",
+    )
+    if any(marker in combined for marker in permanent_markers):
+        return True
+    if _PERMANENT_HTTP_RE.search(combined):
+        return True
+    return False
+
+
 def is_non_fast_forward_error(stderr: str, stdout: str = "") -> bool:
     combined = f"{stderr}\n{stdout}".lower()
+    if _is_permanent_git_error(stderr, stdout):
+        return False
     markers = (
         "non-fast-forward",
         "[rejected]",
@@ -88,9 +117,86 @@ def is_non_fast_forward_error(stderr: str, stdout: str = "") -> bool:
         "updates were rejected",
         "tip of your current branch is behind",
         "cannot lock ref",
+        "failed to lock",
         "reference already exists",
+        "stale info",
+        "409 conflict",
+        "422 unprocessable",
     )
     return any(marker in combined for marker in markers)
+
+
+def is_transient_git_error(stderr: str, stdout: str = "") -> bool:
+    """Return True for transient network, Git transport, HTTP 5xx, 429, 409, or 422 errors."""
+    combined = f"{stderr}\n{stdout}".lower()
+    if _is_permanent_git_error(stderr, stdout):
+        return False
+    if _RETRYABLE_HTTP_RE.search(combined):
+        return True
+    markers = (
+        "internal server error",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+        "too many requests",
+        "rate limit",
+        "409 conflict",
+        "422 unprocessable",
+        "could not resolve host",
+        "failed to connect",
+        "connection timed out",
+        "operation timed out",
+        "timed out",
+        "connection reset",
+        "connection refused",
+        "connection closed",
+        "broken pipe",
+        "unexpected disconnect",
+        "remote end hung up unexpectedly",
+        "early eof",
+        "index-pack failed",
+        "unable to access",
+        "recv failure",
+        "send failure",
+        "rpc failed",
+        "http2 framing layer",
+        "ssl",
+        "tls",
+        "gnutls",
+        "openssl",
+        "temporary failure",
+        "temporarily unavailable",
+        "try again",
+        "cannot lock ref",
+        "failed to lock",
+        "could not read from remote repository",
+    )
+    return any(marker in combined for marker in markers)
+
+
+def is_retryable_git_error(stderr: str, stdout: str = "") -> bool:
+    return is_non_fast_forward_error(stderr, stdout) or is_transient_git_error(stderr, stdout)
+
+
+def compute_retry_delay(
+    attempt: int,
+    *,
+    sleep_min: float = RETRY_SLEEP_MIN,
+    sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
+) -> float:
+    """Compute exponential backoff delay with random jitter for 1-based ``attempt``."""
+    if sleep_min < 0 or sleep_max < sleep_min:
+        raise ValueError(f"Invalid retry sleep range: [{sleep_min}, {sleep_max}]")
+    if max_backoff < 0:
+        raise ValueError(f"Invalid max_backoff: {max_backoff}")
+    if sleep_max == 0 or max_backoff == 0:
+        return 0.0
+    factor = 2 ** max(0, int(attempt) - 1)
+    high = min(max_backoff, sleep_max * factor)
+    scaled_min = sleep_min * factor
+    low = min(high * 0.5, high) if scaled_min >= high else scaled_min
+    return random.uniform(low, high)
 
 
 def is_missing_git_object_error(stderr: str, stdout: str = "") -> bool:
@@ -150,15 +256,23 @@ def _run_git(
     env: dict[str, str] | None = None,
     timeout: int = GIT_TIMEOUT_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(repo_dir),
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(repo_dir),
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return subprocess.CompletedProcess(
+            args=["git", *args],
+            returncode=124,
+            stdout=exc.stdout if isinstance(exc.stdout, str) else "",
+            stderr=f"git {' '.join(args)} timed out after {timeout}s",
+        )
 
 
 def _require_git(
@@ -187,6 +301,51 @@ def _has_incomplete_rebase_state(repo_dir: Path) -> bool:
     return (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists()
 
 
+def _fetch_branch_with_retry(
+    repo_dir: Path,
+    branch: str,
+    *,
+    depth: int | None = None,
+    env: dict[str, str] | None = None,
+    max_attempts: int = MAX_PUSH_ATTEMPTS,
+    sleep_min: float = RETRY_SLEEP_MIN,
+    sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
+) -> subprocess.CompletedProcess[str]:
+    """Fetch ``origin <branch>`` with exponential jittered retries on transient errors."""
+    attempts = max(1, int(max_attempts))
+    if sleep_min < 0 or sleep_max < sleep_min:
+        raise ValueError(f"Invalid retry sleep range: [{sleep_min}, {sleep_max}]")
+    cmd = ["fetch"]
+    if depth is not None:
+        cmd.append(f"--depth={depth}")
+    cmd.extend(["origin", branch])
+
+    last_proc: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(1, attempts + 1):
+        proc = _run_git(cmd, repo_dir, env=env)
+        last_proc = proc
+        if proc.returncode == 0 or is_missing_remote_ref_error(proc.stderr, proc.stdout):
+            return proc
+        if not is_retryable_git_error(proc.stderr, proc.stdout) or attempt >= attempts:
+            return proc
+        delay = compute_retry_delay(
+            attempt,
+            sleep_min=sleep_min,
+            sleep_max=sleep_max,
+            max_backoff=max_backoff,
+        )
+        print(
+            f"git fetch origin {branch} hit transient error on attempt {attempt}/{attempts}; "
+            f"retrying in {delay:.2f}s: {_format_git_output(proc)}",
+            file=sys.stderr,
+        )
+        time.sleep(delay)
+
+    assert last_proc is not None
+    return last_proc
+
+
 def push_with_rebase_retry(
     repo_dir: Path,
     branch: str,
@@ -195,12 +354,13 @@ def push_with_rebase_retry(
     max_attempts: int = MAX_PUSH_ATTEMPTS,
     sleep_min: float = RETRY_SLEEP_MIN,
     sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
 ) -> None:
-    """Push HEAD to ``branch`` using up to 5 fetch -> rebase -> push attempts.
+    """Push HEAD to ``branch`` using up to ``max_attempts`` fetch -> rebase -> push attempts.
 
-    Retries with random jittered sleep in ``[sleep_min, sleep_max]`` only on
-    non-fast-forward rejections. Any rebase failure or unexpected rebase state
-    runs ``git rebase --abort`` and fails closed with ``StateSyncError``.
+    Retries with exponential jittered backoff on non-fast-forward rejections and
+    transient network/Git/5xx/409/422 errors. Any rebase failure or unexpected
+    rebase state runs ``git rebase --abort`` and fails closed with ``StateSyncError``.
     """
     attempts = max(1, int(max_attempts))
     if sleep_min < 0 or sleep_max < sleep_min:
@@ -226,9 +386,28 @@ def push_with_rebase_retry(
             # Remote branch does not exist yet; proceed directly to bootstrap push.
             pass
         else:
+            output = _format_git_output(fetch_proc)
+            if not is_retryable_git_error(fetch_proc.stderr, fetch_proc.stdout):
+                raise StateSyncError(
+                    f"git fetch origin {branch} failed on attempt {attempt}/{attempts}: {output}"
+                )
+            last_error = output
+            if attempt < attempts:
+                delay = compute_retry_delay(
+                    attempt,
+                    sleep_min=sleep_min,
+                    sleep_max=sleep_max,
+                    max_backoff=max_backoff,
+                )
+                print(
+                    f"Fetch from {branch} failed transiently on attempt {attempt}/{attempts}; "
+                    f"retrying in {delay:.2f}s...",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
+                continue
             raise StateSyncError(
-                f"git fetch origin {branch} failed on attempt {attempt}/{attempts}: "
-                f"{_format_git_output(fetch_proc)}"
+                f"git fetch origin {branch} failed after {attempts} attempts: {last_error}"
             )
 
         push_proc = _run_git(["push", "origin", f"HEAD:{branch}"], repo_dir, env=env)
@@ -236,7 +415,7 @@ def push_with_rebase_retry(
             return
 
         output = _format_git_output(push_proc)
-        if not is_non_fast_forward_error(push_proc.stderr, push_proc.stdout):
+        if not is_retryable_git_error(push_proc.stderr, push_proc.stdout):
             raise StateSyncError(
                 f"git push origin HEAD:{branch} failed with non-retryable error "
                 f"on attempt {attempt}/{attempts}: {output}"
@@ -244,17 +423,22 @@ def push_with_rebase_retry(
 
         last_error = output
         if attempt < attempts:
-            delay = random.uniform(sleep_min, sleep_max)
+            delay = compute_retry_delay(
+                attempt,
+                sleep_min=sleep_min,
+                sleep_max=sleep_max,
+                max_backoff=max_backoff,
+            )
+            reason = "non-fast-forward" if is_non_fast_forward_error(push_proc.stderr, push_proc.stdout) else "transient error"
             print(
-                f"Push to {branch} rejected (non-fast-forward) on attempt {attempt}/{attempts}; "
+                f"Push to {branch} rejected ({reason}) on attempt {attempt}/{attempts}; "
                 f"retrying in {delay:.2f}s...",
                 file=sys.stderr,
             )
             time.sleep(delay)
 
     raise StateSyncError(
-        f"git push origin HEAD:{branch} rejected (non-fast-forward) after {attempts} attempts: "
-        f"{last_error}"
+        f"git push origin HEAD:{branch} failed after {attempts} attempts: {last_error}"
     )
 
 
@@ -292,6 +476,10 @@ def read_json_file(
     branch: str | None = None,
     fallback_rel_path: str | None = None,
     remote_url: str | None = None,
+    max_attempts: int = MAX_PUSH_ATTEMPTS,
+    sleep_min: float = RETRY_SLEEP_MIN,
+    sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
 ) -> tuple[Any | None, str | None]:
     """Read a JSON file from ``branch`` without modifying the active working tree.
 
@@ -307,7 +495,16 @@ def read_json_file(
     with tempfile.TemporaryDirectory(prefix="state-sync-read-") as tmp_dir:
         repo_dir = Path(tmp_dir)
         _init_temp_repo(repo_dir, url, env=env)
-        fetch_proc = _run_git(["fetch", "--depth=1", "origin", resolved_branch], repo_dir, env=env)
+        fetch_proc = _fetch_branch_with_retry(
+            repo_dir,
+            resolved_branch,
+            depth=1,
+            env=env,
+            max_attempts=max_attempts,
+            sleep_min=sleep_min,
+            sleep_max=sleep_max,
+            max_backoff=max_backoff,
+        )
         if fetch_proc.returncode != 0:
             if is_missing_remote_ref_error(fetch_proc.stderr, fetch_proc.stdout):
                 return None, None
@@ -370,6 +567,7 @@ def write_json_file(
     max_attempts: int = MAX_PUSH_ATTEMPTS,
     sleep_min: float = RETRY_SLEEP_MIN,
     sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
 ) -> str:
     """Commit ONLY ``rel_path`` onto ``branch`` and push with rebase retries."""
     target_path = normalize_relpath(rel_path)
@@ -380,7 +578,15 @@ def write_json_file(
         repo_dir = Path(tmp_dir)
         _init_temp_repo(repo_dir, url, env=env)
 
-        fetch_proc = _run_git(["fetch", "origin", resolved_branch], repo_dir, env=env)
+        fetch_proc = _fetch_branch_with_retry(
+            repo_dir,
+            resolved_branch,
+            env=env,
+            max_attempts=max_attempts,
+            sleep_min=sleep_min,
+            sleep_max=sleep_max,
+            max_backoff=max_backoff,
+        )
         if fetch_proc.returncode == 0:
             _require_git(
                 ["checkout", "-B", resolved_branch, f"origin/{resolved_branch}"],
@@ -405,6 +611,7 @@ def write_json_file(
                 max_attempts=max_attempts,
                 sleep_min=sleep_min,
                 sleep_max=sleep_max,
+                max_backoff=max_backoff,
             )
 
         sha_proc = _require_git(["rev-parse", f"HEAD:{target_path}"], repo_dir, env=env)
@@ -423,59 +630,117 @@ def update_json_file(
     max_attempts: int = MAX_PUSH_ATTEMPTS,
     sleep_min: float = RETRY_SLEEP_MIN,
     sleep_max: float = RETRY_SLEEP_MAX,
+    max_backoff: float = RETRY_MAX_BACKOFF,
 ) -> tuple[Any, str]:
-    """Read, transform, commit ONLY ``rel_path``, and push with rebase retries."""
+    """Read, transform, commit ONLY ``rel_path``, and push with atomic retry-on-conflict.
+
+    On each retry (up to ``max_attempts`` with exponential jittered backoff),
+    re-fetches ``origin/<branch>``, reloads the latest JSON state, re-applies
+    ``updater``, commits strictly ``rel_path``, and pushes, avoiding both blind
+    overwrites and same-file rebase conflicts.
+    """
     target_path = normalize_relpath(rel_path)
     fallback_path = normalize_relpath(fallback_rel_path) if fallback_rel_path else None
     resolved_branch = resolve_state_branch(branch)
     url, env = resolve_remote_and_auth(remote_url)
+    attempts = max(1, int(max_attempts))
+    if sleep_min < 0 or sleep_max < sleep_min:
+        raise ValueError(f"Invalid retry sleep range: [{sleep_min}, {sleep_max}]")
 
-    with tempfile.TemporaryDirectory(prefix="state-sync-update-") as tmp_dir:
-        repo_dir = Path(tmp_dir)
-        _init_temp_repo(repo_dir, url, env=env)
+    last_error = ""
+    for attempt in range(1, attempts + 1):
+        with tempfile.TemporaryDirectory(prefix="state-sync-update-") as tmp_dir:
+            repo_dir = Path(tmp_dir)
+            _init_temp_repo(repo_dir, url, env=env)
 
-        current: Any = None
-        fetch_proc = _run_git(["fetch", "origin", resolved_branch], repo_dir, env=env)
-        if fetch_proc.returncode == 0:
-            _require_git(
-                ["checkout", "-B", resolved_branch, f"origin/{resolved_branch}"],
-                repo_dir,
-                env=env,
+            current: Any = None
+            fetch_proc = _run_git(["fetch", "origin", resolved_branch], repo_dir, env=env)
+            if fetch_proc.returncode == 0:
+                _require_git(
+                    ["checkout", "-B", resolved_branch, f"origin/{resolved_branch}"],
+                    repo_dir,
+                    env=env,
+                )
+                file_path = repo_dir / target_path
+                if file_path.is_file():
+                    try:
+                        current = json.loads(file_path.read_text(encoding="utf-8"))
+                    except json.JSONDecodeError as exc:
+                        raise StateSyncError(f"Invalid JSON in {target_path}: {exc}") from exc
+                elif fallback_path and (repo_dir / fallback_path).is_file():
+                    try:
+                        current = json.loads((repo_dir / fallback_path).read_text(encoding="utf-8"))
+                    except json.JSONDecodeError as exc:
+                        raise StateSyncError(f"Invalid JSON in {fallback_path}: {exc}") from exc
+            elif is_missing_remote_ref_error(fetch_proc.stderr, fetch_proc.stdout):
+                _require_git(["checkout", "--orphan", resolved_branch], repo_dir, env=env)
+            else:
+                output = _format_git_output(fetch_proc)
+                if not is_retryable_git_error(fetch_proc.stderr, fetch_proc.stdout):
+                    raise StateSyncError(
+                        f"git fetch origin {resolved_branch} failed on attempt {attempt}/{attempts}: {output}"
+                    )
+                last_error = output
+                if attempt < attempts:
+                    delay = compute_retry_delay(
+                        attempt,
+                        sleep_min=sleep_min,
+                        sleep_max=sleep_max,
+                        max_backoff=max_backoff,
+                    )
+                    print(
+                        f"Fetch from {resolved_branch} failed transiently on attempt {attempt}/{attempts}; "
+                        f"retrying in {delay:.2f}s...",
+                        file=sys.stderr,
+                    )
+                    time.sleep(delay)
+                    continue
+                raise StateSyncError(
+                    f"git fetch origin {resolved_branch} failed after {attempts} attempts: {last_error}"
+                )
+
+            if current is None:
+                current = default() if callable(default) else default
+
+            updated = updater(current)
+            committed = _stage_and_commit_single_path(
+                repo_dir, target_path, updated, message, env=env
             )
-            file_path = repo_dir / target_path
-            if file_path.is_file():
-                try:
-                    current = json.loads(file_path.read_text(encoding="utf-8"))
-                except json.JSONDecodeError as exc:
-                    raise StateSyncError(f"Invalid JSON in {target_path}: {exc}") from exc
-            elif fallback_path and (repo_dir / fallback_path).is_file():
-                try:
-                    current = json.loads((repo_dir / fallback_path).read_text(encoding="utf-8"))
-                except json.JSONDecodeError as exc:
-                    raise StateSyncError(f"Invalid JSON in {fallback_path}: {exc}") from exc
-        elif is_missing_remote_ref_error(fetch_proc.stderr, fetch_proc.stdout):
-            _require_git(["checkout", "--orphan", resolved_branch], repo_dir, env=env)
-        else:
-            raise StateSyncError(
-                f"git fetch origin {resolved_branch} failed: {_format_git_output(fetch_proc)}"
-            )
+            if not committed:
+                sha_proc = _require_git(["rev-parse", f"HEAD:{target_path}"], repo_dir, env=env)
+                return updated, sha_proc.stdout.strip()
 
-        if current is None:
-            current = default() if callable(default) else default
+            push_proc = _run_git(["push", "origin", f"HEAD:{resolved_branch}"], repo_dir, env=env)
+            if push_proc.returncode == 0:
+                sha_proc = _require_git(["rev-parse", f"HEAD:{target_path}"], repo_dir, env=env)
+                return updated, sha_proc.stdout.strip()
 
-        updated = updater(current)
-        committed = _stage_and_commit_single_path(
-            repo_dir, target_path, updated, message, env=env
-        )
-        if committed:
-            push_with_rebase_retry(
-                repo_dir,
-                resolved_branch,
-                env=env,
-                max_attempts=max_attempts,
-                sleep_min=sleep_min,
-                sleep_max=sleep_max,
-            )
+            output = _format_git_output(push_proc)
+            if not is_retryable_git_error(push_proc.stderr, push_proc.stdout):
+                raise StateSyncError(
+                    f"git push origin HEAD:{resolved_branch} failed with non-retryable error "
+                    f"on attempt {attempt}/{attempts}: {output}"
+                )
+            last_error = output
+            if attempt < attempts:
+                delay = compute_retry_delay(
+                    attempt,
+                    sleep_min=sleep_min,
+                    sleep_max=sleep_max,
+                    max_backoff=max_backoff,
+                )
+                reason = (
+                    "conflict/non-fast-forward"
+                    if is_non_fast_forward_error(push_proc.stderr, push_proc.stdout)
+                    else "transient error"
+                )
+                print(
+                    f"Update push to {resolved_branch} failed ({reason}) on attempt {attempt}/{attempts}; "
+                    f"re-fetching and retrying in {delay:.2f}s...",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
 
-        sha_proc = _require_git(["rev-parse", f"HEAD:{target_path}"], repo_dir, env=env)
-        return updated, sha_proc.stdout.strip()
+    raise StateSyncError(
+        f"git push origin HEAD:{resolved_branch} failed after {attempts} attempts: {last_error}"
+    )

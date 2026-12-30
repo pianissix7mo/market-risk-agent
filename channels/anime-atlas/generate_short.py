@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import base64
 from datetime import date
+import hashlib
 import io
 import json
 import os
@@ -22,6 +23,7 @@ import shutil
 import sys
 import tempfile
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from PIL import Image
 from playwright.async_api import Page, async_playwright
@@ -30,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import http_utils, video_utils
+from shared import audio_pool, http_utils, video_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -43,6 +45,8 @@ CARD_NAMES = ("01_spotlight.png", "02_top5_board.png", "03_movers_cta.png")
 RENDER_PAGES = 4
 MAX_YOUTUBE_TITLE_LENGTH = 100
 MIN_ANIME_COUNT = 5
+COVER_MAX_SIZE = (480, 680)
+COVER_JPEG_QUALITY = 82
 
 NSFW_GENRES: frozenset[str] = frozenset({"hentai", "erotica"})
 VALID_BADGE_TONES: frozenset[str] = frozenset({"up", "down", "flat", "new", "countdown", "score", "gem"})
@@ -70,18 +74,24 @@ def short_date_label(market_date: str) -> str:
 
 
 def resolve_music_file(
-    preferred: Path = PREFERRED_MUSIC_FILE,
+    preferred: Path | None = None,
     fallback: Path = FALLBACK_MUSIC_FILE,
+    *,
+    last_track: str | Path | None = None,
 ) -> Path:
-    """Prefer anime_atlas_16s.mp3; fall back to a_night_alone_16s.mp3 with a warning."""
-    if preferred.exists():
-        return video_utils.ensure_music(preferred)
-    print(
-        f"WARNING: Preferred audio {preferred} not found; falling back to {fallback}.",
-        file=sys.stderr,
-        flush=True,
+    """Pick BGM from shared audio_pool by default; preserve explicit preferred/fallback overrides."""
+    if preferred is not None:
+        if preferred.exists():
+            return video_utils.ensure_music(preferred)
+        print(
+            f"WARNING: Preferred audio {preferred} not found; falling back to {fallback}.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return video_utils.ensure_music(fallback)
+    return video_utils.ensure_music(
+        audio_pool.pick_track(fallback=fallback, last_track=last_track)
     )
-    return video_utils.ensure_music(fallback)
 
 
 def validate_input_data(data: dict[str, Any]) -> None:
@@ -135,37 +145,85 @@ def validate_input_data(data: dict[str, Any]) -> None:
                 raise ValueError(f"Anime #{idx} has negative trending score: {trending!r}")
 
 
-def prepare_cover_data_uri(url: str, *, timeout: float = 20.0) -> str:
-    """Resolve a cover image URL into a verified inline data URI for reliable offline rendering."""
+def _save_resized_jpeg(raw_bytes: bytes, dest: Path, *, source_label: str) -> Path:
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            rgb = img.convert("RGB")
+            rgb.thumbnail(COVER_MAX_SIZE, Image.Resampling.LANCZOS)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            rgb.save(dest, format="JPEG", quality=COVER_JPEG_QUALITY, optimize=True)
+    except Exception as exc:
+        raise RuntimeError(f"Invalid cover image from {source_label}: {exc}") from exc
+    return dest
+
+
+def prepare_cover_file(
+    url: str,
+    cover_dir: Path,
+    *,
+    index: int = 0,
+    timeout: float = 20.0,
+) -> Path:
+    """Download/decode, resize, and save a cover image to a local file for Playwright."""
     cleaned = str(url or "").strip()
     if not cleaned:
         raise ValueError("Cover image URL is empty")
+    cover_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(cleaned.encode("utf-8")).hexdigest()[:10]
+    stem = f"cover_{index:02d}_{digest}" if index > 0 else f"cover_{digest}"
     lower = cleaned.lower()
+
+    if lower.startswith("file://"):
+        parsed = urlparse(cleaned)
+        local_path = Path(unquote(parsed.path))
+        if not local_path.is_file():
+            raise FileNotFoundError(f"Local cover file not found: {local_path}")
+        if local_path.suffix.lower() == ".svg":
+            dest = cover_dir / f"{stem}.svg"
+            if local_path.resolve() != dest.resolve():
+                shutil.copyfile(local_path, dest)
+            return dest
+        return _save_resized_jpeg(local_path.read_bytes(), cover_dir / f"{stem}.jpg", source_label=str(local_path))
+
     if lower.startswith("data:image/"):
-        return cleaned
+        header, sep, payload = cleaned.partition(",")
+        if not sep:
+            raise ValueError("Malformed data URI for cover image")
+        is_b64 = ";base64" in header.lower()
+        raw_bytes = base64.b64decode(payload) if is_b64 else unquote(payload).encode("utf-8")
+        if "image/svg+xml" in header.lower():
+            dest = cover_dir / f"{stem}.svg"
+            dest.write_bytes(raw_bytes)
+            return dest
+        return _save_resized_jpeg(raw_bytes, cover_dir / f"{stem}.jpg", source_label="data URI")
+
     if not lower.startswith(("https://", "http://")):
+        local_candidate = Path(cleaned)
+        if local_candidate.is_file():
+            if local_candidate.suffix.lower() == ".svg":
+                dest = cover_dir / f"{stem}.svg"
+                if local_candidate.resolve() != dest.resolve():
+                    shutil.copyfile(local_candidate, dest)
+                return dest
+            return _save_resized_jpeg(
+                local_candidate.read_bytes(),
+                cover_dir / f"{stem}.jpg",
+                source_label=cleaned,
+            )
         raise ValueError(f"Unsupported cover image URL scheme: {cleaned!r}")
 
     response = http_utils.get(cleaned, timeout=timeout)
     raw_bytes = response.content
     if not raw_bytes:
         raise RuntimeError(f"Empty cover image payload from {cleaned}")
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            rgb = img.convert("RGB")
-            buf = io.BytesIO()
-            rgb.save(buf, format="JPEG", quality=92)
-    except Exception as exc:
-        raise RuntimeError(f"Invalid cover image from {cleaned}: {exc}") from exc
-
-    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/jpeg;base64,{encoded}"
+    return _save_resized_jpeg(raw_bytes, cover_dir / f"{stem}.jpg", source_label=cleaned)
 
 
 def view_model(
     data: dict[str, Any],
     *,
     prefetch_covers: bool = True,
+    cover_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build the slot-aware presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
@@ -192,10 +250,19 @@ def view_model(
     card1_raw = by_id.get(str(summary.get("featured_card1_id") or "")) or mover_raw
     card2_raw = by_id.get(str(summary.get("featured_card2_id") or "")) or rated_raw
 
+    resolved_cover_dir = (
+        cover_dir
+        if cover_dir is not None
+        else Path(tempfile.gettempdir()) / "anime-atlas-covers"
+    )
     normalized: list[dict[str, Any]] = []
     for idx, item in enumerate(anime_items, start=1):
         cover_url = str(item["cover_image_url"]).strip()
-        cover_src = prepare_cover_data_uri(cover_url) if prefetch_covers else cover_url
+        if prefetch_covers:
+            cover_path = prepare_cover_file(cover_url, resolved_cover_dir, index=idx)
+            cover_src = cover_path.resolve().as_uri()
+        else:
+            cover_src = cover_url
         title_str = str(item["title"]).strip()
         short_title = str(item.get("short_title") or title_str).strip()
         trending_val = int(item.get("trending") or 0)
@@ -454,33 +521,34 @@ async def _render_async(
     output_dir: Path,
     frames_dir: Path | None,
 ) -> list[Path]:
-    model = view_model(data, prefetch_covers=True)
     cards = [output_dir / name for name in CARD_NAMES]
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(executable_path=chrome_path())
-        try:
-            page = await _open(browser, model)
-            end = 0.0
-            for card, seconds in zip(cards, SCENE_SECONDS):
-                end += seconds
-                await page.evaluate("t => seek(t)", end - 0.05)
-                await page.screenshot(path=card)
-            if frames_dir is not None:
-                pages = [page, *[await _open(browser, model) for _ in range(RENDER_PAGES - 1)]]
-                total = round(sum(SCENE_SECONDS) * FPS)
+    with tempfile.TemporaryDirectory(prefix="anime-atlas-covers-") as cover_tmp:
+        model = view_model(data, prefetch_covers=True, cover_dir=Path(cover_tmp))
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(executable_path=chrome_path())
+            try:
+                page = await _open(browser, model)
+                end = 0.0
+                for card, seconds in zip(cards, SCENE_SECONDS):
+                    end += seconds
+                    await page.evaluate("t => seek(t)", end - 0.05)
+                    await page.screenshot(path=card)
+                if frames_dir is not None:
+                    pages = [page, *[await _open(browser, model) for _ in range(RENDER_PAGES - 1)]]
+                    total = round(sum(SCENE_SECONDS) * FPS)
 
-                async def draw(worker: Page, first: int) -> None:
-                    for index in range(first, total, RENDER_PAGES):
-                        await worker.evaluate("t => seek(t)", index / FPS)
-                        await worker.screenshot(
-                            path=frames_dir / f"{index:04d}.jpg",
-                            type="jpeg",
-                            quality=95,
-                        )
+                    async def draw(worker: Page, first: int) -> None:
+                        for index in range(first, total, RENDER_PAGES):
+                            await worker.evaluate("t => seek(t)", index / FPS)
+                            await worker.screenshot(
+                                path=frames_dir / f"{index:04d}.jpg",
+                                type="jpeg",
+                                quality=95,
+                            )
 
-                await asyncio.gather(*(draw(worker, i) for i, worker in enumerate(pages)))
-        finally:
-            await browser.close()
+                    await asyncio.gather(*(draw(worker, i) for i, worker in enumerate(pages)))
+            finally:
+                await browser.close()
     return cards
 
 
@@ -523,6 +591,11 @@ def main(argv: list[str] | None = None) -> int:
         default=str(CHANNEL_DIR / "output" / "media"),
         help="Directory to write still cards, title_description.txt, and final MP4.",
     )
+    parser.add_argument(
+        "--music",
+        default=None,
+        help="Optional explicit BGM audio file override.",
+    )
     args = parser.parse_args(argv)
 
     input_path = Path(args.input)
@@ -541,7 +614,12 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="anime-atlas-frames-") as frames:
         cards = render(data, output_dir, Path(frames))
         validate_cards(cards)
-        media_info = build_video_with_music(Path(frames), video_path, title)
+        media_info = build_video_with_music(
+            Path(frames),
+            video_path,
+            title,
+            music_file=Path(args.music) if args.music else None,
+        )
 
     yt_title, _yt_desc, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"

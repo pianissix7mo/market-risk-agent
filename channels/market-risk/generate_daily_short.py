@@ -14,7 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import generate_media
-from shared import video_utils
+from shared import audio_pool, video_utils
 
 FPS = generate_media.FPS
 DURATION_SECONDS = 16
@@ -29,8 +29,16 @@ assert_faststart = video_utils.assert_faststart
 validate_final_video = video_utils.validate_final_video
 
 
-def ensure_music() -> Path:
-    return video_utils.ensure_music(MUSIC_FILE)
+def ensure_music(
+    music_file: Path | None = None,
+    *,
+    last_track: str | Path | None = None,
+) -> Path:
+    if music_file is not None:
+        return video_utils.ensure_music(music_file)
+    return video_utils.ensure_music(
+        audio_pool.pick_track(fallback=MUSIC_FILE, last_track=last_track)
+    )
 
 
 def validate_cards(cards: list[Path]) -> None:
@@ -83,7 +91,14 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
     return title, description, content
 
 
-def build_video_with_music(frames_dir: Path, output: Path, title: str) -> dict[str, Any]:
+def build_video_with_music(
+    frames_dir: Path,
+    output: Path,
+    title: str,
+    *,
+    music_file: Path | None = None,
+    last_track: str | Path | None = None,
+) -> dict[str, Any]:
     """Encode the rendered frames and music in one ffmpeg pass."""
     return video_utils.encode_frames_with_music(
         frames_dir,
@@ -91,7 +106,7 @@ def build_video_with_music(frames_dir: Path, output: Path, title: str) -> dict[s
         title,
         fps=FPS,
         duration_seconds=DURATION_SECONDS,
-        music_file=ensure_music(),
+        music_file=ensure_music(music_file, last_track=last_track),
     )
 
 
@@ -99,6 +114,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", default="output/latest_data.json")
     parser.add_argument("--output-dir", default="output/media")
+    parser.add_argument("--music", default=None, help="Optional explicit BGM audio file override.")
     args = parser.parse_args()
 
     input_path = Path(args.input)
@@ -114,7 +130,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="market-risk-frames-") as frames:
         cards = generate_media.render(data, output_dir, Path(frames))
         validate_cards(cards)
-        media_info = build_video_with_music(Path(frames), video, title)
+        media_info = build_video_with_music(
+            Path(frames),
+            video,
+            title,
+            music_file=Path(args.music) if args.music else None,
+        )
 
     yt_title, _yt_description, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"

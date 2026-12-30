@@ -2469,14 +2469,10 @@ def load_history(
     return active_store.load(now=now, prune=True)
 
 
-def save_history_snapshot(
+def build_history_record_spec(
     payload: dict[str, Any],
-    *,
-    history_file: Path | None = None,
-    store: history_store.HistoryStore | None = None,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Atomically record today's chart snapshot and recommended book ID into ``history/daily-book.json``."""
+) -> tuple[list[str], dict[str, dict[str, Any]], str]:
+    """Return ``(item_ids, meta_by_id, commit_message)`` for daily-book history."""
     market_date = str(payload["market_date"])
     mode = str(payload["mode"])
     snapshot_key = f"{SNAPSHOT_KEY_PREFIX}{market_date}"
@@ -2510,8 +2506,68 @@ def save_history_snapshot(
             "tier": int(matched.get("tier") or 1),
         }
 
+    commit_msg = f"Record daily-book ({mode}) history & snapshot for {market_date}"
+    return item_ids, meta_by_id, commit_msg
+
+
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/daily-book.json``."""
+    featured = payload.get("featured_book") if isinstance(payload.get("featured_book"), dict) else {}
+    books = payload.get("books") or []
+    return {
+        "market_date": str(payload["market_date"]),
+        "mode": str(payload.get("mode") or "daily_book"),
+        "sunday_theme_key": (payload.get("sunday_theme") or {}).get("key"),
+        "selected_ids": [str(b["book_id"]) for b in books if isinstance(b, dict) and b.get("book_id")],
+        "featured_book": {
+            "book_id": featured.get("book_id"),
+            "title": featured.get("title"),
+            "author": featured.get("author"),
+            "chart_rank": featured.get("chart_rank"),
+            "source_chart": featured.get("source_chart"),
+        },
+        "ranks": dict(payload.get("snapshot_ranks") or {}),
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    item_ids, meta_by_id, commit_msg = build_history_record_spec(payload)
+    market_date = str(payload["market_date"])
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=item_ids,
+        meta_by_id=meta_by_id,
+        ttl_days=HISTORY_TTL_DAYS,
+        market_date=market_date,
+        message=commit_msg,
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record daily-book snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
+def save_history_snapshot(
+    payload: dict[str, Any],
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically record today's chart snapshot and recommended book ID into ``history/daily-book.json``."""
+    item_ids, meta_by_id, commit_msg = build_history_record_spec(payload)
     ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     timestamp = ref_now.isoformat(timespec="seconds")
+    day_str = history_store.toronto_date_str(ref_now)
 
     if history_file is not None:
         existing = load_history(history_file=history_file, now=ref_now)
@@ -2519,6 +2575,7 @@ def save_history_snapshot(
         for item_id in item_ids:
             existing["entries"][item_id] = {
                 "recorded_at": timestamp,
+                "date_toronto": day_str,
                 "meta": meta_by_id[item_id],
             }
         existing["updated_at"] = timestamp
@@ -2536,7 +2593,7 @@ def save_history_snapshot(
     return active_store.record(
         item_ids,
         meta_by_id=meta_by_id,
-        message=f"Record daily-book ({mode}) history & snapshot for {market_date}",
+        message=commit_msg,
         now=ref_now,
     )
 
@@ -3116,6 +3173,7 @@ def main(argv: list[str] | None = None) -> int:
 
     history_file = Path(args.history_file) if args.history_file.strip() else None
 
+    output_path = Path(args.output)
     if args.demo:
         payload = build_demo_payload(now=now_dt, mode_arg=args.mode)
     else:
@@ -3142,15 +3200,14 @@ def main(argv: list[str] | None = None) -> int:
             upstream_errors=live["errors"],
         )
 
-        if not args.no_history:
-            save_history_snapshot(payload, history_file=history_file, now=now_dt)
-
-    output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, output_path.parent)
 
     featured = payload["featured_book"]
     gate = payload["quality_gate"]

@@ -123,7 +123,7 @@ jobs:
         run: echo "PYTHONPATH=$HOME/.cache/market-risk-python-packages:$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/market-risk" >> "$GITHUB_ENV"
 
       - name: Validate Python sources
-        run: python -m py_compile shared/state_sync.py shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
+        run: python -m py_compile shared/state_sync.py shared/history_store.py shared/audio_pool.py shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
 
       - name: Generate latest market-risk JSON
         env:
@@ -267,6 +267,10 @@ jobs:
             --data-path channels/market-risk/output/latest_data.json \
             --media-dir channels/market-risk/output/media \
             --receipt-path channels/market-risk/output/upload_receipt.json
+          python -u shared/history_store.py commit \
+            --channel market-risk \
+            --receipt channels/market-risk/output/upload_receipt.json \
+            --pending-snapshot channels/market-risk/output/pending_snapshot.json
 
       - name: Publish latest media to latest-media branch
         if: steps.upload-check.outputs.already_delivered != 'true'

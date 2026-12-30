@@ -18,6 +18,12 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 import yfinance as yf
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import history_store
+
 VOL = {"vix": ("^VIX", "VIX", "标普500"), "vxn": ("^VXN", "VXN", "纳斯达克100")}
 HEADERS = {"User-Agent": "Mozilla/5.0 Chrome/124 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 PE_REPO = "pianissix7mo/weekly-etf-report"
@@ -925,6 +931,30 @@ def _fetch_vol_entry(symbol, label, market, errors, now=None):
         }
 
 
+def build_compact_snapshot(payload: dict) -> dict:
+    """Build compact 14-day snapshot payload for ``snapshots/market-risk.json``."""
+    signals = payload.get("signals") or {}
+    vol = payload.get("volatility") or {}
+    macro = payload.get("macro") or {}
+    val = (payload.get("valuation") or {}).get("nasdaq100") or {}
+    trend = payload.get("trend") or {}
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "risk_level": (signals.get("risk") or {}).get("level"),
+        "opportunity_level": (signals.get("opportunity") or {}).get("level"),
+        "opportunity_score": (signals.get("opportunity") or {}).get("score"),
+        "qqq_close": trend.get("close"),
+        "qqq_gap_pct": trend.get("gap_pct"),
+        "qqq_below_200d": trend.get("below"),
+        "vix": (vol.get("vix") or {}).get("value"),
+        "vix_p3y": (vol.get("vix") or {}).get("percentile_3y"),
+        "vxn": (vol.get("vxn") or {}).get("value"),
+        "fear_greed": (macro.get("fear_greed") or {}).get("value"),
+        "forward_pe": val.get("forward_pe"),
+        "highlight": payload.get("highlight"),
+    }
+
+
 def main():
     run_now = market_now()
     errors, vol = [], {}
@@ -995,7 +1025,15 @@ def main():
         "errors": errors,
     }
     out = Path(__file__).resolve().parent / "output"; out.mkdir(exist_ok=True); path = out / "latest_data.json"; path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    history_store.stage_pending_snapshot(
+        out / "pending_snapshot.json",
+        channel="market-risk",
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record market-risk snapshot for {market_date}",
+    )
     print(json.dumps(payload, ensure_ascii=False, indent=2)); print(f"\nSaved to: {path}"); return 0
 
 
-if __name__ == "__main__": raise SystemExit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())

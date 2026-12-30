@@ -39,7 +39,7 @@ for _p in (str(REPO_ROOT), str(CHANNEL_DIR)):
         sys.path.insert(0, _p)
 
 import fetch_data
-from shared import video_utils
+from shared import audio_pool, video_utils
 
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
 
@@ -79,18 +79,24 @@ def short_date_label(market_date: str) -> str:
 
 
 def resolve_music_file(
-    preferred: Path = PREFERRED_MUSIC_FILE,
+    preferred: Path | None = None,
     fallback: Path = FALLBACK_MUSIC_FILE,
+    *,
+    last_track: str | Path | None = None,
 ) -> Path:
-    """Prefer health_planet_16s.mp3; fall back to a_night_alone_16s.mp3 with a clear warning."""
-    if preferred.exists():
-        return video_utils.ensure_music(preferred)
-    print(
-        f"WARNING: Preferred audio {preferred} not found; falling back to {fallback}.",
-        file=sys.stderr,
-        flush=True,
+    """Pick BGM from shared audio_pool by default; preserve explicit preferred/fallback overrides."""
+    if preferred is not None:
+        if preferred.exists():
+            return video_utils.ensure_music(preferred)
+        print(
+            f"WARNING: Preferred audio {preferred} not found; falling back to {fallback}.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return video_utils.ensure_music(fallback)
+    return video_utils.ensure_music(
+        audio_pool.pick_track(fallback=fallback, last_track=last_track)
     )
-    return video_utils.ensure_music(fallback)
 
 
 def validate_input_data(data: dict[str, Any]) -> None:

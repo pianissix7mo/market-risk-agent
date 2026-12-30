@@ -51,6 +51,8 @@ jobs:
           python -m py_compile \
             shared/state_sync.py \
             shared/http_utils.py \
+            shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/tech-pol-odds/fetch_data.py \
@@ -203,3 +205,8 @@ jobs:
             --video-glob "Tech Pol Odds *.mp4" \
             --category-id "25" \
             --tags "Shorts,Polymarket,科技,政经,概率榜,AI,美联储"
+          python -u shared/history_store.py commit \
+            --channel tech-pol-odds \
+            --receipt channels/tech-pol-odds/output/upload_receipt.json \
+            --pending-history channels/tech-pol-odds/output/pending_history.json \
+            --pending-snapshot channels/tech-pol-odds/output/pending_snapshot.json

@@ -32,19 +32,21 @@ import math
 from pathlib import Path
 import re
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import http_utils
+from shared import history_store, http_utils, state_sync
 
 CHANNEL_SLUG = "world-anomalies"
 CHANNEL_NAME = "世界异常档案"
 BOARD_TITLE = "24 小时地球异常监控雷达"
 SOURCE_DISCLAIMER = "数据来源：USGS / NASA EONET"
+EONET_COOLDOWN_DAYS = 7
+EONET_HISTORY_PREFIX = "eonet:"
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
@@ -748,10 +750,107 @@ def _resolve_eonet_category(raw_cat: Any) -> dict[str, Any] | None:
     return None
 
 
+def load_history(
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Load 7-day EONET cooldown history from local file or ``history/world-anomalies.json``."""
+    if history_file is not None:
+        if not history_file.is_file():
+            return {
+                "version": history_store.SCHEMA_VERSION,
+                "channel": CHANNEL_SLUG,
+                "updated_at": None,
+                "entries": {},
+            }
+        raw = json.loads(history_file.read_text(encoding="utf-8"))
+        normalized = history_store._normalize_history(raw, CHANNEL_SLUG)
+        history_store.prune_entries(normalized, ttl_days=EONET_COOLDOWN_DAYS, now=now)
+        return normalized
+
+    active_store = store or history_store.HistoryStore(
+        CHANNEL_SLUG,
+        ttl_days=EONET_COOLDOWN_DAYS,
+    )
+    return active_store.load(now=now, prune=True)
+
+
+def extract_cooled_eonet_ids(
+    history_data: dict[str, Any] | None,
+    *,
+    now: datetime | None = None,
+    ttl_days: int = EONET_COOLDOWN_DAYS,
+) -> set[str]:
+    """Return EONET event IDs still inside the 7-day Toronto calendar cooldown window."""
+    if not isinstance(history_data, dict):
+        return set()
+    normalized = history_store._normalize_history(history_data, CHANNEL_SLUG)
+    history_store.prune_entries(normalized, ttl_days=ttl_days, now=now)
+    cooled: set[str] = set()
+    for raw_key, entry in normalized["entries"].items():
+        key = str(raw_key).strip()
+        if not key:
+            continue
+        if key.startswith(EONET_HISTORY_PREFIX):
+            ev_id = key.removeprefix(EONET_HISTORY_PREFIX).strip()
+            if ev_id:
+                cooled.add(ev_id)
+            continue
+        if isinstance(entry, dict):
+            meta = entry.get("meta")
+            if isinstance(meta, dict):
+                ev_id = _clean_text(meta.get("event_id"))
+                if ev_id:
+                    cooled.add(ev_id)
+                    continue
+        cooled.add(key)
+    return cooled
+
+
+def _select_featured_eonet(
+    candidates: list[dict[str, Any]],
+    *,
+    limit: int = FEATURED_EONET_LIMIT,
+) -> list[dict[str, Any]]:
+    by_category: dict[str, list[dict[str, Any]]] = {}
+    for cand in candidates:
+        by_category.setdefault(cand["category_id"], []).append(cand)
+
+    representatives: list[dict[str, Any]] = []
+    for _cat_id, items in by_category.items():
+        items.sort(
+            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
+            reverse=True,
+        )
+        representatives.append(items[0])
+
+    representatives.sort(
+        key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
+        reverse=True,
+    )
+
+    featured: list[dict[str, Any]] = list(representatives[:limit])
+    if len(featured) < limit:
+        chosen_ids = {ev["id"] for ev in featured}
+        remaining = [ev for ev in candidates if ev["id"] not in chosen_ids]
+        remaining.sort(
+            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
+            reverse=True,
+        )
+        for ev in remaining:
+            featured.append(ev)
+            if len(featured) >= limit:
+                break
+    return featured
+
+
 def parse_eonet_events(
     payload: Any,
     *,
     now: datetime | None = None,
+    cooled_event_ids: set[str] | Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Parse NASA EONET v3 open events into 4 category counts and 2-3 recent typical events."""
     if not isinstance(payload, dict):
@@ -761,6 +860,7 @@ def parse_eonet_events(
         raise ValueError("NASA EONET payload is missing 'events' list")
 
     _ = _utc_now(now)
+    cooled = {str(x).strip() for x in (cooled_event_ids or ()) if str(x).strip()}
     counts: dict[str, int] = {cat["id"]: 0 for cat in EONET_CATEGORIES}
     other_count = 0
     total_open_events = 0
@@ -855,39 +955,19 @@ def parse_eonet_events(
     if total_tracked == 0:
         raise ValueError("NASA EONET payload contains no open tracked anomaly events")
 
-    # Pick 2-3 most recently updated typical events:
-    # Step 1: pick the single freshest typical event
-    # per represented category so viewers see cross-hazard breadth.
-    by_category: dict[str, list[dict[str, Any]]] = {}
-    for cand in tracked_candidates:
-        by_category.setdefault(cand["category_id"], []).append(cand)
+    # Apply 7-day cooldown to featured EONET picks while preserving full global category counts.
+    fresh_candidates = [c for c in tracked_candidates if c["id"] not in cooled]
+    cooled_candidates = [c for c in tracked_candidates if c["id"] in cooled]
 
-    representatives: list[dict[str, Any]] = []
-    for cat_id, items in by_category.items():
-        items.sort(
-            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
-            reverse=True,
-        )
-        representatives.append(items[0])
-
-    # Sort category representatives by recency first, then hazard priority
-    representatives.sort(
-        key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
-        reverse=True,
-    )
-
-    featured: list[dict[str, Any]] = list(representatives[:FEATURED_EONET_LIMIT])
-    if len(featured) < FEATURED_EONET_LIMIT:
+    featured = _select_featured_eonet(fresh_candidates, limit=FEATURED_EONET_LIMIT)
+    if len(featured) < FEATURED_EONET_LIMIT and cooled_candidates:
         chosen_ids = {ev["id"] for ev in featured}
-        remaining = [ev for ev in tracked_candidates if ev["id"] not in chosen_ids]
-        remaining.sort(
-            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
-            reverse=True,
-        )
-        for ev in remaining:
+        backfill_pool = [ev for ev in cooled_candidates if ev["id"] not in chosen_ids]
+        for ev in _select_featured_eonet(backfill_pool, limit=FEATURED_EONET_LIMIT - len(featured)):
             featured.append(ev)
-            if len(featured) >= FEATURED_EONET_LIMIT:
-                break
+
+    chosen_final_ids = {ev["id"] for ev in featured}
+    cooldown_skipped_count = sum(1 for ev in cooled_candidates if ev["id"] not in chosen_final_ids)
 
     cleaned_featured = [
         {k: v for k, v in ev.items() if not k.startswith("_")}
@@ -913,6 +993,7 @@ def parse_eonet_events(
         "counts": counts,
         "categories": categories_list,
         "featured_events": cleaned_featured,
+        "cooldown_skipped_count": cooldown_skipped_count,
     }
 
 
@@ -921,6 +1002,7 @@ def fetch_eonet_events(
     now: datetime | None = None,
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
+    cooled_event_ids: set[str] | Iterable[str] | None = None,
 ) -> dict[str, Any]:
     raw = fetcher(
         NASA_EONET_URL,
@@ -928,7 +1010,7 @@ def fetch_eonet_events(
         timeout=timeout,
         user_agent=WORLD_ANOMALIES_USER_AGENT,
     )
-    return parse_eonet_events(raw, now=now)
+    return parse_eonet_events(raw, now=now, cooled_event_ids=cooled_event_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -1006,6 +1088,7 @@ def build_daily_payload(
     eonet_raw: Any = None,
     usgs_error: str | None = None,
     eonet_error: str | None = None,
+    history_data: dict[str, Any] | None = None,
     now: datetime | None = None,
     source_mode: str = "live",
 ) -> dict[str, Any]:
@@ -1013,6 +1096,7 @@ def build_daily_payload(
     now_utc = _utc_now(now)
     market_date = now_utc.astimezone(CHANNEL_TZ).date().isoformat()
     errors: list[str] = []
+    cooled_eonet_ids = extract_cooled_eonet_ids(history_data, now=now_utc) if history_data else set()
 
     # 1. USGS 24h Earthquakes (mandatory primary signal)
     if usgs_error:
@@ -1059,11 +1143,16 @@ def build_daily_payload(
             "counts": empty_counts,
             "categories": empty_cats,
             "featured_events": [],
+            "cooldown_skipped_count": 0,
             "degraded_reason": eonet_error,
         }
     else:
         try:
-            eonet = parse_eonet_events(eonet_raw, now=now_utc)
+            eonet = parse_eonet_events(
+                eonet_raw,
+                now=now_utc,
+                cooled_event_ids=cooled_eonet_ids,
+            )
         except Exception as exc:
             errors.append(f"eonet: {exc}")
             eonet = {
@@ -1074,6 +1163,7 @@ def build_daily_payload(
                 "counts": empty_counts,
                 "categories": empty_cats,
                 "featured_events": [],
+                "cooldown_skipped_count": 0,
                 "degraded_reason": str(exc),
             }
 
@@ -1121,6 +1211,7 @@ def collect_live_payload(
     now: datetime | None = None,
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
+    history_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fetch both official keyless sources live and assemble the quality-gated payload."""
     now_utc = _utc_now(now)
@@ -1153,6 +1244,7 @@ def collect_live_payload(
         eonet_raw=eonet_raw,
         usgs_error=usgs_error,
         eonet_error=eonet_error,
+        history_data=history_data,
         now=now_utc,
         source_mode="live",
     )
@@ -1408,6 +1500,75 @@ def demo_raw_sources(now: datetime | None = None) -> dict[str, Any]:
     }
 
 
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/world-anomalies.json``."""
+    eq = payload.get("earthquakes") or {}
+    strongest = eq.get("strongest") if isinstance(eq.get("strongest"), dict) else {}
+    eonet = payload.get("eonet") or {}
+    featured = eonet.get("featured_events") or []
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "earthquakes": {
+            "m45_count": eq.get("m45_count"),
+            "activity_level": eq.get("activity_level"),
+            "max_mag": strongest.get("mag"),
+            "max_place_zh": strongest.get("place_zh"),
+        },
+        "eonet": {
+            "available": bool(eonet.get("available")),
+            "total_tracked": eonet.get("total_tracked"),
+            "counts": dict(eonet.get("counts") or {}),
+            "featured_ids": [str(ev["id"]) for ev in featured if isinstance(ev, dict) and ev.get("id")],
+        },
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 7-day EONET cooldown history and 14-day snapshot locally."""
+    market_date = str(payload["market_date"])
+    eonet = payload.get("eonet") or {}
+    featured = eonet.get("featured_events") or []
+    item_ids: list[str] = []
+    meta_by_id: dict[str, dict[str, Any]] = {}
+    for ev in featured:
+        if not isinstance(ev, dict):
+            continue
+        ev_id = _clean_text(ev.get("id"))
+        if not ev_id:
+            continue
+        key = f"{EONET_HISTORY_PREFIX}{ev_id}"
+        if key not in meta_by_id:
+            item_ids.append(key)
+            meta_by_id[key] = {
+                "event_id": ev_id,
+                "title": ev.get("title"),
+                "short_title": ev.get("short_title"),
+                "category_id": ev.get("category_id"),
+                "market_date": market_date,
+            }
+
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=item_ids,
+        meta_by_id=meta_by_id or None,
+        ttl_days=EONET_COOLDOWN_DAYS,
+        market_date=market_date,
+        message=f"Record {len(item_ids)} world-anomalies EONET cooldown item(s) for {market_date}",
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record world-anomalies snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
 def write_payload(payload: dict[str, Any], output_path: Path = DEFAULT_OUTPUT_PATH) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
@@ -1431,9 +1592,20 @@ def main(argv: list[str] | None = None) -> int:
         default=str(DEFAULT_OUTPUT_PATH),
         help="Output path for latest_data.json.",
     )
+    parser.add_argument(
+        "--history-file",
+        default="",
+        help="Optional local JSON path instead of upload-state history/world-anomalies.json.",
+    )
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Skip reading HistoryStore and staging pending files (dry run).",
+    )
     args = parser.parse_args(argv)
 
     now_utc = _utc_now()
+    history_file = Path(args.history_file) if args.history_file.strip() else None
     if args.demo:
         fixtures = demo_raw_sources(now=now_utc)
         payload = build_daily_payload(
@@ -1442,9 +1614,21 @@ def main(argv: list[str] | None = None) -> int:
             source_mode="demo",
         )
     else:
-        payload = collect_live_payload(now=now_utc)
+        history_data: dict[str, Any] | None = None
+        if not args.no_history:
+            try:
+                history_data = load_history(history_file=history_file, now=now_utc)
+            except state_sync.StateSyncError as exc:
+                print(
+                    f"WARNING: failed to load history/{CHANNEL_SLUG}.json ({exc}); continuing without history.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        payload = collect_live_payload(now=now_utc, history_data=history_data)
 
     output_path = write_payload(payload, Path(args.output))
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, output_path.parent)
     print(
         json.dumps(
             {

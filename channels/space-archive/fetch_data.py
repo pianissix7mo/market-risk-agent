@@ -900,14 +900,10 @@ def extract_history_context(
     }
 
 
-def save_history_snapshot(
+def build_history_record_spec(
     payload: dict[str, Any],
-    *,
-    history_file: Path | None = None,
-    store: history_store.HistoryStore | None = None,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Record daily solar telemetry (Kp, solar wind, X-ray flare) and headline asteroid to ``history/space-archive.json``."""
+) -> tuple[list[str], dict[str, dict[str, Any]], str]:
+    """Return ``(item_ids, meta_by_id, commit_message)`` for space-archive history."""
     market_date = str(payload["market_date"])
     solar = payload.get("solar_weather") or {}
     sw = solar.get("solar_wind") if isinstance(solar.get("solar_wind"), dict) else None
@@ -943,8 +939,77 @@ def save_history_snapshot(
             "approach_time_raw": closest.get("approach_time_raw"),
         }
 
+    commit_msg = f"Record space-archive telemetry & asteroid history for {market_date}"
+    return item_ids, meta_by_id, commit_msg
+
+
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/space-archive.json``."""
+    solar = payload.get("solar_weather") or {}
+    sw = solar.get("solar_wind") if isinstance(solar.get("solar_wind"), dict) else None
+    xray = solar.get("xray_flare") if isinstance(solar.get("xray_flare"), dict) else None
+    launches = payload.get("launches") or {}
+    primary_launch = launches.get("primary") if isinstance(launches.get("primary"), dict) else None
+    asteroid = payload.get("asteroid") or {}
+    closest = asteroid.get("closest") if isinstance(asteroid.get("closest"), dict) else None
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "kp": solar.get("kp"),
+        "peak_24h_kp": solar.get("peak_24h_kp"),
+        "storm_level": solar.get("storm_level"),
+        "solar_wind_km_s": sw.get("speed_km_s") if sw else None,
+        "xray_flare_class": xray.get("peak_class") if xray else None,
+        "next_launch": {
+            "name": primary_launch.get("short_name") or primary_launch.get("name"),
+            "agency": primary_launch.get("agency"),
+            "net_utc": primary_launch.get("net_utc"),
+        } if primary_launch else None,
+        "headline_asteroid": {
+            "designation": closest.get("designation"),
+            "distance_ld": closest.get("distance_ld"),
+            "velocity_km_s": closest.get("velocity_km_s"),
+        } if closest else None,
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    item_ids, meta_by_id, commit_msg = build_history_record_spec(payload)
+    market_date = str(payload["market_date"])
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=item_ids,
+        meta_by_id=meta_by_id,
+        ttl_days=HISTORY_TTL_DAYS,
+        market_date=market_date,
+        message=commit_msg,
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record space-archive snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
+def save_history_snapshot(
+    payload: dict[str, Any],
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record daily solar telemetry (Kp, solar wind, X-ray flare) and headline asteroid to ``history/space-archive.json``."""
+    item_ids, meta_by_id, commit_msg = build_history_record_spec(payload)
     ref_now = _utc_now(now)
     timestamp = ref_now.isoformat(timespec="seconds")
+    day_str = history_store.toronto_date_str(ref_now)
 
     if history_file is not None:
         existing = load_history(history_file=history_file, now=ref_now)
@@ -952,6 +1017,7 @@ def save_history_snapshot(
         for item_id in item_ids:
             existing["entries"][item_id] = {
                 "recorded_at": timestamp,
+                "date_toronto": day_str,
                 "meta": meta_by_id[item_id],
             }
         existing["updated_at"] = timestamp
@@ -969,7 +1035,7 @@ def save_history_snapshot(
     return active_store.record(
         item_ids,
         meta_by_id=meta_by_id,
-        message=f"Record space-archive telemetry & asteroid history for {market_date}",
+        message=commit_msg,
         now=ref_now,
     )
 
@@ -2399,19 +2465,10 @@ def main(argv: list[str] | None = None) -> int:
                     flush=True,
                 )
         payload = collect_live_payload(now=now_utc, history_data=history_data)
-        if not args.no_history:
-            try:
-                save_history_snapshot(payload, history_file=history_file, now=now_utc)
-            except state_sync.StateSyncError as exc:
-                if history_file is not None or os.environ.get("GITHUB_ACTIONS") == "true":
-                    raise
-                print(
-                    f"WARNING: failed to save history/{CHANNEL_SLUG}.json locally ({exc}).",
-                    file=sys.stderr,
-                    flush=True,
-                )
 
     output_path = write_payload(payload, Path(args.output))
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, output_path.parent)
     print(
         json.dumps(
             {

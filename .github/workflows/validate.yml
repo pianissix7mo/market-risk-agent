@@ -73,6 +73,7 @@ jobs:
             shared/state_sync.py \
             shared/http_utils.py \
             shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             shared/bind_youtube_channel.py \

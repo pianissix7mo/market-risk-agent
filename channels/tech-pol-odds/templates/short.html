@@ -119,14 +119,14 @@ body {
 }
 .foot-bar {
   left: 52px;
-  top: 1450px;
-  width: 956px;
+  top: 1446px;
+  width: 848px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 14px;
+  padding-top: 12px;
   border-top: 1.5px solid rgba(255, 255, 255, 0.12);
-  font-size: 27px;
+  font-size: 24px;
   color: var(--muted);
 }
 .foot-accent {
@@ -134,21 +134,21 @@ body {
 }
 .ticker-wrap {
   position: absolute;
-  left: 0;
-  top: 1574px;
-  width: 1080px;
-  height: 92px;
+  left: 52px;
+  top: 1506px;
+  width: 848px;
+  height: 70px;
+  border-radius: 12px;
   background: rgba(255, 46, 76, 0.12);
-  border-top: 2px solid rgba(255, 46, 76, 0.45);
-  border-bottom: 2px solid rgba(255, 159, 28, 0.32);
+  border: 1.5px solid rgba(255, 46, 76, 0.45);
   overflow: hidden;
   display: flex;
   align-items: center;
 }
 .ticker {
   white-space: nowrap;
-  font-size: 46px;
-  color: rgba(255, 190, 92, 0.65);
+  font-size: 36px;
+  color: rgba(255, 190, 92, 0.72);
   letter-spacing: 2px;
   animation: ticker 16s linear both;
 }
@@ -158,9 +158,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 14px;
+  padding: 5px 12px;
   border-radius: 8px;
-  font-size: 26px;
+  font-size: 24px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--amber-soft);
   border: 1px solid rgba(255, 190, 92, 0.32);
@@ -194,7 +194,7 @@ body {
 .hero-title {
   left: 52px;
   top: 266px;
-  font-size: 98px;
+  font-size: 96px;
   line-height: 1.08;
   letter-spacing: -1px;
   color: var(--ink);
@@ -202,14 +202,14 @@ body {
 .hero-card {
   position: absolute;
   left: 52px;
-  top: 404px;
-  width: 956px;
-  height: 676px;
+  top: 400px;
+  width: 848px;
+  height: 672px;
   border-radius: 26px;
   background: linear-gradient(155deg, #1b2232 0%, #131823 72%);
   border: 2px solid rgba(255, 46, 76, 0.36);
   border-left: 10px solid var(--crimson);
-  padding: 34px 40px;
+  padding: 30px 34px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -219,25 +219,25 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 .rank-hot-pill {
-  padding: 8px 18px;
+  padding: 7px 16px;
   border-radius: 10px;
   background: linear-gradient(90deg, var(--crimson), #ff5c39);
   color: #fff;
-  font-size: 30px;
+  font-size: 28px;
 }
 .vol-pill {
-  padding: 8px 18px;
+  padding: 7px 16px;
   border-radius: 10px;
   background: var(--amber-bg);
   border: 1.5px solid rgba(255, 159, 28, 0.44);
   color: var(--amber-soft);
-  font-size: 32px;
+  font-size: 28px;
 }
 .hero-event-name {
-  font-size: 68px;
+  font-size: 62px;
   line-height: 1.18;
   color: var(--ink);
   white-space: nowrap;
@@ -246,10 +246,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 20px;
 }
 .hero-prob {
-  font-size: 224px;
+  font-size: 196px;
   line-height: 0.96;
   letter-spacing: -6px;
   color: var(--amber);
@@ -259,15 +259,15 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 14px;
+  gap: 12px;
 }
 .hero-delta-label {
-  font-size: 32px;
+  font-size: 28px;
   color: var(--muted);
 }
 .hero-delta-badge {
-  padding: 14px 28px;
-  font-size: 58px;
+  padding: 12px 22px;
+  font-size: 50px;
 }
 .hero-bar-wrap {
   display: flex;
@@ -282,8 +282,8 @@ body {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
-.track-lg { height: 34px; }
-.track-md { height: 26px; }
+.track-lg { height: 32px; }
+.track-md { height: 24px; }
 .fill {
   height: 100%;
   border-radius: 999px;
@@ -299,32 +299,32 @@ body {
 .scale-row {
   display: flex;
   justify-content: space-between;
-  font-size: 24px;
+  font-size: 22px;
   color: var(--dim);
 }
 .pulse-grid {
   position: absolute;
   left: 52px;
-  top: 1116px;
-  width: 956px;
-  height: 294px;
+  top: 1106px;
+  width: 848px;
+  height: 300px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
+  gap: 18px;
 }
 .pulse-box {
   border-radius: 22px;
   background: var(--card);
   border: 1.5px solid var(--line);
-  padding: 28px 32px;
+  padding: 24px 26px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-.pulse-label { font-size: 32px; color: var(--muted); }
-.pulse-val-amber { font-size: 86px; line-height: 1.05; color: var(--amber); }
-.pulse-val-delta { font-size: 82px; line-height: 1.05; }
-.pulse-sub { font-size: 30px; color: var(--ink); white-space: nowrap; }
+.pulse-label { font-size: 28px; color: var(--muted); }
+.pulse-val-amber { font-size: 76px; line-height: 1.05; color: var(--amber); }
+.pulse-val-delta { font-size: 72px; line-height: 1.05; }
+.pulse-sub { font-size: 28px; color: var(--ink); white-space: nowrap; }
 
 /* Scene 2: Top 5 Leaderboard */
 .board-title {
@@ -344,26 +344,26 @@ body {
   position: absolute;
   left: 52px;
   top: 356px;
-  width: 956px;
+  width: 848px;
   display: flex;
   flex-direction: column;
   gap: 15px;
 }
 .board-list.compact-4 { gap: 22px; }
 .row-card {
-  height: 198px;
+  height: 196px;
   border-radius: 20px;
   background: var(--card);
   border: 1.5px solid var(--line);
   border-left: 7px solid var(--amber);
-  padding: 20px 26px 22px;
+  padding: 18px 22px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .board-list.compact-4 .row-card {
-  height: 238px;
-  padding: 26px 28px;
+  height: 236px;
+  padding: 24px 24px;
 }
 .row-card.top-rank {
   background: linear-gradient(135deg, #211a26 0%, #171d29 66%);
@@ -374,22 +374,22 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 .row-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .rank-num {
-  width: 56px;
-  height: 46px;
+  width: 52px;
+  height: 44px;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 32px;
+  font-size: 30px;
   background: rgba(255, 159, 28, 0.16);
   color: var(--amber);
   border: 1.5px solid rgba(255, 159, 28, 0.40);
@@ -401,37 +401,37 @@ body {
   border-color: var(--crimson);
 }
 .row-title {
-  font-size: 42px;
+  font-size: 38px;
   color: var(--ink);
   white-space: nowrap;
 }
 .row-vol {
-  font-size: 31px;
+  font-size: 27px;
   color: var(--amber-soft);
   flex: none;
 }
 .row-body {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
 }
 .row-track-col {
   flex: 1;
-  min-width: 240px;
+  min-width: 180px;
 }
 .row-prob {
-  width: 136px;
+  width: 120px;
   text-align: right;
-  font-size: 58px;
+  font-size: 52px;
   line-height: 1;
   color: var(--ink);
   flex: none;
 }
 .row-card.top-rank .row-prob { color: var(--amber); }
 .row-delta {
-  width: 162px;
-  height: 54px;
-  font-size: 33px;
+  width: 146px;
+  height: 50px;
+  font-size: 29px;
   flex: none;
 }
 
@@ -453,29 +453,29 @@ body {
 .focus-stack {
   position: absolute;
   left: 52px;
-  top: 376px;
-  width: 956px;
+  top: 374px;
+  width: 848px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
 }
 .focus-card {
   border-radius: 24px;
   background: var(--card);
   border: 2px solid var(--line);
-  padding: 32px 36px;
+  padding: 28px 30px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .focus-card.mover {
-  height: 430px;
+  height: 424px;
   border-color: rgba(255, 46, 76, 0.42);
   border-left: 10px solid var(--crimson);
   background: linear-gradient(150deg, #211926 0%, #141925 70%);
 }
 .focus-card.hot {
-  height: 326px;
+  height: 322px;
   border-color: rgba(255, 159, 28, 0.42);
   border-left: 10px solid var(--amber);
 }
@@ -483,24 +483,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 .focus-tag-crimson {
-  padding: 7px 18px;
+  padding: 7px 16px;
   border-radius: 9px;
   background: var(--crimson);
   color: #fff;
-  font-size: 29px;
+  font-size: 27px;
 }
 .focus-tag-amber {
-  padding: 7px 18px;
+  padding: 7px 16px;
   border-radius: 9px;
   background: var(--amber);
   color: #0b0d12;
-  font-size: 29px;
+  font-size: 27px;
 }
 .focus-event-title {
-  font-size: 54px;
+  font-size: 50px;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -508,35 +508,35 @@ body {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 24px;
+  gap: 18px;
 }
 .focus-big-delta {
-  padding: 12px 26px;
-  font-size: 92px;
+  padding: 10px 22px;
+  font-size: 80px;
   line-height: 1.05;
 }
 .focus-big-vol {
-  font-size: 96px;
+  font-size: 84px;
   line-height: 1.02;
   color: var(--amber);
 }
 .focus-side-stat {
-  font-size: 38px;
+  font-size: 34px;
   color: var(--muted);
 }
 .focus-side-stat b { color: var(--ink); font-weight: 700; }
 .cta-box {
-  height: 212px;
+  height: 210px;
   border-radius: 24px;
   background: linear-gradient(90deg, rgba(255, 46, 76, 0.22), rgba(255, 159, 28, 0.18));
   border: 2px solid rgba(255, 159, 28, 0.46);
-  padding: 30px 36px;
+  padding: 28px 30px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-.cta-main { font-size: 54px; color: var(--ink); white-space: nowrap; }
-.cta-sub { font-size: 33px; color: var(--amber-soft); white-space: nowrap; }
+.cta-main { font-size: 50px; color: var(--ink); white-space: nowrap; }
+.cta-sub { font-size: 31px; color: var(--amber-soft); white-space: nowrap; }
 
 /* Animations */
 .up { animation: up .55s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
@@ -589,8 +589,8 @@ function shell(inner) {
     </div>
     ${inner}
     <div class="abs foot-bar">
-      <span data-t data-fit="640">${esc(D.source_disclaimer)}</span>
-      <span class="foot-accent" data-t>POLYMARKET TOP ${D.events.length}</span>
+      <span data-t data-fit="540">${esc(D.source_disclaimer)}</span>
+      <span class="foot-accent" data-t data-fit="270">POLYMARKET TOP ${D.events.length}</span>
     </div>
     <div class="ticker-wrap"><div class="ticker">${esc(tickerLine)}</div></div>
   </section>`;
@@ -611,14 +611,14 @@ function sceneHeadline() {
           <span class="rank-hot-pill" data-t>今日焦点 #01</span>
           <span class="cat-tag ${catClass(lead.category)}" data-t>${esc(lead.category)}</span>
         </div>
-        <span class="vol-pill" data-t>24h成交额 ${esc(lead.volume_label)}</span>
+        <span class="vol-pill" data-t data-fit="290">24h成交额 ${esc(lead.volume_label)}</span>
       </div>
-      <div class="hero-event-name" data-t data-fit="860">${esc(lead.title_zh)}</div>
+      <div class="hero-event-name" data-t data-fit="755">${esc(lead.title_zh)}</div>
       <div class="hero-metrics">
-        <div class="hero-prob pop" style="--d:.28s" data-t data-fit="540">${esc(lead.probability_label)}</div>
+        <div class="hero-prob pop" style="--d:.28s" data-t data-fit="440">${esc(lead.probability_label)}</div>
         <div class="hero-delta-col pop" style="--d:.38s">
           <div class="hero-delta-label" data-t>24h 概率异动</div>
-          <div class="delta ${esc(lead.delta_direction)} hero-delta-badge" data-t>${deltaText(lead)}</div>
+          <div class="delta ${esc(lead.delta_direction)} hero-delta-badge" data-t data-fit="270">${deltaText(lead)}</div>
         </div>
       </div>
       <div class="hero-bar-wrap">
@@ -632,14 +632,14 @@ function sceneHeadline() {
     </div>
     <div class="pulse-grid">
       <div class="pulse-box up" style="--d:.46s">
-        <div class="pulse-label" data-t>Top ${D.events.length} 24h 总成交额</div>
-        <div class="pulse-val-amber" data-t data-fit="400">${esc(D.total_volume_label)}</div>
-        <div class="pulse-sub" data-t data-fit="400">预测市场实时定价</div>
+        <div class="pulse-label" data-t data-fit="350">Top ${D.events.length} 24h 总成交额</div>
+        <div class="pulse-val-amber" data-t data-fit="350">${esc(D.total_volume_label)}</div>
+        <div class="pulse-sub" data-t data-fit="350">预测市场实时定价</div>
       </div>
       <div class="pulse-box up" style="--d:.56s">
-        <div class="pulse-label" data-t>今日最大 24h 异动</div>
-        <div class="pulse-val-delta" style="color:${moverColor}" data-t data-fit="400">${deltaText(mover)}</div>
-        <div class="pulse-sub" data-t data-fit="400">${esc(mover.title_zh)}</div>
+        <div class="pulse-label" data-t data-fit="350">今日最大 24h 异动</div>
+        <div class="pulse-val-delta" style="color:${moverColor}" data-t data-fit="350">${deltaText(mover)}</div>
+        <div class="pulse-sub" data-t data-fit="350">${esc(mover.title_zh)}</div>
       </div>
     </div>
   `);
@@ -657,9 +657,9 @@ function sceneLeaderboard() {
         <div class="row-left">
           <span class="rank-num" data-t>${rankStr}</span>
           <span class="cat-tag ${catClass(item.category)}" data-t>${esc(item.category)}</span>
-          <span class="row-title" data-t data-fit="540">${esc(item.title_zh)}</span>
+          <span class="row-title" data-t data-fit="400">${esc(item.title_zh)}</span>
         </div>
-        <span class="row-vol" data-t>24h ${esc(item.volume_label)}</span>
+        <span class="row-vol" data-t data-fit="185">24h ${esc(item.volume_label)}</span>
       </div>
       <div class="row-body">
         <div class="row-track-col">
@@ -667,8 +667,8 @@ function sceneLeaderboard() {
             <div class="fill ${isTop ? 'fill-crimson' : 'fill-amber'} grow" style="--d:${barDelay}s;width:${barWidthPct(item.probability_pct)}%"></div>
           </div>
         </div>
-        <div class="row-prob pop" style="--d:${barDelay}s" data-t data-fit="136">${esc(item.probability_label)}</div>
-        <div class="delta ${esc(item.delta_direction)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="152">${deltaText(item)}</div>
+        <div class="row-prob pop" style="--d:${barDelay}s" data-t data-fit="120">${esc(item.probability_label)}</div>
+        <div class="delta ${esc(item.delta_direction)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="136">${deltaText(item)}</div>
       </div>
     </div>`;
   }).join('');
@@ -692,10 +692,10 @@ function sceneFocus() {
           <span class="focus-tag-crimson" data-t>24h 最大异动</span>
           <span class="cat-tag ${catClass(mover.category)}" data-t>${esc(mover.category)}</span>
         </div>
-        <div class="focus-event-title" data-t data-fit="860">${esc(mover.title_zh)}</div>
+        <div class="focus-event-title" data-t data-fit="760">${esc(mover.title_zh)}</div>
         <div class="focus-metric-row">
-          <div class="delta ${esc(mover.delta_direction)} focus-big-delta pop" style="--d:.30s" data-t data-fit="440">${deltaText(mover)}</div>
-          <div class="focus-side-stat" data-t data-fit="390">当前概率 <b>${esc(mover.probability_label)}</b> · ${esc(mover.volume_label)}</div>
+          <div class="delta ${esc(mover.delta_direction)} focus-big-delta pop" style="--d:.30s" data-t data-fit="350">${deltaText(mover)}</div>
+          <div class="focus-side-stat" data-t data-fit="370">当前概率 <b>${esc(mover.probability_label)}</b> · ${esc(mover.volume_label)}</div>
         </div>
         <div class="track track-md">
           <div class="fill fill-crimson grow" style="--d:.36s;width:${barWidthPct(mover.probability_pct)}%"></div>
@@ -707,16 +707,16 @@ function sceneFocus() {
           <span class="focus-tag-amber" data-t>24h 资金最热</span>
           <span class="cat-tag ${catClass(hot.category)}" data-t>${esc(hot.category)}</span>
         </div>
-        <div class="focus-event-title" data-t data-fit="860">${esc(hot.title_zh)}</div>
+        <div class="focus-event-title" data-t data-fit="760">${esc(hot.title_zh)}</div>
         <div class="focus-metric-row">
-          <div class="focus-big-vol pop" style="--d:.46s" data-t data-fit="420">${esc(hot.volume_label)}</div>
-          <div class="focus-side-stat" data-t data-fit="420">胜率 <b>${esc(hot.probability_label)}</b> · 24h ${esc(hot.delta_label)}</div>
+          <div class="focus-big-vol pop" style="--d:.46s" data-t data-fit="350">${esc(hot.volume_label)}</div>
+          <div class="focus-side-stat" data-t data-fit="370">胜率 <b>${esc(hot.probability_label)}</b> · 24h ${esc(hot.delta_label)}</div>
         </div>
       </div>
 
       <div class="cta-box up" style="--d:.52s">
-        <div class="cta-main" data-t data-fit="860">你觉得哪项概率变化最意外？</div>
-        <div class="cta-sub" data-t data-fit="860">评论区留下你的判断 · 每天更新市场概率榜</div>
+        <div class="cta-main" data-t data-fit="770">你觉得哪项概率变化最意外？</div>
+        <div class="cta-sub" data-t data-fit="770">评论区留下你的判断 · 每天更新市场概率榜</div>
       </div>
     </div>
   `);
@@ -747,7 +747,7 @@ window.layout = () => {
       range.selectNodeContents(e);
       return range.getBoundingClientRect().width;
     };
-    while (measure() > limit && size > 20) {
+    while (measure() > limit && size > 14) {
       size -= 1;
       e.style.fontSize = `${size}px`;
     }
@@ -769,7 +769,8 @@ window.layout = () => {
       };
     });
     boxes.forEach((a, i) => {
-      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+      const maxR = a.b > 880 ? 900 : 1030;
+      if (a.l < 30 || a.r > maxR || a.t < 90 || a.b > 1580) {
         problems.push(
           `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
         );

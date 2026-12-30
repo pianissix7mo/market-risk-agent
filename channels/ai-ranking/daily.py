@@ -1,11 +1,83 @@
-from datetime import datetime,timedelta
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
-import os
+import os, sys
 from urllib.error import HTTPError
 from boards import fetch,select,fingerprint
 from render import render
 from delivery import State,authorize,upload
 from demo import demo
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import history_store
+
+
+def build_compact_snapshot(day, main_board, shown_board, news=''):
+    top5 = [
+        {
+            'id': r.get('id'),
+            'rank': r.get('rank'),
+            'name': r.get('name'),
+            'score': r.get('s'),
+            'cost': r.get('c'),
+        }
+        for r in (shown_board.get('rows') or [])[:5]
+    ]
+    overall_rows = (main_board or {}).get('rows') or []
+    leader = overall_rows[0] if overall_rows else None
+    return {
+        'market_date': str(day),
+        'board_type': shown_board.get('t'),
+        'board_version': shown_board.get('v', ''),
+        'news': news,
+        'top5': top5,
+        'overall_leader': (
+            {'id': leader.get('id'), 'name': leader.get('name'), 'score': leader.get('s')}
+            if leader
+            else None
+        ),
+    }
+
+
+def record_published_snapshot(date, video_id, mode, main_board, shown_board, news='', *, out_dir=Path('out')):
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    uploaded_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    receipt = history_store.build_upload_receipt(
+        channel='ai-ranking',
+        video_id=str(video_id),
+        date_toronto=str(date),
+        uploaded_at=uploaded_at,
+        market_date=str(date),
+        extra={'mode': mode},
+    )
+    receipt_path = out_path / 'upload_receipt.json'
+    receipt_path.write_text(
+        __import__('json').dumps(receipt, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        out_path / 'pending_snapshot.json',
+        channel='ai-ranking',
+        snapshot=build_compact_snapshot(date, main_board, shown_board, news),
+        market_date=str(date),
+        message=f'Record ai-ranking snapshot for {date}',
+    )
+    has_remote = bool(
+        (os.getenv('GH_TOKEN') or os.getenv('GITHUB_TOKEN'))
+        and os.getenv('GITHUB_REPOSITORY')
+    )
+    if has_remote or os.getenv('GITHUB_ACTIONS') == 'true':
+        return history_store.commit_after_upload(
+            'ai-ranking',
+            receipt_path=receipt_path,
+            pending_snapshot_path=pending_snapshot_path,
+        )
+    return None
+
 
 def run(day,store,mode):
     state=store.data
@@ -28,6 +100,7 @@ def run(day,store,mode):
         token=authorize()
     info=render(b,date,news,False,previous)
     b['date']=date
+    vid=None
     if mode!='preview':
         if os.getenv('GITHUB_ACTIONS')=='true' and day!=datetime.now(ZoneInfo('America/Toronto')).date():
             raise RuntimeError('Toronto date changed during render')
@@ -46,6 +119,8 @@ def run(day,store,mode):
         del state['pending']
     state['last'][key]=b
     store.save()
+    if mode!='preview' and vid:
+        record_published_snapshot(date,vid,mode,main,b,news)
     return 'Completed '+mode
 
 if __name__=='__main__':

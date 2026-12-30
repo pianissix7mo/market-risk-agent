@@ -622,15 +622,63 @@ def special_boards(slot, rows, day, entries):
     return {}
 
 
+def build_compact_snapshot(data: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/global-cities.json``."""
+    summary = data.get("summary") or {}
+    return {
+        "market_date": str(data.get("market_date") or ""),
+        "slot": data.get("slot"),
+        "leaders": dict(data.get("snapshot") or {}),
+        "hottest_city": summary.get("hottest_city"),
+        "hottest_temp_c": summary.get("hottest_temp_c"),
+        "coldest_city": summary.get("coldest_city"),
+        "coldest_temp_c": summary.get("coldest_temp_c"),
+        "temperature_spread_c": summary.get("temperature_spread_c"),
+        "mean_temperature_c": summary.get("mean_temperature_c"),
+        "cleanest_city": summary.get("cleanest_city"),
+        "cleanest_aqi": summary.get("cleanest_aqi"),
+        "polluted_city": summary.get("polluted_city"),
+        "polluted_aqi": summary.get("polluted_aqi"),
+        "mean_us_aqi": summary.get("mean_us_aqi"),
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    market_date = str(payload["market_date"])
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=[market_date],
+        meta=dict(payload.get("snapshot") or {}),
+        ttl_days=35,
+        market_date=market_date,
+        message=f"Record global-cities leader & comfort history for {market_date}",
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record global-cities snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
 def record_confirmed(store, data, receipt):
+    receipt_channel = receipt.get("state_channel") or receipt.get("channel")
+    receipt_date = receipt.get("market_date") or receipt.get("date_toronto")
     if (data["source_mode"] != "live" or data["quality_gate"]["status"] != "pass"
             or receipt.get("status") != "confirmed" or not receipt.get("video_id")
-            or receipt.get("state_channel") != CHANNEL_SLUG
-            or receipt.get("market_date") != data["market_date"]):
+            or receipt_channel != CHANNEL_SLUG
+            or receipt_date != data["market_date"]):
         raise ValueError("Missing matching confirmed upload")
     key = data["market_date"]
     if not store.contains(key):
-        store.record(key, meta=data["snapshot"])
+        store.record(key, meta=data["snapshot"], date_toronto=key)
 
 
 def build_daily_payload(
@@ -1063,14 +1111,34 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--slot", choices=TITLES)
     parser.add_argument("--record-receipt", type=Path)
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Skip reading remote HistoryStore and staging pending files (dry run).",
+    )
     args = parser.parse_args(argv)
+    output_target = Path(args.output)
     store = history_store.HistoryStore(CHANNEL_SLUG, ttl_days=35)
     if args.record_receipt:
-        data = json.loads(Path(args.output).read_text())
-        receipt = json.loads(args.record_receipt.read_text())
+        pending_hist = output_target.parent / "pending_history.json"
+        pending_snap = output_target.parent / "pending_snapshot.json"
+        if pending_hist.is_file() or pending_snap.is_file():
+            history_store.commit_after_upload(
+                CHANNEL_SLUG,
+                receipt_path=args.record_receipt,
+                pending_history_path=pending_hist if pending_hist.is_file() else None,
+                pending_snapshot_path=pending_snap if pending_snap.is_file() else None,
+            )
+            return 0
+        data = json.loads(output_target.read_text(encoding="utf-8"))
+        receipt = json.loads(args.record_receipt.read_text(encoding="utf-8"))
         record_confirmed(store, data, receipt)
+        history_store.SnapshotStore(CHANNEL_SLUG).record(
+            data["market_date"],
+            build_compact_snapshot(data),
+            video_id=str(receipt.get("video_id") or ""),
+        )
         return 0
-
 
     now_utc = _utc_now()
     cities_path = Path(args.cities)
@@ -1083,14 +1151,17 @@ def main(argv: list[str] | None = None) -> int:
             source_mode="demo", slot=args.slot,
         )
     else:
+        hist = None if args.no_history else store.load()
         payload = collect_live_payload(
             cities_path=cities_path,
             now=now_utc,
-            batch_size=args.batch_size, slot=args.slot, history=store.load(),
+            batch_size=args.batch_size, slot=args.slot, history=hist,
             batch_sleep_seconds=args.batch_sleep,
         )
 
-    output_path = write_payload(payload, Path(args.output))
+    output_path = write_payload(payload, output_target)
+    if not args.demo and not args.no_history:
+        stage_pending_records(payload, output_path.parent)
     print(
         json.dumps(
             {

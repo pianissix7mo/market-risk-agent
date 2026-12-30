@@ -52,6 +52,8 @@ jobs:
           python -m py_compile \
             shared/state_sync.py \
             shared/http_utils.py \
+            shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/global-cities/build_cities.py \
@@ -60,7 +62,9 @@ jobs:
 
       - name: Fetch 160-city weather & AQI telemetry (chunked Open-Meteo GET)
         env:
+          UPLOAD_STATE_BRANCH: upload-state
           GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           DEMO_MODE: ${{ inputs.demo }}
         shell: bash
         run: |
@@ -214,4 +218,8 @@ jobs:
             --video-glob "Global Cities *.mp4" \
             --category-id "28" \
             --tags "Shorts,全球城市档案,全球气温,空气质量,AQI,PM2.5,极温榜,城市图鉴,Open-Meteo"
-          python -u channels/global-cities/fetch_data.py --record-receipt channels/global-cities/output/upload_receipt.json
+          python -u shared/history_store.py commit \
+            --channel global-cities \
+            --receipt channels/global-cities/output/upload_receipt.json \
+            --pending-history channels/global-cities/output/pending_history.json \
+            --pending-snapshot channels/global-cities/output/pending_snapshot.json

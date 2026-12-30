@@ -52,6 +52,8 @@ jobs:
           python -m py_compile \
             shared/state_sync.py \
             shared/http_utils.py \
+            shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/world-anomalies/fetch_data.py \
@@ -60,6 +62,9 @@ jobs:
       - name: Fetch 24h global anomaly telemetry (USGS GeoJSON + NASA EONET v3)
         env:
           DEMO_MODE: ${{ inputs.demo }}
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -202,3 +207,8 @@ jobs:
             --video-glob "World Anomalies *.mp4" \
             --category-id "28" \
             --tags "Shorts,世界异常档案,地震监测,全球地震,火山,野火,极端天气,USGS,NASA"
+          python -u shared/history_store.py commit \
+            --channel world-anomalies \
+            --receipt channels/world-anomalies/output/upload_receipt.json \
+            --pending-history channels/world-anomalies/output/pending_history.json \
+            --pending-snapshot channels/world-anomalies/output/pending_snapshot.json

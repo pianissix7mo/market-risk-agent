@@ -2663,29 +2663,18 @@ def load_history(
     return active_store.load(now=now, prune=True)
 
 
-def save_history_for_payload(
+def build_history_record_spec(
     payload: dict[str, Any],
-    *,
-    history_file: Path | None = None,
-    store: history_store.HistoryStore | None = None,
-    now: datetime | None = None,
-) -> dict[str, Any] | None:
-    """Persist weekly snapshot, Wed 28-day gem IDs, or Fri/Sat permanent theme key."""
+) -> tuple[list[str], dict[str, Any], dict[str, dict[str, Any]], bool, str]:
+    """Return ``(keys, base_meta, meta_by_id, permanent, commit_msg)`` for anime-atlas history."""
     slot = str(payload.get("slot") or "mon").strip().lower()
     market_date = str(payload["market_date"])
     top5 = list(payload["anime"])[:TOP_N]
     keys = [str(k).strip() for k in (payload.get("history_keys_to_record") or []) if str(k).strip()]
     permanent = bool(payload.get("history_permanent", False))
 
-    if not keys:
-        # Legacy payload fallback (no explicit keys -> snapshot key for mon/tue/sun)
-        if slot in {"mon", "tue", "sun"}:
-            keys = [f"snapshot:{slot}:{market_date}"]
-        else:
-            return None
-
-    ref_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    timestamp = ref_utc.isoformat(timespec="seconds")
+    if not keys and slot in {"mon", "tue", "sun"}:
+        keys = [f"snapshot:{slot}:{market_date}"]
 
     base_meta: dict[str, Any] = {
         "slot": slot,
@@ -2707,11 +2696,83 @@ def save_history_for_payload(
                 "average_score": item.get("average_score"),
             }
         commit_msg = f"Record {len(keys)} anime-atlas Wed underrated gem(s) for {market_date}"
-    else:
+    elif keys:
         slot_meta = payload.get("slot_meta") or {}
         base_meta["theme_label"] = slot_meta.get("theme_label")
         base_meta["theme_key"] = keys[0]
         commit_msg = f"Record permanent anime-atlas {slot} theme {keys[0]} for {market_date}"
+    else:
+        commit_msg = f"No anime-atlas history entries for {slot} {market_date}"
+
+    return keys, base_meta, meta_by_id, permanent, commit_msg
+
+
+def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build compact 14-day snapshot payload for ``snapshots/anime-atlas.json``."""
+    top5 = list(payload.get("anime") or [])[:TOP_N]
+    return {
+        "market_date": str(payload.get("market_date") or ""),
+        "slot": payload.get("slot"),
+        "board_title": payload.get("board_title"),
+        "top5": [
+            {
+                "id": item.get("id"),
+                "rank": item.get("rank"),
+                "title": item.get("title"),
+                "average_score": item.get("average_score"),
+                "trending": item.get("trending"),
+                "popularity": item.get("popularity"),
+                "delta_label": item.get("delta_label"),
+            }
+            for item in top5
+        ],
+        "snapshot_ranks": dict(payload.get("snapshot_ranks") or {}),
+    }
+
+
+def stage_pending_records(
+    payload: dict[str, Any],
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
+    keys, base_meta, meta_by_id, permanent, commit_msg = build_history_record_spec(payload)
+    market_date = str(payload["market_date"])
+    pending_history_path = history_store.stage_pending_history(
+        output_dir / "pending_history.json",
+        channel=CHANNEL_SLUG,
+        item_ids=keys,
+        meta=base_meta,
+        meta_by_id=meta_by_id or None,
+        permanent=permanent,
+        ttl_days=HISTORY_TTL_DAYS,
+        market_date=market_date,
+        message=commit_msg,
+    )
+    pending_snapshot_path = history_store.stage_pending_snapshot(
+        output_dir / "pending_snapshot.json",
+        channel=CHANNEL_SLUG,
+        snapshot=build_compact_snapshot(payload),
+        market_date=market_date,
+        message=f"Record anime-atlas snapshot for {market_date}",
+    )
+    return pending_history_path, pending_snapshot_path
+
+
+def save_history_for_payload(
+    payload: dict[str, Any],
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Persist weekly snapshot, Wed 28-day gem IDs, or Fri/Sat permanent theme key."""
+    keys, base_meta, meta_by_id, permanent, commit_msg = build_history_record_spec(payload)
+    if not keys:
+        return None
+
+    ref_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    timestamp = ref_utc.isoformat(timespec="seconds")
+    day_str = history_store.toronto_date_str(ref_utc)
 
     if history_file is not None:
         existing = load_history(history_file=history_file, now=ref_utc)
@@ -2722,6 +2783,7 @@ def save_history_for_payload(
                 entry_meta.update(meta_by_id[key])
             entry: dict[str, Any] = {
                 "recorded_at": timestamp,
+                "date_toronto": day_str,
                 "meta": entry_meta,
             }
             if permanent:
@@ -3418,7 +3480,7 @@ def main(argv: list[str] | None = None) -> int:
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if not args.demo and not args.no_save_history:
-        save_history_for_payload(payload, history_file=history_path, now=now_local)
+        stage_pending_records(payload, out_path.parent)
 
     print(
         f"Wrote {payload['board_title']} [slot={payload['slot']}] ({source_mode}) for "

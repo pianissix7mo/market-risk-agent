@@ -62,6 +62,7 @@ jobs:
             shared/state_sync.py \
             shared/http_utils.py \
             shared/history_store.py \
+            shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/daily-book/fetch_data.py \
@@ -233,3 +234,8 @@ jobs:
             --video-glob "Daily Book *.mp4" \
             --category-id "27" \
             --tags "Shorts,一日一书,每日好书,书单推荐,畅销书榜,阅读打卡,AppleBooks,OpenLibrary"
+          python -u shared/history_store.py commit \
+            --channel daily-book \
+            --receipt channels/daily-book/output/upload_receipt.json \
+            --pending-history channels/daily-book/output/pending_history.json \
+            --pending-snapshot channels/daily-book/output/pending_snapshot.json
