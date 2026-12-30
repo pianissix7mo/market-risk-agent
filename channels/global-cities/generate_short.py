@@ -94,15 +94,14 @@ def validate_input_data(data: dict[str, Any]) -> None:
     date.fromisoformat(market_date)
 
     gate = data.get("quality_gate")
-    if isinstance(gate, dict):
-        if gate.get("status") not in (None, "pass"):
-            raise ValueError(f"Input JSON quality gate did not pass: {gate.get('status')!r}")
-        both_cov = gate.get("both_coverage")
-        min_cov = float(gate.get("min_required_coverage") or 0.80)
-        if both_cov is not None and float(both_cov) < min_cov:
-            raise ValueError(
-                f"Input JSON coverage {both_cov!r} is below required threshold {min_cov!r}"
-            )
+    if (not isinstance(gate, dict) or gate.get("status") != "pass"
+            or not 0.8 <= float(gate.get("both_coverage", 0)) <= 1):
+        raise ValueError("Input JSON quality gate did not pass")
+    required = {"mon": (), "tue": ("cooling", "warming"), "wed": (), "thu": ("range",),
+                "fri": (), "sat": ("wind", "rain"), "sun": ("comfort",)}
+    slot = data.get("slot")
+    if slot not in required or set(data.get("features", {})) != set(required[slot]):
+        raise ValueError("Invalid weekly edition")
 
     temp = data.get("temperature_extremes")
     if not isinstance(temp, dict):
@@ -132,6 +131,7 @@ def _normalize_temp_city(item: dict[str, Any], default_rank: int) -> dict[str, A
     sign = "+" if temp_val > 0 else ""
     temp_label = str(item.get("temperature_label") or f"{sign}{temp_val:.1f}°C")
     return {
+        "badge": item.get("badge", ""),
         "rank": int(item.get("rank") or default_rank),
         "id": str(item.get("id") or f"city-{default_rank}"),
         "name_zh": str(item.get("name_zh") or "未知城市"),
@@ -144,7 +144,7 @@ def _normalize_temp_city(item: dict[str, Any], default_rank: int) -> dict[str, A
         "coords_label": str(item.get("coords_label") or "0.00°N, 0.00°E"),
         "temperature_c": round(temp_val, 1),
         "temperature_label": temp_label,
-        "weather_label_zh": str(item.get("weather_label_zh") or "实测"),
+        "weather_label_zh": str(item.get("weather_label_zh") or "预报"),
         "weather_icon": str(item.get("weather_icon") or "unknown"),
     }
 
@@ -157,6 +157,7 @@ def _normalize_aqi_city(item: dict[str, Any], default_rank: int) -> dict[str, An
         item.get("pm2_5_label") or (f"{pm25_val:.1f} μg/m³" if pm25_val is not None else "—")
     )
     return {
+        "badge": item.get("badge", ""),
         "rank": int(item.get("rank") or default_rank),
         "id": str(item.get("id") or f"city-{default_rank}"),
         "name_zh": str(item.get("name_zh") or "未知城市"),
@@ -185,6 +186,26 @@ def _ensure_cc_by_attribution(raw: str | None) -> str:
     if not text:
         return DATA_ATTRIBUTION
     return f"{DATA_ATTRIBUTION} · {text}"
+
+
+def feature_groups(data):
+    # Label, accent, primary value, secondary comparison
+    formats = {
+        "cooling": ("降温最猛", "#7dd3fc", "{delta_c:+.1f}°C", "{yesterday_high_c:.1f} → {high_c:.1f}°C"),
+        "warming": ("升温最猛", "#fb923c", "{delta_c:+.1f}°C", "{yesterday_high_c:.1f} → {high_c:.1f}°C"),
+        "range": ("昼夜温差", "#fbbf24", "{range_c:.1f}°C", "{low_c:.1f} 至 {high_c:.1f}°C"),
+        "wind": ("最大风速", "#67e8f9", "{wind_kmh:.1f} km/h", "离地 10 米"),
+        "rain": ("全天降水", "#a5b4fc", "{rain_mm:.1f} mm", "当地日累计"),
+        "comfort": ("宜居舒适", "#34d399", "{high_c:.1f}°C", "US AQI {us_aqi}"),
+    }
+    groups = []
+    for key, items in data["features"].items():
+        label, color, value, detail = formats[key]
+        groups.append(dict(label=label, color=color, rows=[
+            dict(city=r["name_zh"], country=r["country_zh"], value=value.format(**r),
+                 detail=detail.format(**r), coords=r["coords_label"]) for r in items
+        ]))
+    return groups
 
 
 def view_model(data: dict[str, Any]) -> dict[str, Any]:
@@ -226,7 +247,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     mean_sign = "+" if mean_c > 0 else ""
     mean_label = str(temp.get("mean_label") or f"{mean_sign}{mean_c:.1f}°C")
 
-    total_cities = int(gate.get("total_cities") or pool.get("total_cities") or 500)
+    total_cities = int(pool["total_cities"])
     distinct_countries = int(pool.get("distinct_countries") or 0)
     valid_both = int(gate.get("valid_both_count") or total_cities)
     coverage_pct = int(round(float(gate.get("both_coverage") or (valid_both / max(1, total_cities))) * 100))
@@ -252,11 +273,14 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "durations": list(SCENE_SECONDS),
+        "slot": data["slot"],
+        "groups": feature_groups(data),
+        "demo": data["source_mode"] == "demo",
         "channel_name": str(data.get("channel_name") or "全球城市档案"),
         "board_title": str(data.get("board_title") or "今日全球城市极温 & 空气质量红黑榜"),
         "data_attribution": attribution,
-        "footer_left": f"{attribution} · 全球 {total_cities} 城实测",
-        "coverage_label": f"SYNC {valid_both}/{total_cities} · {coverage_pct}%",
+        "footer_left": f"{attribution} · {total_cities} 城 · 当地日预报",
+        "coverage_label": f"SYNC {valid_both}/{gate['total_cities']} · {coverage_pct}%",
         "rule_badge": rule_badge,
         "date_label": date_label(str(data["market_date"])),
         "total_cities": total_cities,
@@ -307,24 +331,23 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
     air = data["air_quality_board"]
     gate = data.get("quality_gate") or {}
     pool = data.get("city_pool") or {}
-    total_cities = int(gate.get("total_cities") or pool.get("total_cities") or 500)
+    total_cities = int(pool["total_cities"])
     distinct_countries = int(pool.get("distinct_countries") or 0)
 
     hot1 = temp["hottest_top3"][0]
     cold1 = temp["coldest_top3"][0]
     clean1 = air["cleanest_top3"][0]
     bad1 = air["polluted_top3"][0]
-    spread_label = str(
-        temp.get("spread_label")
-        or f"{float(hot1['temperature_c']) - float(cold1['temperature_c']):.1f}°C"
-    )
-
     hook = (
         f"最热{hot1['name_zh']}{hot1['temperature_label']}·"
         f"最冷{cold1['name_zh']}{cold1['temperature_label']}·"
         f"最差AQI {bad1['name_zh']}{bad1['us_aqi']}"
     )
-    prefix = "今日全球城市极温&空气红黑榜｜"
+    groups = feature_groups(data)
+    if groups:
+        hook = "·".join(g["label"] + g["rows"][0]["city"] + g["rows"][0]["value"]
+                        for g in groups if g["rows"]) or "今日暂无符合条件的城市"
+    prefix = data["board_title"] + "｜"
     suffix = f"｜{day_short} #Shorts"
     max_hook_len = MAX_YOUTUBE_TITLE_LENGTH - len(prefix) - len(suffix)
 
@@ -345,63 +368,27 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
         data.get("data_attribution") or data.get("source_disclaimer")
     )
 
-    scope_line = (
-        f"覆盖全球 {distinct_countries} 个国家/地区共 {total_cities} 座代表城市（Top 3 同国最多上榜 1 城），今日全球最大温差 {spread_label}。"
-        if distinct_countries > 0
-        else f"覆盖全球五大洲 {total_cities} 座代表城市（Top 3 同国最多上榜 1 城），今日全球最大温差 {spread_label}。"
-    )
-
     lines = [
-        f"全球城市档案 · 今日全球城市极温 & 空气质量红黑榜 | {market_date}",
-        scope_line,
-        "",
-        "1. 极温两极榜（°C）：",
-        "   [今日最热 TOP 3]",
+        f"全球城市档案 · {data['board_title']} | {market_date}",
+        f"{distinct_countries} 个国家和地区，共 {total_cities} 座代表城市。极温与空气榜同国最多上榜 1 城。",
+        "气温、风速和降水采用各城市当地日预报，US AQI 与 PM2.5 采用当前值。",
     ]
-    for item in list(temp["hottest_top3"])[:3]:
-        lines.append(
-            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
-            f"：{item['temperature_label']}｜{item.get('weather_label_zh', '实测')}"
-        )
-
-    lines.append("   [今日最冷 TOP 3]")
-    for item in list(temp["coldest_top3"])[:3]:
-        lines.append(
-            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
-            f"：{item['temperature_label']}｜{item.get('weather_label_zh', '实测')}"
-        )
-
-    lines.extend(
-        [
-            "",
-            "2. 呼吸红黑榜（US AQI & PM2.5）：",
-            "   [呼吸红榜 · 空气最纯净 TOP 3]",
-        ]
-    )
-    for item in list(air["cleanest_top3"])[:3]:
-        lines.append(
-            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
-            f"：US AQI {item['us_aqi']}（{item.get('aqi_level', '优')}）｜PM2.5 {item.get('pm2_5_label', '—')}"
-        )
-
-    lines.append("   [呼吸黑榜 · 空气最差 TOP 3]")
-    for item in list(air["polluted_top3"])[:3]:
-        lines.append(
-            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
-            f"：US AQI {item['us_aqi']}（{item.get('aqi_level', '污染')}）｜PM2.5 {item.get('pm2_5_label', '—')}"
-        )
-
-    lines.extend(
-        [
-            "",
-            f"今日纯净之最：{clean1['name_zh']}（US AQI {clean1['us_aqi']}）；污染最重：{bad1['name_zh']}（US AQI {bad1['us_aqi']}，PM2.5 {bad1.get('pm2_5_label', '—')}）。",
-            "你所在的城市今天几度、空气怎么样？欢迎在评论区报坐标！",
-            "关注「全球城市档案」，每日 16 秒打卡全球极温与呼吸红黑榜。",
-            attribution,
-            "",
-            "#Shorts #全球城市档案 #全球气温 #空气质量 #AQI #PM25 #极温榜 #城市图鉴 #OpenMeteo",
-        ]
-    )
+    if data["slot"] == "sun":
+        lines.append("最高温 18–26°C、US AQI ≤ 35，排除过去 14 天已入选城市，优先接近 22°C，平局取空气更净者。")
+    for g in groups:
+        lines.extend(["", g["label"]])
+        lines.extend(f"{i}. {r['city']} {r['value']}（{r['detail']}）"
+                     for i, r in enumerate(g["rows"], 1))
+        if not g["rows"]:
+            lines.append("今日暂无符合条件的城市")
+    for label, rows in (("日最高温", temp["hottest_top3"]), ("日最低温", temp["coldest_top3"]),
+                        ("空气最净", air["cleanest_top3"]), ("空气最差", air["polluted_top3"])):
+        lines.extend(["", label])
+        for r in rows:
+            metric = (f"US AQI {r['us_aqi']} · PM2.5 {r['pm2_5_label']}"
+                      if "pm2_5_label" in r else r["temperature_label"])
+            lines.append(f"{r['rank']}. {r['name_zh']}（{r['country_zh']}） {metric} {r.get('badge', '')}".strip())
+    lines.extend(["", attribution, "#Shorts #全球城市档案 #空气质量 #OpenMeteo"])
     description = "\n".join(lines) + "\n"
     content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
     return title, description, content

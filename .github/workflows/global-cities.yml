@@ -58,8 +58,9 @@ jobs:
             channels/global-cities/fetch_data.py \
             channels/global-cities/generate_short.py
 
-      - name: Fetch 500-city weather & AQI telemetry (chunked Open-Meteo POST JSON)
+      - name: Fetch 160-city weather & AQI telemetry (chunked Open-Meteo GET)
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           DEMO_MODE: ${{ inputs.demo }}
         shell: bash
         run: |
@@ -83,7 +84,7 @@ jobs:
           assert "Data: Open-Meteo (CC BY 4.0)" in str(data.get("data_attribution") or ""), data
           gate = data.get("quality_gate") or {}
           assert gate.get("status") == "pass", gate
-          assert int(gate.get("total_cities", 0)) >= 250, gate
+          assert int(gate.get("total_cities", 0)) == 160, gate
           assert float(gate.get("both_coverage", 0.0)) >= 0.80, gate
           temp = data.get("temperature_extremes") or {}
           air = data.get("air_quality_board") or {}
@@ -213,3 +214,4 @@ jobs:
             --video-glob "Global Cities *.mp4" \
             --category-id "28" \
             --tags "Shorts,全球城市档案,全球气温,空气质量,AQI,PM2.5,极温榜,城市图鉴,Open-Meteo"
+          python -u channels/global-cities/fetch_data.py --record-receipt channels/global-cities/output/upload_receipt.json
