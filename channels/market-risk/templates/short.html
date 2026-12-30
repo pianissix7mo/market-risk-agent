@@ -164,11 +164,13 @@ window.seek = t => {
 // Shrink text to its slot, then report anything outside the Shorts-safe column or overlapping.
 window.layout = () => {
   document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  const problems = [];
   document.querySelectorAll('[data-fit]').forEach(e => {
     let size = parseFloat(getComputedStyle(e).fontSize);
     while (e.getBoundingClientRect().width > +e.dataset.fit && size > 18) e.style.fontSize = `${--size}px`;
+    if (e.getBoundingClientRect().width > +e.dataset.fit + 1 || e.scrollWidth > +e.dataset.fit + 1)
+      problems.push(`"${e.textContent}" exceeds its allotted width`);
   });
-  const problems = [];
   scenes.forEach((scene, k) => {
     const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
       const range = document.createRange(); range.selectNodeContents(e);

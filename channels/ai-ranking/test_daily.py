@@ -1,4 +1,4 @@
-import unittest, os, json
+import unittest, os, json, tempfile
 from datetime import date,timedelta
 from unittest.mock import Mock,patch
 import daily,delivery
@@ -10,6 +10,16 @@ def fixture():
     return [dict(id=str(i),name=n,model_creator={'name':'DeepSeek'},evaluations={'artificial_analysis_intelligence_index':90-i},performance_v3={'mean_output_tokens_per_second':100+i},pricing={'price_1m_input_tokens':2+i,'price_1m_output_tokens':6},elo=1100+i) for i,n in enumerate(sorted(OPEN)[:9])]
 @patch.dict(os.environ,GITHUB_ACTIONS='false')
 class Tests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(tmp.name)
+        env = patch.dict(os.environ, GH_TOKEN='', GITHUB_TOKEN='')
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_week(self):
         for i in range(7):
             get=Mock(return_value=({},fixture()))
@@ -86,6 +96,11 @@ class Tests(unittest.TestCase):
         self.assertEqual(daily.run(D,store,'public'),'Already delivered')
         self.assertEqual(daily.run(D+timedelta(days=7),store,'public'),'Completed public')
         self.assertEqual(upload.call_count,2)
+        receipt = daily.history_store.validate_upload_receipt(
+            'out/upload_receipt.json', expected_channel='ai-ranking')
+        self.assertEqual(receipt['video_id'], 'mock-id')
+        with open('out/pending_snapshot.json') as f:
+            self.assertEqual(len(json.load(f)['snapshot']['top5']), 5)
         upload.assert_called_with('test',{'title':'test'},'public')
     @patch('daily.fetch',return_value=(M,fixture()))
     @patch('daily.authorize',side_effect=ValueError('Wrong channel'))
@@ -99,11 +114,14 @@ class Tests(unittest.TestCase):
 class SoundtrackTests(unittest.TestCase):
     def test_finished_audio_gate(self):
         import render
-        video=dict(codec_type='video',width=1080,height=1920,codec_name='h264',nb_frames='480',duration='16',start_time='0')
+        video=dict(codec_type='video',pix_fmt='yuv420p',color_space='bt709',
+                   color_primaries='bt709',color_transfer='bt709',width=1080,height=1920,codec_name='h264',nb_frames='480',duration='16',start_time='0')
         audio=dict(codec_type='audio',codec_name='aac',sample_rate='48000',channels=2,duration='16',start_time='0')
         def check(streams,pcm=b''):
             with patch('render.sp.check_output',side_effect=[json.dumps({'streams':streams}),pcm]):
                 render.validate_media('out/test.mp4')
+        with self.assertRaisesRegex(ValueError,'BT.709'):
+            check([dict(video, color_transfer='unknown'),audio])
         with self.assertRaisesRegex(ValueError,'music stream'): check([video])
         with self.assertRaisesRegex(ValueError,'16 seconds'): check([video,dict(audio,duration='12')])
         with self.assertRaisesRegex(ValueError,'silent'): check([video,audio],bytes(256000))

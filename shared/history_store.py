@@ -291,6 +291,12 @@ class HistoryStore:
             prune_entries(history, ttl_days=self.ttl_days, now=now)
         return history
 
+    def recent_snapshots(self, *, now: datetime | None = None) -> dict[str, Any]:
+        """Read comparison data separately from the deduplication ledger."""
+        return SnapshotStore(
+            self.channel, branch=self.branch, remote_url=self.remote_url,
+        ).load(now=now)["snapshots"]
+
     def seen_ids(
         self,
         *,
@@ -575,28 +581,33 @@ def validate_upload_receipt(
     if not isinstance(receipt, dict):
         raise ValueError("Upload receipt must be a JSON object")
 
-    status = str(receipt.get("status", "confirmed")).strip().lower()
+    status = str(receipt.get("status", "")).strip().lower()
     if status != "confirmed":
         raise ValueError(f"Upload receipt status is not 'confirmed': {status!r}")
 
-    video_id = str(receipt.get("video_id") or "").strip()
+    video_id = receipt.get("video_id")
+    video_id = video_id.strip() if isinstance(video_id, str) else ""
     if not video_id:
         raise ValueError("Upload receipt is missing non-empty 'video_id'")
 
-    rec_channel = str(receipt.get("state_channel") or receipt.get("channel") or "").strip()
-    if rec_channel != expected_slug:
+    rec_channel = str(receipt.get("channel") or "").strip()
+    if rec_channel != expected_slug or receipt.get("state_channel", expected_slug) != expected_slug:
         raise ValueError(
             f"Upload receipt channel mismatch: expected {expected_slug!r}, got {rec_channel!r}"
         )
 
-    raw_date = str(receipt.get("date_toronto") or receipt.get("market_date") or "").strip()
+    raw_date = str(receipt.get("date_toronto") or "").strip()
     parsed_date = _parse_iso_date(raw_date)
-    if parsed_date is None:
+    if parsed_date is None or parsed_date.isoformat() != raw_date:
         raise ValueError(f"Upload receipt is missing valid 'date_toronto': {raw_date!r}")
 
-    uploaded_at = str(receipt.get("uploaded_at") or receipt.get("updated_at") or "").strip()
-    if not uploaded_at:
-        raise ValueError("Upload receipt is missing non-empty 'uploaded_at'")
+    uploaded_at = str(receipt.get("uploaded_at") or "").strip()
+    try:
+        stamp = datetime.fromisoformat(uploaded_at)
+    except ValueError as exc:
+        raise ValueError("Invalid uploaded_at in upload receipt") from exc
+    if stamp.tzinfo is None or toronto_date(stamp) != parsed_date:
+        raise ValueError("Upload timestamp must match date_toronto and include a timezone")
 
     if expected_date:
         exp_clean = str(expected_date).strip()
@@ -815,6 +826,14 @@ def commit_after_upload(
                 )
             pending_snapshot = loaded_s
 
+    if pending_history_path is not None and pending_history is None:
+        raise FileNotFoundError(pending_history_path)
+    if pending_snapshot_path is not None and pending_snapshot is None:
+        raise FileNotFoundError(pending_snapshot_path)
+    if pending_snapshot is not None and not isinstance(pending_snapshot.get("snapshot"), dict):
+        raise ValueError("Invalid staged snapshot")
+    if pending_history is not None and not isinstance(pending_history.get("item_ids"), list):
+        raise ValueError("Invalid staged history")
     if dry_run:
         return {
             "channel": slug,
@@ -826,6 +845,10 @@ def commit_after_upload(
             "pending_history_items": list((pending_history or {}).get("item_ids") or []),
             "pending_snapshot_date": (pending_snapshot or {}).get("market_date"),
         }
+
+    if history_file is not None or snapshot_file is not None:
+        if (pending_history and history_file is None) or (pending_snapshot and snapshot_file is None):
+            raise ValueError("Local commits require a local destination for every staged file")
 
     if pending_history is not None:
         item_ids = [str(x).strip() for x in (pending_history.get("item_ids") or []) if str(x).strip()]

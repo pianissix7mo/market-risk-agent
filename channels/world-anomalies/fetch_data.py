@@ -960,14 +960,7 @@ def parse_eonet_events(
     cooled_candidates = [c for c in tracked_candidates if c["id"] in cooled]
 
     featured = _select_featured_eonet(fresh_candidates, limit=FEATURED_EONET_LIMIT)
-    if len(featured) < FEATURED_EONET_LIMIT and cooled_candidates:
-        chosen_ids = {ev["id"] for ev in featured}
-        backfill_pool = [ev for ev in cooled_candidates if ev["id"] not in chosen_ids]
-        for ev in _select_featured_eonet(backfill_pool, limit=FEATURED_EONET_LIMIT - len(featured)):
-            featured.append(ev)
-
-    chosen_final_ids = {ev["id"] for ev in featured}
-    cooldown_skipped_count = sum(1 for ev in cooled_candidates if ev["id"] not in chosen_final_ids)
+    cooldown_skipped_count = len(cooled_candidates)
 
     cleaned_featured = [
         {k: v for k, v in ev.items() if not k.startswith("_")}

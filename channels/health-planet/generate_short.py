@@ -395,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         default=str(CHANNEL_DIR / "output" / "media"),
         help="Directory to write still cards, title_description.txt, and final MP4.",
     )
+    parser.add_argument("--music", type=Path, help="Override the shared music pool for this render.")
     args = parser.parse_args(argv)
 
     input_path = Path(args.input)
@@ -413,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="health-planet-frames-") as frames:
         cards = render(data, output_dir, Path(frames))
         validate_cards(cards)
-        media_info = build_video_with_music(Path(frames), video_path, title)
+        media_info = build_video_with_music(Path(frames), video_path, title, music_file=args.music)
 
     yt_title, _yt_desc, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - "channels/ai-ranking/**"
+      - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
       - "channels/tech-pol-odds/**"
       - "channels/anime-atlas/**"
@@ -28,6 +30,8 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - "channels/ai-ranking/**"
+      - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
       - "channels/tech-pol-odds/**"
       - "channels/anime-atlas/**"
@@ -96,17 +100,18 @@ jobs:
             channels/health-planet/fetch_data.py \
             channels/health-planet/generate_short.py
 
-      - name: Ensure ffmpeg for offline media tests
+      - name: Ensure ffmpeg and AI card fonts for offline media tests
         run: |
-          if ! command -v ffprobe >/dev/null 2>&1; then
+          if ! command -v ffprobe >/dev/null 2>&1 || [ ! -f /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc ]; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk fonts-dejavu-core
           fi
 
       - name: Run offline unit tests
         run: |
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/market-risk" \
             python -m unittest discover -s shared/tests -v
+          python -m unittest discover -s channels/ai-ranking -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/market-risk" \
             python -m unittest discover -s channels/market-risk/tests -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/tech-pol-odds" \

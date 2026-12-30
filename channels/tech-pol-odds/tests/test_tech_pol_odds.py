@@ -704,7 +704,7 @@ class RenderAndContractTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload
@@ -726,6 +726,15 @@ class RenderAndContractTests(unittest.TestCase):
                                         ]
                                     )
 
+            record.assert_not_called()
+            hist, snap = fetch_data.stage_pending_records(payload, root)
+            record.assert_not_called()
+            with mock.patch.object(fetch_data.history_store.SnapshotStore, "record") as snapshots:
+                fetch_data.history_store.commit_after_upload(
+                    "tech-pol-odds", receipt_path=root / "upload_receipt.json",
+                    pending_history_path=hist, pending_snapshot_path=snap,
+                )
+            snapshots.assert_called_once()
             record.assert_called_once()
             meta = record.call_args.kwargs["meta_by_id"]
             self.assertEqual({k: v["probability"] for k, v in meta.items()},

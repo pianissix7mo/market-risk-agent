@@ -129,10 +129,10 @@ class StateSyncUnitTests(unittest.TestCase):
             ]
             * 3,
         )
-        self.assertEqual(rand_mock.call_args_list, [mock.call(1.0, 3.5), mock.call(1.0, 3.5)])
+        self.assertEqual(rand_mock.call_args_list, [mock.call(1.0, 2.5), mock.call(2.0, 5.0)])
         self.assertEqual(sleep_mock.call_args_list, [mock.call(1.25), mock.call(3.1)])
 
-    def test_push_with_rebase_retry_fails_closed_after_five_attempts(self) -> None:
+    def test_push_with_rebase_retry_fails_closed_after_ten_attempts(self) -> None:
         push_count = {"count": 0}
 
         def fake_run(cmd, **kwargs):
@@ -148,11 +148,11 @@ class StateSyncUnitTests(unittest.TestCase):
         with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
             with mock.patch.object(state_sync.random, "uniform", return_value=2.0):
                 with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
-                    with self.assertRaisesRegex(state_sync.StateSyncError, "after 5 attempts"):
+                    with self.assertRaisesRegex(state_sync.StateSyncError, "after 10 attempts"):
                         state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
 
-        self.assertEqual(push_count["count"], 5)
-        self.assertEqual(sleep_mock.call_count, 4)
+        self.assertEqual(push_count["count"], 10)
+        self.assertEqual(sleep_mock.call_count, 9)
 
     def test_push_with_rebase_retry_aborts_and_fails_closed_on_rebase_failure(self) -> None:
         calls: list[list[str]] = []
@@ -469,7 +469,7 @@ class YouTubeChannelLockTests(unittest.TestCase):
                             "load_upload_state",
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
-                            with mock.patch.object(youtube_upload, "save_upload_state") as save_mock:
+                            with mock.patch.object(state_sync, "update_json_file") as save_mock:
                                 with mock.patch.object(youtube_upload, "upload_video") as upload_mock:
                                     with self.assertRaisesRegex(RuntimeError, "channel ID mismatch"):
                                         youtube_upload.main(
@@ -499,10 +499,11 @@ class YouTubeChannelLockTests(unittest.TestCase):
 
             yt.channels.return_value.list.return_value.execute.side_effect = fake_execute
 
-            def fake_save(state, sha, message, *, channel=youtube_upload.DEFAULT_CHANNEL):
+            def fake_save(path, updater, message, **kwargs):
+                state = updater(None)
                 status = state["uploads"]["channel-3:2026-12-30"]["status"]
                 events.append(f"save:{status}")
-                return f"sha-{status}"
+                return state, f"sha-{status}"
 
             def fake_upload(*args, **kwargs):
                 events.append("upload")
@@ -516,7 +517,7 @@ class YouTubeChannelLockTests(unittest.TestCase):
                             "load_upload_state",
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
-                            with mock.patch.object(youtube_upload, "save_upload_state", side_effect=fake_save):
+                            with mock.patch.object(state_sync, "update_json_file", side_effect=fake_save):
                                 with mock.patch.object(youtube_upload, "upload_video", side_effect=fake_upload):
                                     youtube_upload.main(
                                         [
@@ -539,7 +540,7 @@ class YouTubeChannelLockTests(unittest.TestCase):
                 mock.patch.object(youtube_upload, "inspect_short_format"),
                 mock.patch.object(youtube_upload, "build_youtube_client"),
                 mock.patch.object(youtube_upload, "load_upload_state", return_value=({"uploads": {}}, None)),
-                mock.patch.object(youtube_upload, "save_upload_state") as save,
+                mock.patch.object(state_sync, "update_json_file") as save,
                 mock.patch.object(youtube_upload, "upload_video") as upload,
                 self.assertRaisesRegex(RuntimeError, "EXPECTED_YOUTUBE_CHANNEL_ID"),
             ):
@@ -548,17 +549,25 @@ class YouTubeChannelLockTests(unittest.TestCase):
             save.assert_not_called()
             upload.assert_not_called()
 
-    def test_save_upload_state_delegates_to_state_sync_write_json_file(self) -> None:
-        payload = {"version": 1, "uploads": {"ch4:2026-12-30": {"status": "confirmed"}}}
-        with mock.patch.object(youtube_upload.state_sync, "write_json_file", return_value="blob-sha-9") as write_mock:
-            sha = youtube_upload.save_upload_state(payload, "ignored-sha", "Confirm ch4", channel="ch4")
-        self.assertEqual(sha, "blob-sha-9")
-        write_mock.assert_called_once_with(
-            "state/ch4.json",
-            payload,
-            "Confirm ch4",
-            branch=youtube_upload.UPLOAD_STATE_BRANCH,
-        )
+    def test_upload_state_mutates_only_target_key(self):
+        key = "ch4:2026-12-30"
+        confirmed = {"status": "confirmed", "video_id": "abc"}
+        current = {"uploads": {"other": confirmed}}
+
+        def update(path, updater, message, **kwargs):
+            nonlocal current
+            self.assertEqual(path, "state/ch4.json")
+            self.assertIsNone(kwargs["fallback_rel_path"])
+            current = updater(current)
+            return current, "blob-sha-9"
+
+        with mock.patch.object(state_sync, "update_json_file", side_effect=update):
+            _, sha = youtube_upload.update_upload_state_entry(key, confirmed, "confirm", channel="ch4")
+            self.assertEqual(sha, "blob-sha-9")
+            youtube_upload.delete_upload_state_entry(key, "rollback", channel="ch4")
+            with self.assertRaises(RuntimeError):
+                youtube_upload.update_upload_state_entry(key, {"status": "pending"}, "claim", channel="ch4")
+        self.assertEqual(current["uploads"], {"other": confirmed, key: confirmed})
 
     def test_build_credentials_omits_scopes_for_refresh_compatibility(self) -> None:
         fake_creds = mock.Mock()

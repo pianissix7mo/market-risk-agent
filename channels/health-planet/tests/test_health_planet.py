@@ -25,6 +25,7 @@ for _path in (str(REPO_ROOT), str(CHANNEL_DIR)):
 
 import fetch_data
 import generate_short
+from shared.tests.publication import publish_fixture
 from shared import history_store, video_utils, youtube_upload
 
 TORONTO_TZ = ZoneInfo("America/Toronto")
@@ -631,7 +632,7 @@ class PermanentHistoryDedupTests(unittest.TestCase):
                 usda_api_key="",
             )
             self.assertEqual(p1["history_id"], "usda:meat_dairy_protein_top5")
-            fetch_data.record_history_item(p1, store=store, now=t0)
+            publish_fixture(fetch_data, p1, store, t0)
 
             # 500 days later: entry MUST still be retained permanently and skipped + nutrient/group rotated
             hist_future = fetch_data.load_history(store=store, now=t_future)
@@ -651,9 +652,9 @@ class PermanentHistoryDedupTests(unittest.TestCase):
 
             # Also verify Monday WHO (<CODE>:<slice>) & Friday PMID permanent records coexist in same file
             who_p = fetch_data.build_demo_payload(slot_arg="mon", now=t0)
-            fetch_data.record_history_item(who_p, store=store, now=t0)
+            publish_fixture(fetch_data, who_p, store, t0)
             fri_p = fetch_data.build_demo_payload(slot_arg="fri", now=t0)
-            fetch_data.record_history_item(fri_p, store=store, now=t0)
+            publish_fixture(fetch_data, fri_p, store, t0)
 
             final_hist = fetch_data.load_history(store=store, now=t_future)
             self.assertIn("usda:meat_dairy_protein_top5", final_hist["entries"])
@@ -670,6 +671,16 @@ class PermanentHistoryDedupTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": "", "USDA_FDC_OFFLINE": "1"}, clear=False):
                 rc1 = fetch_data.main(
                     ["--slot", "wed", "--date", "2026-12-30", "--history-file", str(hist_path), "--output", str(out1)]
+                )
+                self.assertFalse(hist_path.exists())
+                receipt = fetch_data.history_store.build_upload_receipt(
+                    channel="health-planet", video_id="vid", market_date="2026-12-30")
+                (root / "receipt.json").write_text(json.dumps(receipt))
+                fetch_data.history_store.commit_after_upload(
+                    "health-planet", receipt_path=root / "receipt.json",
+                    pending_history_path=root / "pending_history.json",
+                    pending_snapshot_path=root / "pending_snapshot.json",
+                    history_file=hist_path, snapshot_file=root / "snapshots.json",
                 )
                 rc2 = fetch_data.main(
                     ["--slot", "wed", "--date", "2027-01-06", "--history-file", str(hist_path), "--output", str(out2)]
@@ -974,7 +985,7 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload

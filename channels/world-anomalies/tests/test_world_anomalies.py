@@ -377,6 +377,13 @@ class NasaEonetParsingTests(unittest.TestCase):
         self.assertEqual(featured[2]["coords_label"], "37.50°S, 142.50°E")
         self.assertEqual(featured[2]["short_title"], "澳大利亚 · Grampians 火情")
 
+    def test_cooled_events_never_backfill_but_still_count(self):
+        raw = _sample_eonet_v3()
+        ids = {item["id"] for item in raw["events"]}
+        result = fetch_data.parse_eonet_events(raw, now=FIXED_NOW, cooled_event_ids=ids)
+        self.assertGreater(result["total_tracked"], 0)
+        self.assertEqual(result["featured_events"], [])
+
     def test_parse_eonet_rejects_empty_or_no_tracked_events(self) -> None:
         with self.assertRaisesRegex(ValueError, "no open tracked"):
             fetch_data.parse_eonet_events({"events": []})
@@ -585,7 +592,7 @@ class RendererMetadataAndContractTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload

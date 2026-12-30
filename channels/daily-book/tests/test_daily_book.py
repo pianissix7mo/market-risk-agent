@@ -24,6 +24,7 @@ for _path in (str(REPO_ROOT), str(CHANNEL_DIR)):
 
 import fetch_data
 import generate_short
+from shared.tests.publication import publish_fixture
 from shared import history_store, video_utils, youtube_upload
 
 TORONTO_TZ = ZoneInfo("America/Toronto")
@@ -970,7 +971,7 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
                     cover_checker=lambda _url: (True, "600x600"),
                 )
             self.assertEqual(payload1["featured_book"]["book_id"], "apple:2001")
-            fetch_data.save_history_snapshot(payload1, store=store, now=day1)
+            publish_fixture(fetch_data, payload1, store, day1)
 
             day2 = datetime(2026, 12, 31, 19, 0, tzinfo=TORONTO_TZ)
             hist2 = fetch_data.load_history(store=store, now=day2)
@@ -1149,7 +1150,7 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload

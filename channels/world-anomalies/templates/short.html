@@ -1379,7 +1379,7 @@ function sceneEonetAndCta() {
         <span class="chip mono" data-t>NASA EONET V3 · 共 ${esc(eo.total_tracked)} 项</span>
       </div>
       <div class="s3-bars-grid">${barsHtml}</div>
-      <div class="s3-events-head mono" data-t data-fit="790">RECENT TYPICAL ANOMALIES · 最近更新典型异常事件</div>
+      <div class="s3-events-head mono" data-t data-fit="790">${evRows ? 'RECENT TYPICAL ANOMALIES · 最近更新典型异常事件' : '近七天已介绍这些事件，今日仅更新分类统计'}</div>
       <div class="s3-events-list">${evRows}</div>
     `;
   } else {

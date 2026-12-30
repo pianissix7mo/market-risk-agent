@@ -1,7 +1,7 @@
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-import os, sys
+import json, os, sys
 from urllib.error import HTTPError
 from boards import fetch,select,fingerprint
 from render import render
@@ -49,14 +49,14 @@ def record_published_snapshot(date, video_id, mode, main_board, shown_board, new
     receipt = history_store.build_upload_receipt(
         channel='ai-ranking',
         video_id=str(video_id),
-        date_toronto=str(date),
+        date_toronto=history_store.toronto_date_str(datetime.fromisoformat(uploaded_at)),
         uploaded_at=uploaded_at,
         market_date=str(date),
         extra={'mode': mode},
     )
     receipt_path = out_path / 'upload_receipt.json'
     receipt_path.write_text(
-        __import__('json').dumps(receipt, ensure_ascii=False, indent=2) + '\n',
+        json.dumps(receipt, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8',
     )
     pending_snapshot_path = history_store.stage_pending_snapshot(

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -362,6 +363,13 @@ def update_upload_state_entry(
 
     def _updater(current: Any) -> dict:
         state = _normalize_upload_state(current)
+        # A concurrent run may have claimed this date since the initial read.
+        channel_key, _, day = key.rpartition(":")
+        _, existing = _lookup_existing_upload(state["uploads"], channel, channel_key, day)
+        if existing is not None and existing != entry:
+            same_claim = entry.get("claim_id") and existing.get("claim_id") == entry["claim_id"]
+            if not (same_claim and existing.get("status") == "pending" and entry.get("status") == "confirmed"):
+                raise RuntimeError(f"Upload ledger changed for {key}, refusing to overwrite it")
         state["uploads"][key] = entry
         return state
 
@@ -380,6 +388,7 @@ def delete_upload_state_entry(
     message: str,
     *,
     channel: str = DEFAULT_CHANNEL,
+    claim_id: str | None = None,
 ) -> tuple[dict, str]:
     """Atomically roll back a pending upload ledger key without touching confirmed entries."""
     path = state_file_path(channel)
@@ -390,6 +399,8 @@ def delete_upload_state_entry(
         existing = state["uploads"].get(key)
         if not isinstance(existing, dict) or str(existing.get("status", "")).lower() != "pending":
             return state
+        if existing.get("claim_id") != claim_id:
+            raise RuntimeError(f"Refusing to roll back another upload for {key}")
         state["uploads"].pop(key, None)
         return state
 
@@ -625,6 +636,7 @@ def main(argv: list[str] | None = None) -> None:
     verified_id = verify_expected_channel(youtube, expected_channel_id=args.expected_channel_id)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pending = {
+        "claim_id": uuid.uuid4().hex,
         "channel": channel_key,
         "state_channel": channel,
         "market_date": market_date,
@@ -662,6 +674,7 @@ def main(argv: list[str] | None = None) -> None:
                     key,
                     f"Rollback rejected upload pending state for {channel} ({channel_key}) {market_date}",
                     channel=channel,
+                    claim_id=pending["claim_id"],
                 )
                 print(
                     f"Rolled back pending upload state for {key} after definitive client/quota rejection."

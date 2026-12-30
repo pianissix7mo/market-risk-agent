@@ -2466,7 +2466,14 @@ def load_history(
         CHANNEL_SLUG,
         ttl_days=HISTORY_TTL_DAYS,
     )
-    return active_store.load(now=now, prune=True)
+    history = active_store.load(now=now, prune=True)
+    # Project the separate snapshot file into the existing comparison format.
+    # Legacy history entries remain readable until their normal expiry.
+    for day, row in active_store.recent_snapshots(now=now).items():
+        meta = dict(row["data"])
+        meta["kind"] = "snapshot"
+        history["entries"][SNAPSHOT_KEY_PREFIX + day] = {**row, "meta": meta}
+    return history
 
 
 def build_history_record_spec(
@@ -2536,6 +2543,8 @@ def stage_pending_records(
 ) -> tuple[Path, Path]:
     """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
     item_ids, meta_by_id, commit_msg = build_history_record_spec(payload)
+    item_ids = [key for key in item_ids if not key.startswith(SNAPSHOT_KEY_PREFIX)]
+    meta_by_id = {key: meta_by_id[key] for key in item_ids}
     market_date = str(payload["market_date"])
     pending_history_path = history_store.stage_pending_history(
         output_dir / "pending_history.json",
@@ -2586,16 +2595,7 @@ def save_history_snapshot(
         )
         return existing
 
-    active_store = store or history_store.HistoryStore(
-        CHANNEL_SLUG,
-        ttl_days=HISTORY_TTL_DAYS,
-    )
-    return active_store.record(
-        item_ids,
-        meta_by_id=meta_by_id,
-        message=commit_msg,
-        now=ref_now,
-    )
+    raise ValueError("Local history_file required. For publication use stage_pending_records and commit_after_upload.")
 
 
 # ---------------------------------------------------------------------------

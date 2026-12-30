@@ -24,6 +24,7 @@ for _path in (str(REPO_ROOT), str(CHANNEL_DIR)):
 
 import fetch_data
 import generate_short
+from shared.tests.publication import publish_fixture
 from shared import history_store, video_utils, youtube_upload
 
 TORONTO_TZ = ZoneInfo("America/Toronto")
@@ -770,14 +771,14 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
             h1 = fetch_data.load_history(store=store, now=mon_w1)
             p1 = fetch_data.build_monday_payload(w1_media, history_data=h1, now=mon_w1)
             self.assertEqual([a["delta_label"] for a in p1["anime"]], ["NEW"] * 5)
-            fetch_data.save_history_for_payload(p1, store=store, now=mon_w1)
+            publish_fixture(fetch_data, p1, store, mon_w1)
 
             # Friday Week 1 -> permanent genre key saved
             h_fri = fetch_data.load_history(store=store, now=fri_w1)
             p_fri = fetch_data.build_friday_payload(
                 fetch_data._demo_classics_media("fri"), history_data=h_fri, now=fri_w1
             )
-            fetch_data.save_history_for_payload(p_fri, store=store, now=fri_w1)
+            publish_fixture(fetch_data, p_fri, store, fri_w1)
 
             # Monday Week 2 (exact 7 days later) -> diffs against 2026-12-21
             h2 = fetch_data.load_history(store=store, now=mon_w2)
@@ -787,7 +788,7 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
                 [a["delta_label"] for a in p2["anime"]],
                 ["▲ +2", "—", "▼ -2", "NEW", "—"],
             )
-            fetch_data.save_history_for_payload(p2, store=store, now=mon_w2)
+            publish_fixture(fetch_data, p2, store, mon_w2)
 
             # 3+ months later: old Monday snapshots pruned by TTL, permanent Friday key RETAINED!
             h_later = fetch_data.load_history(store=store, now=fri_later)
@@ -850,21 +851,26 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
             self.assertEqual(stderr_ok.getvalue(), "")
             ensure_mock.assert_called_once_with(present_pref)
 
-    def test_prepare_cover_data_uri_handles_inline_http_and_corrupt_bytes(self) -> None:
+    def test_prepare_cover_file_handles_inline_http_and_corrupt_bytes(self) -> None:
         inline = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="
-        self.assertEqual(generate_short.prepare_cover_data_uri(inline), inline)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.assertEqual(generate_short.prepare_cover_file(inline, root).read_bytes(), b"<svg></svg>")
 
         img_buf = io.BytesIO()
-        Image.new("RGB", (64, 96), color=(110, 60, 220)).save(img_buf, format="PNG")
+        Image.new("RGB", (1280, 1920), color=(110, 60, 220)).save(img_buf, format="PNG")
         ok_resp = mock.Mock(content=img_buf.getvalue())
         with mock.patch.object(generate_short.http_utils, "get", return_value=ok_resp):
-            data_uri = generate_short.prepare_cover_data_uri("https://s4.anilist.co/cover.png")
-        self.assertTrue(data_uri.startswith("data:image/jpeg;base64,"))
+            path = generate_short.prepare_cover_file("https://s4.anilist.co/cover.png", root)
+        with Image.open(path) as cover:
+            self.assertEqual(cover.format, "JPEG")
+            self.assertLessEqual(cover.width, generate_short.COVER_MAX_SIZE[0])
 
         bad_resp = mock.Mock(content=b"not-an-image")
         with mock.patch.object(generate_short.http_utils, "get", return_value=bad_resp):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
-                generate_short.prepare_cover_data_uri("https://s4.anilist.co/broken.jpg")
+                generate_short.prepare_cover_file("https://s4.anilist.co/broken.jpg", root)
 
     def test_render_cards_passes_font_cover_and_layout_safe_area_for_all_7_slots_and_sun_launch(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
@@ -874,6 +880,9 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
             root = Path(tmp)
             for slot in fetch_data.VALID_SLOTS:
                 payload = fetch_data.demo_slot_payload(slot, now=now)
+                model = generate_short.view_model(payload, prefetch_covers=True, cover_dir=root / "covers")
+                self.assertNotIn("data:image/", json.dumps(model))
+                self.assertTrue(all(item["cover_src"].startswith("file:") for item in model["anime"]))
                 cards = generate_short.render(payload, root / slot)
                 generate_short.validate_cards(cards)
                 self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
@@ -974,7 +983,7 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload

@@ -669,7 +669,9 @@ def stage_pending_records(
 
 
 def record_confirmed(store, data, receipt):
-    receipt_channel = receipt.get("state_channel") or receipt.get("channel")
+    receipt = history_store.validate_upload_receipt(
+        receipt, expected_channel=CHANNEL_SLUG, expected_date=data["market_date"])
+    receipt_channel = receipt["channel"]
     receipt_date = receipt.get("market_date") or receipt.get("date_toronto")
     if (data["source_mode"] != "live" or data["quality_gate"]["status"] != "pass"
             or receipt.get("status") != "confirmed" or not receipt.get("video_id")
@@ -1122,21 +1124,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.record_receipt:
         pending_hist = output_target.parent / "pending_history.json"
         pending_snap = output_target.parent / "pending_snapshot.json"
-        if pending_hist.is_file() or pending_snap.is_file():
-            history_store.commit_after_upload(
-                CHANNEL_SLUG,
-                receipt_path=args.record_receipt,
-                pending_history_path=pending_hist if pending_hist.is_file() else None,
-                pending_snapshot_path=pending_snap if pending_snap.is_file() else None,
-            )
-            return 0
-        data = json.loads(output_target.read_text(encoding="utf-8"))
-        receipt = json.loads(args.record_receipt.read_text(encoding="utf-8"))
-        record_confirmed(store, data, receipt)
-        history_store.SnapshotStore(CHANNEL_SLUG).record(
-            data["market_date"],
-            build_compact_snapshot(data),
-            video_id=str(receipt.get("video_id") or ""),
+        history_store.commit_after_upload(
+            CHANNEL_SLUG, receipt_path=args.record_receipt,
+            pending_history_path=pending_hist, pending_snapshot_path=pending_snap,
+            dry_run=args.no_history or args.demo,
         )
         return 0
 

@@ -1169,8 +1169,7 @@ def extract_recent_wed_gem_ids(
     if not isinstance(entries, dict) or not entries:
         return set()
 
-    ref_utc = resolve_toronto_now(now).astimezone(timezone.utc)
-    cutoff = ref_utc - timedelta(days=float(window_days))
+    cutoff = resolve_toronto_now(now).date() - timedelta(days=window_days)
     seen: set[int] = set()
 
     for raw_key, entry in entries.items():
@@ -1179,17 +1178,8 @@ def extract_recent_wed_gem_ids(
         key = str(raw_key).strip()
         meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
 
-        recorded_at = history_store._parse_iso_utc(entry.get("recorded_at"))
-        if recorded_at is None:
-            raw_md = _clean_text(meta.get("market_date"))
-            if _ISO_DATE_RE.fullmatch(raw_md):
-                try:
-                    d = date.fromisoformat(raw_md)
-                    recorded_at = datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=timezone.utc)
-                except ValueError:
-                    recorded_at = None
-
-        if recorded_at is not None and recorded_at < cutoff:
+        recorded_day = history_store._entry_toronto_date(entry)
+        if recorded_day is not None and recorded_day < cutoff:
             continue
 
         m = _WED_GEM_KEY_RE.fullmatch(key)
@@ -2660,7 +2650,17 @@ def load_history(
         CHANNEL_SLUG,
         ttl_days=HISTORY_TTL_DAYS,
     )
-    return active_store.load(now=now, prune=True)
+    history = active_store.load(now=now, prune=True)
+    # Project the separate snapshot file into the existing comparison format.
+    # Legacy history entries remain readable until their normal expiry.
+    for day, row in active_store.recent_snapshots(now=now).items():
+        meta = dict(row["data"])
+        slot = meta.get("slot")
+        if slot not in {"mon", "tue", "sun"}:
+            continue
+        meta["ranks"] = meta.get("snapshot_ranks", {})
+        history["entries"][f"snapshot:{slot}:{day}"] = {**row, "meta": meta}
+    return history
 
 
 def build_history_record_spec(
@@ -2736,6 +2736,8 @@ def stage_pending_records(
 ) -> tuple[Path, Path]:
     """Stage Stage-1 pending_history.json and pending_snapshot.json locally without remote writes."""
     keys, base_meta, meta_by_id, permanent, commit_msg = build_history_record_spec(payload)
+    keys = [key for key in keys if not key.startswith("snapshot:")]
+    base_meta.pop("ranks", None)
     market_date = str(payload["market_date"])
     pending_history_path = history_store.stage_pending_history(
         output_dir / "pending_history.json",
@@ -2797,18 +2799,7 @@ def save_history_for_payload(
         )
         return existing
 
-    active_store = store or history_store.HistoryStore(
-        CHANNEL_SLUG,
-        ttl_days=HISTORY_TTL_DAYS,
-    )
-    return active_store.record(
-        keys,
-        meta=base_meta,
-        meta_by_id=meta_by_id or None,
-        permanent=permanent,
-        message=commit_msg,
-        now=ref_utc,
-    )
+    raise ValueError("Local history_file required. For publication use stage_pending_records and commit_after_upload.")
 
 
 def save_history_snapshot(

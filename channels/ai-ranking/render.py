@@ -273,6 +273,9 @@ def validate_media(path):
     v,a=video[0],audio[0]
     if (v['width'],v['height'],v['codec_name'],int(v['nb_frames']))!=(1080,1920,'h264',DURATION*FPS):
         raise ValueError('Video validation failed')
+    if v.get('pix_fmt') != 'yuv420p' or any(
+            v.get(k) != 'bt709' for k in ('color_space', 'color_primaries', 'color_transfer')):
+        raise ValueError('Video must be yuv420p with BT.709 metadata')
     if (a['codec_name'],int(a['sample_rate']),a['channels'])!=('aac',48000,2):
         raise ValueError('Music encoding mismatch')
     for stream in (v,a):
@@ -310,7 +313,8 @@ def build_ffmpeg_cmd(selected_music, output_path):
         '-t',str(DURATION),
         '-pix_fmt','yuv420p',
         '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-color_range','tv',
-        '-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',
+        '-c:v','libx264','-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709',
+        '-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',
         str(output_path),
     ]
 

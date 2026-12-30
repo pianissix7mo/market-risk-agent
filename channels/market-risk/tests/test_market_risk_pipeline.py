@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import base64
+import subprocess
 import io
 import json
 import math
@@ -15,7 +15,6 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
 from googleapiclient.errors import HttpError
 
 CHANNEL_DIR = Path(__file__).resolve().parents[1]
@@ -717,43 +716,41 @@ class YouTubeUploadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "too long"):
                 youtube_upload.parse_metadata(meta)
 
-    def test_github_api_retries_transient_503(self) -> None:
-        bad = mock.Mock(status_code=503, content=b"")
-        good = mock.Mock(status_code=200, content=b'{"ok": true}')
-        good.json.return_value = {"ok": True}
-        with mock.patch.dict(
-            os.environ,
-            {"GITHUB_TOKEN": "tok", "GITHUB_REPOSITORY": "owner/repo"},
-            clear=False,
-        ):
-            with mock.patch.object(youtube_upload.requests, "request", side_effect=[bad, good]) as req:
-                with mock.patch.object(youtube_upload.time, "sleep"):
-                    res = youtube_upload._github_api("GET", "contents/upload_state.json")
-        self.assertEqual(res, {"ok": True})
-        self.assertEqual(req.call_count, 2)
+    def test_git_fetch_retries_transient_503(self):
+        sync = youtube_upload.state_sync
+        bad = subprocess.CompletedProcess([], 1, "", "HTTP 503")
+        good = subprocess.CompletedProcess([], 0, "", "")
+        with (mock.patch.object(sync, "_run_git", side_effect=[bad, good]) as run,
+              mock.patch.object(sync.time, "sleep") as sleep):
+            sync._fetch_branch_with_retry(Path("."), "upload-state")
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once()
 
-    def test_update_upload_state_entry_reconciles_409_conflict(self) -> None:
-        conflict_resp = mock.Mock(status_code=409)
-        conflict_err = requests.HTTPError("409 Conflict", response=conflict_resp)
-        fresh_state = {"version": 1, "uploads": {"other:2026-11-29": {"status": "confirmed"}}}
+    def test_update_upload_state_entry_reconciles_409_conflict(self):
+        sync = youtube_upload.state_sync
+        real_git = sync._run_git
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "--bare", tmp], check=True, capture_output=True)
+            failed = False
 
-        with mock.patch.object(
-            youtube_upload, "save_upload_state", side_effect=[conflict_err, "new-sha-2"]
-        ) as save_mock:
-            with mock.patch.object(
-                youtube_upload, "load_upload_state", return_value=(fresh_state, "fresh-sha")
-            ):
+            def race(args, *a, **kwargs):
+                nonlocal failed
+                if args[0] == "push" and not failed:
+                    failed = True
+                    sync.update_json_file("state/market-risk.json", lambda _: {
+                        "uploads": {"other": {"status": "confirmed"}}}, "other", remote_url=tmp)
+                    return subprocess.CompletedProcess(args, 1, "", "HTTP 409")
+                return real_git(args, *a, **kwargs)
+
+            with (mock.patch.object(sync, "resolve_remote_and_auth", return_value=(tmp, None)),
+                  mock.patch.object(sync, "_run_git", side_effect=race),
+                  mock.patch.object(sync, "time") as clock):
                 state, sha = youtube_upload.update_upload_state_entry(
-                    {"version": 1, "uploads": {}},
-                    "stale-sha",
-                    "finance:2026-11-30",
-                    {"status": "confirmed", "video_id": "abc123"},
-                    "Confirm",
-                )
-        self.assertEqual(sha, "new-sha-2")
-        self.assertEqual(save_mock.call_count, 2)
-        self.assertIn("other:2026-11-29", state["uploads"])
-        self.assertEqual(state["uploads"]["finance:2026-11-30"]["video_id"], "abc123")
+                    "finance:2026-11-30", {"status": "confirmed", "video_id": "abc123"}, "Confirm")
+            clock.sleep.assert_called_once()
+            self.assertTrue(sha)
+            self.assertIn("other", state["uploads"])
+            self.assertEqual(state["uploads"]["finance:2026-11-30"]["video_id"], "abc123")
 
     def test_check_upload_ledger_handles_new_confirmed_and_pending(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -792,30 +789,16 @@ class YouTubeUploadTests(unittest.TestCase):
             "version": 1,
             "uploads": {"finance:2026-12-23": {"status": "confirmed", "video_id": "old123"}},
         }
-        encoded = base64.b64encode(json.dumps(legacy_payload).encode("utf-8")).decode("ascii")
-
-        def fake_api(method, path, **kwargs):
-            if path.startswith("contents/state/market-risk.json"):
-                return None
-            if path.startswith("contents/upload_state.json"):
-                return {"content": encoded, "sha": "legacy-sha"}
-            return None
-
-        with mock.patch.object(youtube_upload, "_ensure_upload_state_branch"):
-            with mock.patch.object(youtube_upload, "_github_api", side_effect=fake_api) as api_mock:
-                state, sha = youtube_upload.load_upload_state("market-risk")
+        sync = youtube_upload.state_sync
+        with mock.patch.object(sync, "read_json_file", return_value=(legacy_payload, None)) as read:
+            state, sha = youtube_upload.load_upload_state("market-risk")
+            read.assert_called_once_with("state/market-risk.json", branch=youtube_upload.UPLOAD_STATE_BRANCH,
+                                         fallback_rel_path="upload_state.json")
         self.assertIsNone(sha)
-        self.assertEqual(state["uploads"]["finance:2026-12-23"]["video_id"], "old123")
-        self.assertEqual(api_mock.call_count, 2)
-
-        # A new 3rd channel must not inherit legacy market-risk records.
-        with mock.patch.object(youtube_upload, "_ensure_upload_state_branch"):
-            with mock.patch.object(youtube_upload, "_github_api", return_value=None) as api_mock:
-                other_state, other_sha = youtube_upload.load_upload_state("crypto-pulse")
-        self.assertEqual(other_state, {"version": 1, "uploads": {}})
-        self.assertIsNone(other_sha)
-        self.assertEqual(api_mock.call_count, 1)
-        self.assertIn("state/crypto-pulse.json", api_mock.call_args.args[1])
+        self.assertEqual(state, legacy_payload)
+        with mock.patch.object(sync, "read_json_file", return_value=(None, None)) as read:
+            self.assertEqual(youtube_upload.load_upload_state("crypto-pulse"), ({"version": 1, "uploads": {}}, None))
+            self.assertIsNone(read.call_args.kwargs["fallback_rel_path"])
 
     def test_check_upload_ledger_matches_legacy_finance_alias(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -833,31 +816,14 @@ class YouTubeUploadTests(unittest.TestCase):
         self.assertEqual(summary["video_id"], "legacyvid")
 
     def test_ensure_upload_state_branch_creates_minimal_orphan_when_missing(self) -> None:
-        calls: list[tuple[str, str, dict | None]] = []
-
-        def fake_api(method, path, *, json_body=None, allow_404=False, **kwargs):
-            calls.append((method, path, json_body))
-            if method == "GET" and path.startswith("git/ref/heads/"):
-                return None
-            if method == "POST" and path == "git/blobs":
-                return {"sha": "blob-sha"}
-            if method == "POST" and path == "git/trees":
-                return {"sha": "tree-sha"}
-            if method == "POST" and path == "git/commits":
-                return {"sha": "commit-sha"}
-            if method == "POST" and path == "git/refs":
-                return {"ref": "refs/heads/upload-state"}
-            raise AssertionError(f"Unexpected call: {method} {path}")
-
-        with mock.patch.object(youtube_upload, "_github_api", side_effect=fake_api):
-            youtube_upload._ensure_upload_state_branch()
-
-        commit_calls = [body for m, p, body in calls if m == "POST" and p == "git/commits"]
-        self.assertEqual(len(commit_calls), 1)
-        self.assertEqual(commit_calls[0]["parents"], [])
-        tree_calls = [body for m, p, body in calls if m == "POST" and p == "git/trees"]
-        self.assertNotIn("base_tree", tree_calls[0])
-        self.assertEqual([item["path"] for item in tree_calls[0]["tree"]], ["README.md"])
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "--bare", tmp], check=True, capture_output=True)
+            youtube_upload.state_sync.update_json_file(
+                "state/market-risk.json", lambda _: {"uploads": {}}, "init", remote_url=tmp)
+            def git(*args):
+                return subprocess.check_output(["git", "-C", tmp, *args], text=True).strip()
+            self.assertEqual(git("log", "-1", "--format=%P", "upload-state"), "")
+            self.assertEqual(git("ls-tree", "-r", "--name-only", "upload-state"), "state/market-risk.json")
 
     @mock.patch.object(youtube_upload, "verify_expected_channel", return_value="UC_TEST")
     def _run_main_with_upload_error(self, exc: BaseException, verify):
@@ -874,9 +840,10 @@ class YouTubeUploadTests(unittest.TestCase):
             )
             saved_states: list[dict] = []
 
-            def fake_save(state, sha, message, *, channel=youtube_upload.DEFAULT_CHANNEL):
+            def fake_save(path, updater, message, **kwargs):
+                state = updater(saved_states[-1] if saved_states else None)
                 saved_states.append(json.loads(json.dumps(state)))
-                return f"sha-{len(saved_states)}"
+                return state, f"sha-{len(saved_states)}"
 
             with mock.patch.object(youtube_upload, "inspect_short_format"):
                 with mock.patch.object(youtube_upload, "build_youtube_client", return_value=mock.Mock()):
@@ -885,7 +852,7 @@ class YouTubeUploadTests(unittest.TestCase):
                         "load_upload_state",
                         return_value=({"version": 1, "uploads": {}}, None),
                     ):
-                        with mock.patch.object(youtube_upload, "save_upload_state", side_effect=fake_save):
+                        with mock.patch.object(youtube_upload.state_sync, "update_json_file", side_effect=fake_save):
                             with mock.patch.object(youtube_upload, "upload_video", side_effect=exc):
                                 with self.assertRaises(type(exc)):
                                     youtube_upload.main(

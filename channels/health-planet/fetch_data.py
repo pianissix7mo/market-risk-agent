@@ -2123,14 +2123,7 @@ def record_history_item(
         )
         return existing
 
-    active_store = store or history_store.HistoryStore(CHANNEL_SLUG, ttl_days=None)
-    return active_store.record(
-        item_id,
-        meta=meta,
-        permanent=True,
-        message=commit_msg,
-        now=ref_now,
-    )
+    raise ValueError("Local history_file required. For publication use stage_pending_records and commit_after_upload.")
 
 
 # ---------------------------------------------------------------------------

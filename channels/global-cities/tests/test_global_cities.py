@@ -229,11 +229,12 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(data["temperature_extremes"]["hottest_top3"][0]["badge"], "连霸 2 天")
         store = mock.Mock()
         store.contains.return_value = False
-        receipt = dict(state_channel="global-cities", video_id="v", market_date=data["market_date"], status="confirmed")
+        receipt = fetch_data.history_store.build_upload_receipt(
+            channel="global-cities", video_id="v", market_date=data["market_date"])
         with self.assertRaises(ValueError):
             fetch_data.record_confirmed(store, dict(data, source_mode="demo"), receipt)
         fetch_data.record_confirmed(store, data, receipt)
-        store.record.assert_called_once_with(data["market_date"], meta=data["snapshot"])
+        store.record.assert_called_once_with(data["market_date"], meta=data["snapshot"], date_toronto=data["market_date"])
 
     def test_seven_cli_editions_and_actual_layout(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
@@ -617,7 +618,7 @@ class RendererAttributionAndContractTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload

@@ -204,6 +204,8 @@ def encode_frames_with_music(
     ``duration_seconds`` to strictly maintain 16.0s duration with 0.3s fade-in,
     0.8s fade-out, and volume balancing.
     """
+    if duration_seconds != 16:
+        raise ValueError("Shorts must be exactly 16 seconds")
     expected = fps * duration_seconds
     suffix = Path(frame_pattern).suffix or ".jpg"
     found = len(list(frames_dir.glob(f"*{suffix}")))
@@ -239,6 +241,8 @@ def encode_frames_with_music(
         "1:a:0",
         "-c:v",
         "libx264",
+        "-x264-params",
+        "colorprim=bt709:transfer=bt709:colormatrix=bt709",
         "-profile:v",
         "baseline",
         "-level:v",

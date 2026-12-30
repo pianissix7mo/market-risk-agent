@@ -22,6 +22,7 @@ import requests
 
 import fetch_data
 import generate_short
+from shared.tests.publication import publish_fixture
 from shared import history_store, video_utils, youtube_upload
 
 FIXED_NOW = datetime(2026, 12, 30, 3, 15, 0, tzinfo=timezone.utc)
@@ -609,7 +610,7 @@ class HistoryStorePersistenceTests(unittest.TestCase):
             )
             self.assertEqual(payload_day1["asteroid"]["closest"]["designation"], "2026 X1")
             self.assertIsNone(payload_day1["solar_weather"]["solar_wind"]["delta_24h_km_s"])
-            fetch_data.save_history_snapshot(payload_day1, store=store, now=day1_now)
+            publish_fixture(fetch_data, payload_day1, store, day1_now)
 
             # Same-day re-run must remain idempotent (must NOT deduplicate against Day 1's own entry)
             history_day1_retry = fetch_data.load_history(store=store, now=day1_now)
@@ -912,7 +913,7 @@ class RendererMetadataAndContractTests(unittest.TestCase):
                             return_value=({"version": 1, "uploads": {}}, None),
                         ):
                             with mock.patch.object(
-                                youtube_upload, "save_upload_state", return_value="sha-ok"
+                                youtube_upload, "update_upload_state_entry", return_value=({}, "sha-ok")
                             ) as save_mock:
                                 with mock.patch.object(
                                     youtube_upload, "upload_video", side_effect=fake_upload
