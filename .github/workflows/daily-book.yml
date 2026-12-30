@@ -1,0 +1,231 @@
+name: Daily Book Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "Use synthetic offline book fixture and skip YouTube upload"
+        type: boolean
+        required: false
+        default: false
+      skip_if_delivered:
+        description: "Skip if Daily Book Short was already confirmed in upload-state for today"
+        type: boolean
+        required: false
+        default: false
+      mode:
+        description: "Schedule mode override (auto = Mon-Sat 1 book / Sun Top 5)"
+        type: choice
+        required: false
+        default: auto
+        options:
+          - auto
+          - daily
+          - sunday
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: daily-book-short
+  cancel-in-progress: false
+
+jobs:
+  generate-short:
+    environment: daily-book
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: channels/daily-book/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r channels/daily-book/requirements.txt
+
+      - name: Add Monorepo paths to PYTHONPATH
+        run: echo "PYTHONPATH=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/daily-book" >> "$GITHUB_ENV"
+
+      - name: Validate Python sources
+        run: |
+          python -m py_compile \
+            shared/state_sync.py \
+            shared/http_utils.py \
+            shared/history_store.py \
+            shared/video_utils.py \
+            shared/youtube_upload.py \
+            channels/daily-book/fetch_data.py \
+            channels/daily-book/generate_short.py
+
+      - name: Fetch dual-source trending books (Apple Books RSS/Lookup + Open Library) & 180-day dedup
+        env:
+          DEMO_MODE: ${{ inputs.demo }}
+          BOOK_MODE: ${{ inputs.mode }}
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode_arg="${BOOK_MODE:-auto}"
+          if [ "$DEMO_MODE" = "true" ]; then
+            python -u channels/daily-book/fetch_data.py --demo --mode "$mode_arg"
+          else
+            python -u channels/daily-book/fetch_data.py --mode "$mode_arg"
+          fi
+
+      - name: Validate latest_data.json and quality gate
+        run: |
+          python -m json.tool channels/daily-book/output/latest_data.json > /dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("channels/daily-book/output/latest_data.json").read_text(encoding="utf-8"))
+          assert data.get("channel") == "daily-book", data
+          assert data.get("market_date"), data
+          mode = data.get("mode")
+          assert mode in {"daily_book", "weekly_top5"}, data
+          gate = data.get("quality_gate") or {}
+          assert gate.get("status") == "pass", gate
+          books = data.get("books") or []
+          expected_min = 1 if mode == "daily_book" else 5
+          assert len(books) >= expected_min, f"Expected >= {expected_min} books for mode={mode}, got {len(books)}"
+          for item in books:
+              assert str(item.get("title", "")).strip(), item
+              assert str(item.get("author", "")).strip(), item
+              assert str(item.get("source_label", "")).strip(), item
+              assert str(item.get("summary", "")).strip(), item
+              assert str(item.get("cover_image_url", "")).strip(), item
+              assert item.get("cover_verified") is True, item
+              if item.get("source_family") == "open_library":
+                  assert "default=false" in str(item.get("cover_image_url", "")), item
+              assert item.get("delta_direction") in {"up", "down", "flat", "new"}, item
+          featured = data.get("featured_book") or books[0]
+          print(
+              f"Validated daily-book JSON (mode={mode}, books={len(books)}, "
+              f"lead={featured['title']!r} [{featured.get('chart_badge')}], "
+              f"dedup_skipped={gate.get('dedup_skipped_count', 0)}, "
+              f"cover_fallbacks={gate.get('cover_fallback_count', 0)}, gate=pass)."
+          )
+          PY
+
+      - name: Check upload ledger for market_date
+        id: upload-check
+        if: inputs.demo != true
+        env:
+          UPLOAD_STATE_CHANNEL: daily-book
+          YOUTUBE_CHANNEL_KEY: daily-book
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          summary="$(python shared/youtube_upload.py --check-only --channel daily-book --data-path channels/daily-book/output/latest_data.json)"
+          echo "Upload ledger check: $summary"
+          status="$(python - "$summary" <<'PY'
+          import json, sys
+          print(json.loads(sys.argv[1])["status"])
+          PY
+          )"
+          if [ "$status" = "confirmed" ] && [ "$SKIP_IF_DELIVERED" = "true" ]; then
+            echo "Market date already confirmed in upload-state; skipping redundant render and upload."
+            echo "already_delivered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_delivered=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ensure system media tools
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        shell: bash
+        run: |
+          packages=()
+          command -v ffmpeg >/dev/null 2>&1 || packages+=(ffmpeg)
+          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Serif CJK"; then
+            packages+=(fonts-noto-cjk)
+          fi
+          if (( ${#packages[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          else
+            echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            python -m playwright install --with-deps chromium
+          fi
+
+      - name: Render cards, metadata, and 16-second Short
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        run: |
+          rm -rf channels/daily-book/output/media
+          mkdir -p channels/daily-book/output/media
+          python -u channels/daily-book/generate_short.py \
+            --input channels/daily-book/output/latest_data.json \
+            --output-dir channels/daily-book/output/media
+          test -s channels/daily-book/output/media/title_description.txt
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-book-failure-debug-${{ github.run_id }}
+          path: channels/daily-book/output/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload rendered media artifact
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-book-media-${{ github.run_number }}
+          path: |
+            channels/daily-book/output/latest_data.json
+            channels/daily-book/output/media/*.png
+            channels/daily-book/output/media/*.mp4
+            channels/daily-book/output/media/title_description.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Short to YouTube
+        if: inputs.demo != true && steps.upload-check.outputs.already_delivered != 'true'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.DAILY_BOOK_REFRESH_TOKEN || secrets.YOUTUBE_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.EXPECTED_YOUTUBE_CHANNEL_ID || vars.DAILY_BOOK_CHANNEL_ID || '' }}
+          YOUTUBE_PRIVACY_STATUS: public
+          UPLOAD_STATE_CHANNEL: daily-book
+          YOUTUBE_CHANNEL_KEY: daily-book
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
+            echo "::error::Missing EXPECTED_YOUTUBE_CHANNEL_ID. Configure vars.EXPECTED_YOUTUBE_CHANNEL_ID inside GitHub Environment 'daily-book' (or vars.DAILY_BOOK_CHANNEL_ID) to prevent cross-channel uploads."
+            exit 1
+          fi
+          python -u shared/youtube_upload.py \
+            --channel daily-book \
+            --data-path channels/daily-book/output/latest_data.json \
+            --media-dir channels/daily-book/output/media \
+            --receipt-path channels/daily-book/output/upload_receipt.json \
+            --video-glob "Daily Book *.mp4" \
+            --category-id "27" \
+            --tags "Shorts,一日一书,每日好书,书单推荐,畅销书榜,阅读打卡,AppleBooks,OpenLibrary"

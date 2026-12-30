@@ -11,6 +11,7 @@ on:
       - "channels/space-archive/**"
       - "channels/world-anomalies/**"
       - "channels/global-cities/**"
+      - "channels/daily-book/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
@@ -18,6 +19,7 @@ on:
       - ".github/workflows/space-archive.yml"
       - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/global-cities.yml"
+      - ".github/workflows/daily-book.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
   push:
@@ -30,6 +32,7 @@ on:
       - "channels/space-archive/**"
       - "channels/world-anomalies/**"
       - "channels/global-cities/**"
+      - "channels/daily-book/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
@@ -37,6 +40,7 @@ on:
       - ".github/workflows/space-archive.yml"
       - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/global-cities.yml"
+      - ".github/workflows/daily-book.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
 
@@ -81,7 +85,9 @@ jobs:
             channels/world-anomalies/generate_short.py \
             channels/global-cities/build_cities.py \
             channels/global-cities/fetch_data.py \
-            channels/global-cities/generate_short.py
+            channels/global-cities/generate_short.py \
+            channels/daily-book/fetch_data.py \
+            channels/daily-book/generate_short.py
 
       - name: Ensure ffmpeg for offline media tests
         run: |
@@ -106,6 +112,8 @@ jobs:
             python -m unittest discover -s channels/world-anomalies/tests -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/global-cities" \
             python -m unittest discover -s channels/global-cities/tests -v
+          PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/daily-book" \
+            python -m unittest discover -s channels/daily-book/tests -v
 
       - name: Run lightweight upstream invariants
         env:

@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      daily_book_demo:
+        description: "Run Daily Book Short in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -64,6 +69,7 @@ jobs:
           SPACE_ARCHIVE_DEMO: ${{ inputs.space_archive_demo }}
           WORLD_ANOMALIES_DEMO: ${{ inputs.world_anomalies_demo }}
           GLOBAL_CITIES_DEMO: ${{ inputs.global_cities_demo }}
+          DAILY_BOOK_DEMO: ${{ inputs.daily_book_demo }}
           DISPATCH_STAGGER_SECONDS: "10"
         shell: bash
         run: |
@@ -76,6 +82,7 @@ jobs:
           space_archive_demo="${SPACE_ARCHIVE_DEMO:-false}"
           world_anomalies_demo="${WORLD_ANOMALIES_DEMO:-false}"
           global_cities_demo="${GLOBAL_CITIES_DEMO:-false}"
+          daily_book_demo="${DAILY_BOOK_DEMO:-false}"
           stagger="${DISPATCH_STAGGER_SECONDS:-10}"
 
           dispatched=0
@@ -139,7 +146,13 @@ jobs:
             -f "inputs[demo]=${global_cities_demo}" \
             -f "inputs[skip_if_delivered]=${skip}"
 
-          # Future channels (8..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
+          # 8. Daily Book / 一日一书 (daily, Mon-Sun; Mon-Sat 1 book + Sun Top 5; upload-state deduplicates per Toronto date)
+          echo "Queueing daily-book.yml (demo=${daily_book_demo}, skip_if_delivered=${skip})..."
+          dispatch_workflow "daily-book.yml" \
+            -f "inputs[demo]=${daily_book_demo}" \
+            -f "inputs[skip_if_delivered]=${skip}"
+
+          # Future channel (9): append `dispatch_workflow "<channel>.yml" ...` calls here.
           # Each dispatch after the first automatically staggers by DISPATCH_STAGGER_SECONDS (10s).
 
           exit "$failed"

@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 7 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 8 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -69,6 +69,12 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  daily-book/                    # 频道 8：一日一书 · 双源 Trending Books 温暖复古书房风（周一~周六 1 本新书 + 周日 Top 5，180 天去重）
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -79,6 +85,7 @@ channels/
   space-archive.yml              # 宇宙档案工作流（独立 Environment space-archive，由 publish-all.yml 每日触发）
   world-anomalies.yml            # 世界异常档案工作流（独立 Environment world-anomalies，由 publish-all.yml 每日触发）
   global-cities.yml              # 全球城市档案工作流（独立 Environment global-cities，由 publish-all.yml 每日触发）
+  daily-book.yml                 # 一日一书工作流（独立 Environment daily-book，由 publish-all.yml 每日触发）
   validate.yml                   # shared 与各频道的 PR/push 离线校验与契约测试
 ```
 
@@ -93,9 +100,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）、`world-anomalies.yml`（`demo=false`）与 `global-cities.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml` 与 `global-cities.yml`；
-  - 各频道独立运行、互不影响；未来接入第 8–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）、`world-anomalies.yml`（`demo=false`）、`global-cities.yml`（`demo=false`）与 `daily-book.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml`、`global-cities.yml` 与 `daily-book.yml`；
+  - 各频道独立运行、互不影响；未来接入第 9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -191,7 +198,21 @@ channels/
 
 ---
 
-## 如何新增第 8–9 个频道与一键绑定 YouTube
+## 频道 8：一日一书（Daily Book · 双源热门好书每日精选 & 周日书单 Top 5）
+
+位于 `channels/daily-book/`，每日聚合免费免 Key 双源图书榜单，生成 16 秒温暖复古书房风（深胡桃木/墨绿底 + 暖金描边 + 居中高清立体书封投影缓慢缩放动效 + 顶部榜单数据徽章）9:16 中文 Short：
+
+- **双源免 Key 抓取与高清封面**：
+  - **Apple Books 官方畅销/热读 RSS + iTunes Lookup**（台湾/香港中文书主力，美国付费榜补充）：抓取实时榜单并调用 `itunes.apple.com/lookup` 补齐简介、评分、分类与高清封面（`100x100bb` 升级至 `600x600bb`）；
+  - **Open Library 官方全球飙升榜**：抓取 `trending/daily.json?limit=25`（可选 `search.json` 获取 `trending_z_score`），封面强制带 `?default=false` 杜绝 1×1 透明占位图。
+- **周一~周六 vs 周日双模式 + 180 天去重**：
+  - **周一~周六（「今日飙升 1 本书」）**：跳过 `upload-state` 分支 `history/daily-book.json` 近 180 天已推荐书 ID，综合中文榜单排名与昨日快照飙升幅度选出 1 本未推新书；
+  - **周日（「本周热门书单 Top 5」）**：综合本周快照与中文/全球实时榜生成 5 本热门书单卡（带缩略立体封面与排名升降）。
+- **质量闸门（fail-closed）与音频回退**：强制校验书名、作者、来源榜单及高清封面可访问性（遇到 404 或坏图自动顺延下一本候选）；`.github/workflows/daily-book.yml` 绑定 GitHub Environment `daily-book` 与独立 `concurrency.group`（`daily-book-short`），由 `publish-all.yml` 每日派发；音频优先加载 `shared/assets/audio/daily_book_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
+
+---
+
+## 如何新增第 9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
@@ -298,4 +319,17 @@ PYTHONPATH=".:channels/global-cities" python channels/global-cities/fetch_data.p
 PYTHONPATH=".:channels/global-cities" python channels/global-cities/generate_short.py \
   --input channels/global-cities/output/latest_data.json \
   --output-dir channels/global-cities/output/media
+```
+
+### 一日一书（Daily Book）频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/daily-book/requirements.txt
+PYTHONPATH=".:channels/daily-book" python -m unittest discover -s channels/daily-book/tests -v
+
+# 离线 Demo（支持 --mode daily 或 --mode sunday）或真实 Apple Books + Open Library 抓取并渲染 16 秒 Short
+PYTHONPATH=".:channels/daily-book" python channels/daily-book/fetch_data.py --demo
+PYTHONPATH=".:channels/daily-book" python channels/daily-book/generate_short.py \
+  --input channels/daily-book/output/latest_data.json \
+  --output-dir channels/daily-book/output/media
 ```
