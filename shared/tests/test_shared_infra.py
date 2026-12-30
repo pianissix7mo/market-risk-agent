@@ -422,24 +422,27 @@ class YouTubeChannelLockTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "channel ID mismatch"):
                     youtube_upload.verify_expected_channel(yt)
 
-    def test_verify_expected_channel_unset_warns_and_skips_api_call(self) -> None:
-        for env_val in (None, "   "):
-            yt = self._mock_youtube_client([{"id": "UC_ANY"}])
-            patched_env = os.environ.copy()
-            if env_val is None:
-                patched_env.pop("EXPECTED_YOUTUBE_CHANNEL_ID", None)
+    def test_verify_expected_channel_missing_or_conflicting_id_fails_closed(self):
+        yt = self._mock_youtube_client([{"id": "UC_ANY"}])
+        for env in ({}, {"EXPECTED_YOUTUBE_CHANNEL_ID": " "}, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_OTHER"}):
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(RuntimeError, "EXPECTED_YOUTUBE_CHANNEL_ID"):
+                    youtube_upload.verify_expected_channel(yt, "UC_ANY")
+        yt.channels.assert_not_called()
+
+    @mock.patch.object(youtube_upload, "MediaFileUpload")
+    def test_upload_response_must_match_verified_channel_and_privacy(self, media):
+        yt = mock.Mock()
+        request = yt.videos.return_value.insert.return_value
+        for channel, privacy in [("other", "public"), ("right", "private"), (None, None), ("right", "public")]:
+            response = {"id": "video", "snippet": {"channelId": channel}, "status": {"privacyStatus": privacy}}
+            request.next_chunk.return_value = (None, response)
+            args = (yt, Path("test.mp4"), "title", "description", "public")
+            if channel == "right" and privacy == "public":
+                self.assertEqual(youtube_upload.upload_video(*args, expected_channel_id="right"), "video")
             else:
-                patched_env["EXPECTED_YOUTUBE_CHANNEL_ID"] = env_val
-
-            stderr_buf = io.StringIO()
-            with mock.patch.dict(os.environ, patched_env, clear=True):
-                with redirect_stderr(stderr_buf):
-                    result = youtube_upload.verify_expected_channel(yt)
-
-            self.assertIsNone(result)
-            self.assertIn("WARNING", stderr_buf.getvalue())
-            self.assertIn("EXPECTED_YOUTUBE_CHANNEL_ID", stderr_buf.getvalue())
-            yt.channels.assert_not_called()
+                with self.assertRaisesRegex(RuntimeError, "channelId=.*privacyStatus="):
+                    youtube_upload.upload_video(*args, expected_channel_id="right")
 
     def _prepare_upload_fixture(self, root: Path) -> tuple[Path, Path]:
         data_path = root / "latest_data.json"
@@ -528,40 +531,22 @@ class YouTubeChannelLockTests(unittest.TestCase):
 
             self.assertEqual(events, ["verify_channel", "save:pending", "upload", "save:confirmed"])
 
-    def test_main_warns_and_allows_upload_when_expected_channel_unset(self) -> None:
+    def test_missing_expected_channel_stops_before_pending(self):
         with tempfile.TemporaryDirectory() as tmp:
             data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
-            yt = self._mock_youtube_client([{"id": "UC_ANY"}])
-            patched_env = os.environ.copy()
-            patched_env.pop("EXPECTED_YOUTUBE_CHANNEL_ID", None)
-            stderr_buf = io.StringIO()
-
-            with mock.patch.dict(os.environ, patched_env, clear=True):
-                with mock.patch.object(youtube_upload, "inspect_short_format"):
-                    with mock.patch.object(youtube_upload, "build_youtube_client", return_value=yt):
-                        with mock.patch.object(
-                            youtube_upload,
-                            "load_upload_state",
-                            return_value=({"version": 1, "uploads": {}}, None),
-                        ):
-                            with mock.patch.object(youtube_upload, "save_upload_state", return_value="sha-1") as save_mock:
-                                with mock.patch.object(youtube_upload, "upload_video", return_value="vid-legacy") as upload_mock:
-                                    with redirect_stderr(stderr_buf):
-                                        youtube_upload.main(
-                                            [
-                                                "--channel",
-                                                "market-risk",
-                                                "--data-path",
-                                                str(data_path),
-                                                "--media-dir",
-                                                str(media_dir),
-                                            ]
-                                        )
-
-            self.assertIn("WARNING", stderr_buf.getvalue())
-            yt.channels.assert_not_called()
-            self.assertEqual(save_mock.call_count, 2)
-            upload_mock.assert_called_once()
+            with (
+                mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": ""}),
+                mock.patch.object(youtube_upload, "inspect_short_format"),
+                mock.patch.object(youtube_upload, "build_youtube_client"),
+                mock.patch.object(youtube_upload, "load_upload_state", return_value=({"uploads": {}}, None)),
+                mock.patch.object(youtube_upload, "save_upload_state") as save,
+                mock.patch.object(youtube_upload, "upload_video") as upload,
+                self.assertRaisesRegex(RuntimeError, "EXPECTED_YOUTUBE_CHANNEL_ID"),
+            ):
+                youtube_upload.main(["--channel", "market-risk", "--data-path", str(data_path),
+                                     "--media-dir", str(media_dir)])
+            save.assert_not_called()
+            upload.assert_not_called()
 
     def test_save_upload_state_delegates_to_state_sync_write_json_file(self) -> None:
         payload = {"version": 1, "uploads": {"ch4:2026-12-30": {"status": "confirmed"}}}

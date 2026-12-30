@@ -213,6 +213,10 @@ _REGION_ZH_RULES: tuple[tuple[str, str], ...] = (
     ("colombia", "哥伦比亚"),
     ("argentina", "阿根廷"),
     ("bolivia", "玻利维亚"),
+    ("albania", "阿尔巴尼亚"),
+    ("baja california sur", "南下加利福尼亚州"),
+    ("baja california", "下加利福尼亚州"),
+    ("new mexico", "美国新墨西哥"),
     ("mexico", "墨西哥"),
     ("guatemala", "危地马拉"),
     ("nicaragua", "尼加拉瓜"),
@@ -226,7 +230,6 @@ _REGION_ZH_RULES: tuple[tuple[str, str], ...] = (
     ("texas", "美国得州"),
     ("arizona", "美国亚利桑那"),
     ("colorado", "美国科罗拉多"),
-    ("new mexico", "美国新墨西哥"),
     ("montana", "美国蒙大拿"),
     ("idaho", "美国爱达荷"),
     ("utah", "美国犹他"),
@@ -339,7 +342,7 @@ def format_coords(lat: float, lon: float) -> str:
 def _match_region_zh(text: str) -> str | None:
     lowered = text.lower()
     for needle, zh in _REGION_ZH_RULES:
-        if needle in lowered:
+        if re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", lowered):
             return zh
     return None
 
@@ -782,6 +785,13 @@ def parse_eonet_events(
                     matched_cats.append(resolved)
                     seen_cat_ids.add(resolved["id"])
 
+        if "wildfires" in seen_cat_ids and re.search(
+            r"\b(?:rx|(?:prescribed|controlled|planned|agricultural|agriculture|crop|stubble|field)"
+            r"[\s-]+(?:fires?|burns?|burning))\b",
+            _clean_text(ev.get("title")), re.I,
+        ):
+            matched_cats = [cat for cat in matched_cats if cat["id"] != "wildfires"]
+
         if not matched_cats:
             other_count += 1
             continue
@@ -820,15 +830,6 @@ def parse_eonet_events(
         updated_utc = latest_dt.isoformat(timespec="seconds") if latest_dt else ""
         updated_label = latest_dt.strftime("%m/%d UTC") if latest_dt else "近期活跃"
 
-        is_prescribed = bool(
-            primary_cat["id"] == "wildfires"
-            and (
-                "prescribed fire" in title_raw.lower()
-                or " rx " in f" {title_raw.lower()} "
-                or title_raw.lower().endswith(" rx")
-            )
-        )
-
         tracked_candidates.append(
             {
                 "id": _clean_text(ev.get("id")) or f"eonet-{idx}",
@@ -847,7 +848,6 @@ def parse_eonet_events(
                 "magnitude_unit": mag_unit or None,
                 "_sort_dt": latest_dt or epoch_min,
                 "_priority": int(primary_cat["priority"]),
-                "_is_prescribed": is_prescribed,
             }
         )
 
@@ -856,7 +856,7 @@ def parse_eonet_events(
         raise ValueError("NASA EONET payload contains no open tracked anomaly events")
 
     # Pick 2-3 most recently updated typical events:
-    # Step 1: pick the single freshest typical (preferring non-prescribed-fire) event
+    # Step 1: pick the single freshest typical event
     # per represented category so viewers see cross-hazard breadth.
     by_category: dict[str, list[dict[str, Any]]] = {}
     for cand in tracked_candidates:
@@ -865,14 +865,14 @@ def parse_eonet_events(
     representatives: list[dict[str, Any]] = []
     for cat_id, items in by_category.items():
         items.sort(
-            key=lambda x: (not x["_is_prescribed"], x["_sort_dt"], x["_priority"], x["id"]),
+            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
             reverse=True,
         )
         representatives.append(items[0])
 
     # Sort category representatives by recency first, then hazard priority
     representatives.sort(
-        key=lambda x: (not x["_is_prescribed"], x["_sort_dt"], x["_priority"], x["id"]),
+        key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
         reverse=True,
     )
 
@@ -881,7 +881,7 @@ def parse_eonet_events(
         chosen_ids = {ev["id"] for ev in featured}
         remaining = [ev for ev in tracked_candidates if ev["id"] not in chosen_ids]
         remaining.sort(
-            key=lambda x: (not x["_is_prescribed"], x["_sort_dt"], x["_priority"], x["id"]),
+            key=lambda x: (x["_sort_dt"], x["_priority"], x["id"]),
             reverse=True,
         )
         for ev in remaining:

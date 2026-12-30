@@ -669,6 +669,9 @@ def classify_event_domain(event: dict[str, Any]) -> tuple[bool, str | None, str]
             return True, "地缘政经", "crypto_policy"
         return False, None, "crypto_speculation"
 
+    if re.search(r"\btariffs?\b|关税", " ".join([combined, *tags]), re.I):
+        return True, "关税贸易", "tariff"
+
     # Positive domain classification (tag priority, then text regex fallback)
     for category, cat_tags in CATEGORY_TAGS.items():
         if tags & cat_tags:
@@ -710,6 +713,7 @@ def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
             break
 
     if yes_index is not None:
+        best_idx = yes_index
         prob = prices[yes_index]
         chosen_outcome = str(market.get("groupItemTitle") or "").strip() or "Yes"
         is_binary_yes_no = True
@@ -726,6 +730,10 @@ def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
         delta_ratio = parse_finite_float(raw_delta)
         if delta_ratio is None or abs(delta_ratio) > 1.0:
             raise ValueError(f"Invalid oneDayPriceChange: {raw_delta!r}")
+
+        # The feed quotes the first outcome. Only a binary complement is inferable.
+        if best_idx != 0:
+            delta_ratio = -delta_ratio if len(prices) == 2 else None
 
     market_vol24 = parse_finite_float(market.get("volume24hr"))
     if market_vol24 is None or market_vol24 < 0:
@@ -861,6 +869,23 @@ def _bilateral_zh(a: str, b: str) -> str:
     return f"{_country_zh(a)}与{_country_zh(b)}"
 
 
+_GAMBLING = re.compile(
+    r"\b(?:bets?|betting|wagers?|wagering|gambling|gamble|odds|casino|sportsbook)\b"
+    r"|博彩|赌博|赌盘|下注|押注|赔率|盘口", re.I,
+)
+_CONFLICT = re.compile(
+    r"\b(?:wars?|armed conflicts?|conflicts?|attacks?|air[ -]?strikes?|strikes?|invade[sd]?|"
+    r"invasions?|bomb(?:s|ing|ed)?|kill(?:s|ed|ing)?|assassinat(?:e|ed|ion)|missiles?|"
+    r"military|violence|violent|blockades?)\b|战争|冲突|空袭|袭击|入侵|轰炸|暗杀|军事|封锁", re.I,
+)
+
+
+def neutral_title(title: str) -> str:
+    title = _GAMBLING.sub(lambda m: "市场概率" if not m[0].isascii() else "probability", title)
+    title = re.sub(r"(?i)\btrade[ -]war\b", "trade tensions", title)
+    return _CONFLICT.sub(lambda m: "局势变化" if not m[0].isascii() else "tensions", title)
+
+
 def build_rule_title_zh(
     event_title: str,
     outcome_label: str = "",
@@ -872,7 +897,7 @@ def build_rule_title_zh(
     option = outcome_label.strip()
     if option.casefold() in {"yes", "no"} or option.casefold() in event_title.casefold():
         option = ""
-    return with_option(_rule_headline(event_title, option), event_title, option)
+    return truncate_title_zh(neutral_title(with_option(_rule_headline(event_title, option), event_title, option)))
 
 
 def _rule_headline(event_title: str, outcome: str) -> str:
@@ -935,15 +960,15 @@ def _rule_headline(event_title: str, outcome: str) -> str:
         target = _country_zh(m.group(1))
         until = _format_date_zh(outcome) if outcome else ""
         suffix = f"({until})" if until else ""
-        return truncate_title_zh(f"美国解除{target}封锁{suffix}")
+        return truncate_title_zh(f"美国放宽对{target}限制{suffix}")
 
     if "tariff" in title_l:
         target = ""
         for key, zh in (("china", "对华"), ("eu", "对欧"), ("europe", "对欧"), ("canada", "对加"), ("mexico", "对墨"), ("chip", "芯片"), ("semiconductor", "芯片")):
-            if key in title_l:
+            if re.search(rf"\b{key}s?\b", title_l):
                 target = zh
                 break
-        if "china" in title_l and "cut" in title_l or "lower" in title_l or "drop" in title_l:
+        if re.search(r"\b(?:cut|lower|drop)(?:s|ed|ing)?\b", title_l):
             return truncate_title_zh(f"美国下调{target}关税")
         if "supreme court" in title_l:
             return truncate_title_zh("美最高法裁决Trump关税")
@@ -963,9 +988,9 @@ def _rule_headline(event_title: str, outcome: str) -> str:
         if date_zh and prep in {"before", "by"} and not date_zh.endswith("前"):
             date_zh = f"{date_zh}前"
         if pair == "台海":
-            return truncate_title_zh(f"{date_zh}台海冲突风险" if date_zh else "台海冲突风险")
+            return truncate_title_zh(f"{date_zh}台海局势变化" if date_zh else "台海局势变化")
         prefix = f"{date_zh}" if date_zh and date_zh != timing else ""
-        return truncate_title_zh(f"{prefix}{pair}军事冲突风险")
+        return truncate_title_zh(f"{prefix}{pair}局势变化")
 
     # 8. Recession / Inflation / Shutdown
     if "recession" in title_l:
@@ -1268,12 +1293,12 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
         "id": str(event.get("id") or event.get("slug") or ""),
         "slug": str(event.get("slug") or ""),
         "category": category_zh,
-        "title_en": title_en,
+        "title_en": neutral_title(title_en),
         "title_zh": title_zh,
-        "group_item_title": primary["group_item_title"],
+        "group_item_title": neutral_title(primary["group_item_title"]),
         "market_id": primary["market_id"],
-        "question_en": primary["question"],
-        "outcome_label": outcome_for_title or primary["outcome_label"],
+        "question_en": neutral_title(primary["question"]),
+        "outcome_label": neutral_title(outcome_for_title or primary["outcome_label"]),
         "probability": prob,
         "probability_pct": round(prob * 100.0, 1),
         "probability_label": format_probability_pct(prob),
@@ -1283,7 +1308,8 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
         "volume_24hr": round(volume_24hr, 2),
         "volume_label": format_volume_usd(volume_24hr),
         "cluster_key": _topic_cluster_key(event),
-        "tags": sorted(extract_tag_slugs(event)),
+        "tags": sorted(tag for tag in extract_tag_slugs(event)
+                       if not _GAMBLING.search(tag) and not _CONFLICT.search(tag)),
     }
 
 
@@ -1463,6 +1489,9 @@ def build_daily_payload(
     history_store.prune_entries(recent, ttl_days=2, now=current)
     top_events = select_top_events(valid_records, recent=recent["entries"])
     top_events, llm_polished = maybe_polish_titles_with_llm(top_events)
+    if llm_polished:
+        for item in top_events:
+            item["title_zh"] = truncate_title_zh(neutral_title(item["title_zh"]))
 
     quality_gate = validate_quality_gate(
         top_events,
@@ -1480,7 +1509,7 @@ def build_daily_payload(
     return {
         "channel": "tech-pol-odds",
         "channel_name": "科技政经吐槽局",
-        "board_title": "每日政经/科技 · 真金白银概率榜",
+        "board_title": "每日政经/科技 · 市场概率榜",
         "market_date": market_date,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "Polymarket Gamma API",

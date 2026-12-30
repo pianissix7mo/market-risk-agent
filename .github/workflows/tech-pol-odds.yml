@@ -58,6 +58,9 @@ jobs:
 
       - name: Fetch Polymarket politics/macro/tech odds JSON
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          UPLOAD_STATE_BRANCH: upload-state
           DEMO_MODE: ${{ inputs.demo }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || '' }}
@@ -188,6 +191,10 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
+          if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
+            echo "::error::Missing EXPECTED_YOUTUBE_CHANNEL_ID for tech-pol-odds"
+            exit 1
+          fi
           python -u shared/youtube_upload.py \
             --channel tech-pol-odds \
             --data-path channels/tech-pol-odds/output/latest_data.json \

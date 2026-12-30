@@ -290,6 +290,21 @@ def _sample_polymarket_batch() -> list[dict]:
 
 
 class PolymarketParsingAndFilteringTests(unittest.TestCase):
+    def test_complement_and_tariff_priority(self):
+        market = {"outcomes": ["Up", "Down"], "outcomePrices": [0.2, 0.8], "oneDayPriceChange": 0.12}
+        self.assertEqual(fetch_data.parse_market_odds(market)["one_day_price_change"], -0.12)
+        event = {"title": "US tariffs on chips?", "tags": ["economy", "ai", "china"]}
+        self.assertEqual(fetch_data.classify_event_domain(event)[1], "关税贸易")
+
+    def test_neutral_titles_and_tags(self):
+        event = _make_event(event_id="test", slug="china-tariffs", title="Betting odds on China tariffs",
+                            tags=["trade", "trade-war", "betting", "air-strikes", "押注"])
+        record = fetch_data.build_event_record(event, "关税贸易")
+        self.assertEqual(record["tags"], ["trade"])
+        self.assertNotRegex(record["title_en"].lower(), "betting|odds")
+        self.assertIn("关税", record["title_zh"])
+        self.assertIn("下调对欧关税", fetch_data.build_rule_title_zh("Will the US cut EU tariffs?"))
+
     def test_noise_overrides_positive_tags_and_policy_survives(self):
         def keep(title):
             return fetch_data.classify_event_domain({"tags": ["politics", "tech"], "title": title})[0]

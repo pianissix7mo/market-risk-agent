@@ -147,7 +147,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "durations": list(SCENE_SECONDS),
         "channel_name": str(data.get("channel_name") or "科技政经吐槽局"),
-        "board_title": str(data.get("board_title") or "每日政经/科技 · 真金白银概率榜"),
+        "board_title": str(data.get("board_title") or "每日政经/科技 · 市场概率榜"),
         "source_disclaimer": str(
             data.get("source_disclaimer") or "Polymarket 实时预测市场 · 非投资建议"
         ),
@@ -205,19 +205,19 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
         raise ValueError(f"YouTube title exceeds {MAX_YOUTUBE_TITLE_LENGTH} chars ({len(title)}): {title}")
 
     lines = [
-        f"每日政经/科技 · 真金白银概率榜 | {market_date}",
-        f"今日 Top {len(events)} 预测市场盘口（已过滤体育与娱乐赌盘）：",
+        f"每日政经/科技 · 市场概率榜 | {market_date}",
+        f"今日 Top {len(events)} 预测市场动态：",
         "",
     ]
     for item in events:
         lines.append(
             f"{item['rank']}. [{item['category']}] {item['title_zh']} — "
-            f"概率 {item['probability_label']}（24h {item['delta_label']}）｜24h押注 {item['volume_label']}"
+            f"概率 {item['probability_label']}（24h {item['delta_label']}）｜24h成交额 {item['volume_label']}"
         )
     lines.extend(
         [
             "",
-            "你觉得哪条赔率最离谱？欢迎在评论区留下你的判断。",
+            "你觉得哪项概率变化最意外？欢迎在评论区留下你的判断。",
             str(data.get("source_disclaimer") or "Polymarket 实时预测市场 · 非投资建议"),
             "",
             "#Shorts #Polymarket #科技 #政经 #AI #美联储 #预测市场",
