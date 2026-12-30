@@ -19,8 +19,17 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+from shared import state_sync
+
+
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+]
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 UPLOAD_STATE_BRANCH = os.environ.get("UPLOAD_STATE_BRANCH", "upload-state").strip() or "upload-state"
 DEFAULT_CHANNEL = "market-risk"
@@ -56,9 +65,7 @@ def require_env(name: str) -> str:
 
 
 def state_file_path(channel: str = DEFAULT_CHANNEL) -> str:
-    slug = channel.strip()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", slug):
-        raise ValueError(f"Invalid channel name for upload state path: {channel!r}")
+    slug = state_sync.validate_channel_slug(channel)
     return f"state/{slug}.json"
 
 
@@ -153,13 +160,16 @@ def inspect_short_format(video_path: Path) -> None:
 
 
 def build_credentials() -> Credentials:
+    # Omit explicit scopes on refresh so legacy youtube.upload-only tokens stay
+    # compatible while tokens also authorized with youtube.readonly retain it
+    # for channels.list(part="id", mine=True) verification.
     creds = Credentials(
         token=None,
         refresh_token=require_env("YOUTUBE_REFRESH_TOKEN"),
         token_uri=TOKEN_URI,
         client_id=require_env("YOUTUBE_CLIENT_ID"),
         client_secret=require_env("YOUTUBE_CLIENT_SECRET"),
-        scopes=SCOPES,
+        scopes=None,
     )
     creds.refresh(Request())
     return creds
@@ -179,6 +189,47 @@ def build_youtube_client():
         credentials=build_credentials(),
         cache_discovery=False,
     )
+
+
+def verify_expected_channel(
+    youtube,
+    expected_channel_id: str | None = None,
+) -> str | None:
+    """Verify the authenticated YouTube channel strictly matches EXPECTED_YOUTUBE_CHANNEL_ID.
+
+    Uses channels.list(part="id", mine=True) (1 quota unit) and fails closed on
+    any mismatch or empty/ambiguous response. When EXPECTED_YOUTUBE_CHANNEL_ID is
+    not set, logs a warning and preserves legacy behavior.
+    """
+    expected = (
+        expected_channel_id
+        if expected_channel_id is not None
+        else os.environ.get("EXPECTED_YOUTUBE_CHANNEL_ID", "")
+    ).strip()
+    if not expected:
+        print(
+            "WARNING: EXPECTED_YOUTUBE_CHANNEL_ID is not set; skipping YouTube channel "
+            "ownership verification before upload.",
+            file=sys.stderr,
+        )
+        return None
+
+    response = youtube.channels().list(part="id", mine=True).execute()
+    items = response.get("items") if isinstance(response, dict) else None
+    actual_ids = [
+        str(item.get("id", "")).strip()
+        for item in (items or [])
+        if isinstance(item, dict) and str(item.get("id", "")).strip()
+    ]
+    if actual_ids != [expected]:
+        raise RuntimeError(
+            f"YouTube channel ID mismatch: expected {expected!r}, got {actual_ids!r} "
+            "from channels.list(part='id', mine=True). Refusing to write pending state "
+            "or upload video."
+        )
+
+    print(f"Verified YouTube channel ID matches EXPECTED_YOUTUBE_CHANNEL_ID: {expected}")
+    return expected
 
 
 def upload_video(
@@ -404,23 +455,14 @@ def save_upload_state(
     *,
     channel: str = DEFAULT_CHANNEL,
 ) -> str:
+    del sha  # Concurrency control is handled by git fetch -> rebase -> push retries.
     path = state_file_path(channel)
-    payload = {
-        "message": message,
-        "branch": UPLOAD_STATE_BRANCH,
-        "content": base64.b64encode(
-            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
-        ).decode("ascii"),
-    }
-    if sha:
-        payload["sha"] = sha
-
-    result = _github_api(
-        "PUT",
-        f"contents/{path}",
-        json_body=payload,
+    return state_sync.write_json_file(
+        path,
+        state,
+        message,
+        branch=UPLOAD_STATE_BRANCH,
     )
-    return result["content"]["sha"]
 
 
 def update_upload_state_entry(
@@ -598,6 +640,11 @@ def main(argv: list[str] | None = None) -> None:
         default="Market Risk Monitor *.mp4",
         help="Glob pattern to locate the MP4 file inside --media-dir.",
     )
+    parser.add_argument(
+        "--expected-channel-id",
+        default=None,
+        help="Expected YouTube channel ID (overrides EXPECTED_YOUTUBE_CHANNEL_ID env var).",
+    )
     args = parser.parse_args(argv)
 
     data_path = Path(args.data_path)
@@ -640,9 +687,10 @@ def main(argv: list[str] | None = None) -> None:
                 "video/state first to avoid a duplicate upload."
             )
 
-    # Authenticate before writing the pending marker so credential failures do not
-    # leave an unnecessary ambiguous state.
+    # Authenticate and verify channel ownership before writing the pending marker
+    # so credential or wrong-channel failures fail closed without mutating state.
     youtube = build_youtube_client()
+    verify_expected_channel(youtube, expected_channel_id=args.expected_channel_id)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pending = {
         "channel": channel_key,

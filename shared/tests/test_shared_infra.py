@@ -1,0 +1,835 @@
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import requests
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import history_store, http_utils, state_sync, youtube_upload
+
+
+def _completed(
+    args: list[str],
+    *,
+    returncode: int = 0,
+    stdout: str = "",
+    stderr: str = "",
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(args=args, returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def _git_checked(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+
+def _make_response(
+    status_code: int = 200,
+    *,
+    text: str = "",
+    json_data=None,
+    headers: dict[str, str] | None = None,
+    json_error: Exception | None = None,
+) -> mock.Mock:
+    resp = mock.Mock(spec=requests.Response)
+    resp.status_code = status_code
+    resp.text = text
+    resp.headers = headers or {}
+    if json_error is not None:
+        resp.json.side_effect = json_error
+    elif json_data is not None:
+        resp.json.return_value = json_data
+    else:
+        resp.json.side_effect = lambda: json.loads(text)
+
+    def _raise_for_status() -> None:
+        if status_code >= 400:
+            raise requests.HTTPError(f"HTTP {status_code}", response=resp)
+
+    resp.raise_for_status.side_effect = _raise_for_status
+    return resp
+
+
+class StateSyncUnitTests(unittest.TestCase):
+    def test_push_with_rebase_retry_succeeds_on_first_attempt(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
+                state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(
+            calls,
+            [
+                ["git", "fetch", "origin", "upload-state"],
+                ["git", "rebase", "origin/upload-state"],
+                ["git", "push", "origin", "HEAD:upload-state"],
+            ],
+        )
+        sleep_mock.assert_not_called()
+
+    def test_push_with_rebase_retry_retries_non_fast_forward_with_jittered_sleep(self) -> None:
+        calls: list[list[str]] = []
+        push_attempts = {"count": 0}
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:2] == ["git", "push"]:
+                push_attempts["count"] += 1
+                if push_attempts["count"] == 1:
+                    return _completed(
+                        cmd,
+                        returncode=1,
+                        stderr="! [rejected] HEAD -> upload-state (non-fast-forward)",
+                    )
+                if push_attempts["count"] == 2:
+                    return _completed(
+                        cmd,
+                        returncode=1,
+                        stderr="! [rejected] HEAD -> upload-state (fetch first)",
+                    )
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            with mock.patch.object(state_sync.random, "uniform", side_effect=[1.25, 3.1]) as rand_mock:
+                with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
+                    state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(push_attempts["count"], 3)
+        self.assertEqual(len(calls), 9)
+        self.assertEqual(
+            calls,
+            [
+                ["git", "fetch", "origin", "upload-state"],
+                ["git", "rebase", "origin/upload-state"],
+                ["git", "push", "origin", "HEAD:upload-state"],
+            ]
+            * 3,
+        )
+        self.assertEqual(rand_mock.call_args_list, [mock.call(1.0, 3.5), mock.call(1.0, 3.5)])
+        self.assertEqual(sleep_mock.call_args_list, [mock.call(1.25), mock.call(3.1)])
+
+    def test_push_with_rebase_retry_fails_closed_after_five_attempts(self) -> None:
+        push_count = {"count": 0}
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:2] == ["git", "push"]:
+                push_count["count"] += 1
+                return _completed(
+                    cmd,
+                    returncode=1,
+                    stderr="error: failed to push some refs\n! [rejected] HEAD -> upload-state (non-fast-forward)",
+                )
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            with mock.patch.object(state_sync.random, "uniform", return_value=2.0):
+                with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
+                    with self.assertRaisesRegex(state_sync.StateSyncError, "after 5 attempts"):
+                        state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(push_count["count"], 5)
+        self.assertEqual(sleep_mock.call_count, 4)
+
+    def test_push_with_rebase_retry_aborts_and_fails_closed_on_rebase_failure(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:2] == ["git", "rebase"] and "--abort" not in cmd:
+                return _completed(cmd, returncode=1, stderr="CONFLICT (content): Merge conflict in state/ch.json")
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
+                with self.assertRaisesRegex(state_sync.StateSyncError, "Rebase onto origin/upload-state failed"):
+                    state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(
+            calls,
+            [
+                ["git", "fetch", "origin", "upload-state"],
+                ["git", "rebase", "origin/upload-state"],
+                ["git", "rebase", "--abort"],
+            ],
+        )
+        sleep_mock.assert_not_called()
+
+    def test_push_with_rebase_retry_aborts_if_rebase_merge_dir_persists(self) -> None:
+        calls: list[list[str]] = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp)
+            (repo_dir / ".git" / "rebase-merge").mkdir(parents=True)
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                return _completed(cmd, returncode=0)
+
+            with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(state_sync.StateSyncError, "failing closed"):
+                    state_sync.push_with_rebase_retry(repo_dir, "upload-state")
+
+        self.assertEqual(
+            calls,
+            [
+                ["git", "fetch", "origin", "upload-state"],
+                ["git", "rebase", "origin/upload-state"],
+                ["git", "rebase", "--abort"],
+            ],
+        )
+
+    def test_push_with_rebase_retry_does_not_retry_non_ff_auth_error(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:2] == ["git", "push"]:
+                return _completed(cmd, returncode=128, stderr="remote: Permission to owner/repo.git denied (403)")
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            with mock.patch.object(state_sync.time, "sleep") as sleep_mock:
+                with self.assertRaisesRegex(state_sync.StateSyncError, "non-retryable error"):
+                    state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(len(calls), 3)
+        sleep_mock.assert_not_called()
+
+    def test_push_with_rebase_retry_bootstraps_when_remote_ref_missing(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:2] == ["git", "fetch"]:
+                return _completed(cmd, returncode=128, stderr="fatal: couldn't find remote ref upload-state")
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+            state_sync.push_with_rebase_retry(Path("/tmp/fake-repo"), "upload-state")
+
+        self.assertEqual(
+            calls,
+            [
+                ["git", "fetch", "origin", "upload-state"],
+                ["git", "push", "origin", "HEAD:upload-state"],
+            ],
+        )
+
+    def test_stage_and_commit_rejects_unexpected_staged_paths(self) -> None:
+        calls: list[list[str]] = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp)
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                if cmd[:3] == ["git", "diff", "--cached"]:
+                    return _completed(cmd, returncode=0, stdout="state/ch1.json\nstate/ch2.json\n")
+                return _completed(cmd, returncode=0)
+
+            with mock.patch.object(state_sync.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(state_sync.StateSyncError, "unexpected paths"):
+                    state_sync._stage_and_commit_single_path(
+                        repo_dir, "state/ch1.json", {"ok": True}, "Update ch1"
+                    )
+
+        self.assertFalse(any(cmd[:2] == ["git", "commit"] for cmd in calls))
+
+    def test_resolve_remote_and_auth_keeps_token_out_of_url_and_strips_git_dir(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GITHUB_REPOSITORY": "owner/repo",
+                "GITHUB_TOKEN": "ghs_secret_value",
+                "GITHUB_SERVER_URL": "https://github.com",
+                "GIT_DIR": "/should/be/removed",
+                "GIT_WORK_TREE": "/also/removed",
+            },
+            clear=False,
+        ):
+            url, env = state_sync.resolve_remote_and_auth()
+
+        self.assertEqual(url, "https://github.com/owner/repo.git")
+        self.assertNotIn("ghs_secret_value", url)
+        self.assertNotIn("GIT_DIR", env)
+        self.assertNotIn("GIT_WORK_TREE", env)
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "1")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
+        expected_b64 = base64.b64encode(b"x-access-token:ghs_secret_value").decode("ascii")
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"], f"AUTHORIZATION: basic {expected_b64}")
+
+    def test_path_and_channel_validation_rejects_traversal(self) -> None:
+        self.assertEqual(state_sync.validate_channel_slug("market-risk"), "market-risk")
+        self.assertEqual(state_sync.normalize_relpath("state/ch-1.json"), "state/ch-1.json")
+        for bad_slug in ("", "../escape", "a/b", ".hidden", "has space"):
+            with self.assertRaises(ValueError):
+                state_sync.validate_channel_slug(bad_slug)
+        for bad_path in ("", "/etc/passwd", "../state.json", "state/../secret.json", ".git/config", "a\\b.json"):
+            with self.assertRaises(ValueError):
+                state_sync.normalize_relpath(bad_path)
+
+
+class StateSyncLocalGitIntegrationTests(unittest.TestCase):
+    def _init_bare_with_legacy_upload_state(self, root: Path) -> Path:
+        bare = root / "origin.git"
+        bare.mkdir()
+        _git_checked(["init", "--bare"], bare)
+
+        seed = root / "seed"
+        seed.mkdir()
+        _git_checked(["init"], seed)
+        _git_checked(["config", "user.name", "tester"], seed)
+        _git_checked(["config", "user.email", "tester@example.com"], seed)
+        _git_checked(["checkout", "--orphan", "upload-state"], seed)
+        (seed / "upload_state.json").write_text(
+            json.dumps({"version": 1, "uploads": {"finance:2026-12-23": {"status": "confirmed", "video_id": "old1"}}}),
+            encoding="utf-8",
+        )
+        _git_checked(["add", "upload_state.json"], seed)
+        _git_checked(["commit", "-m", "Legacy upload_state.json"], seed)
+        _git_checked(["remote", "add", "origin", str(bare)], seed)
+        _git_checked(["push", "origin", "HEAD:upload-state"], seed)
+        return bare
+
+    def test_concurrent_channel_commits_rebase_cleanly_and_preserve_legacy_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare = self._init_bare_with_legacy_upload_state(root)
+
+            # Fallback read loads root upload_state.json with sha=None before state/market-risk.json exists.
+            legacy_data, legacy_sha = state_sync.read_json_file(
+                "state/market-risk.json",
+                branch="upload-state",
+                fallback_rel_path="upload_state.json",
+                remote_url=str(bare),
+            )
+            self.assertIsNone(legacy_sha)
+            self.assertEqual(legacy_data["uploads"]["finance:2026-12-23"]["video_id"], "old1")
+
+            # Prepare two independent working clones from the same base commit to force a real rebase.
+            clone_a = root / "clone_a"
+            clone_b = root / "clone_b"
+            for clone, rel_path, payload in (
+                (clone_a, "state/market-risk.json", {"version": 1, "uploads": {"finance:2026-12-30": {"status": "confirmed"}}}),
+                (clone_b, "state/tech-pulse.json", {"version": 1, "uploads": {"tech-pulse:2026-12-30": {"status": "confirmed"}}}),
+            ):
+                clone.mkdir()
+                state_sync._init_temp_repo(clone, str(bare))
+                _git_checked(["fetch", "origin", "upload-state"], clone)
+                _git_checked(["checkout", "-B", "upload-state", "origin/upload-state"], clone)
+                self.assertTrue(
+                    state_sync._stage_and_commit_single_path(clone, rel_path, payload, f"Update {rel_path}")
+                )
+
+            # Channel A pushes first; Channel B is now behind origin/upload-state and must rebase cleanly.
+            state_sync.push_with_rebase_retry(clone_a, "upload-state")
+            state_sync.push_with_rebase_retry(clone_b, "upload-state")
+
+            # Verify all three files coexist untouched on origin/upload-state.
+            mr_data, mr_sha = state_sync.read_json_file("state/market-risk.json", branch="upload-state", remote_url=str(bare))
+            tp_data, tp_sha = state_sync.read_json_file("state/tech-pulse.json", branch="upload-state", remote_url=str(bare))
+            root_legacy, _ = state_sync.read_json_file("upload_state.json", branch="upload-state", remote_url=str(bare))
+
+            self.assertIsNotNone(mr_sha)
+            self.assertIsNotNone(tp_sha)
+            self.assertIn("finance:2026-12-30", mr_data["uploads"])
+            self.assertIn("tech-pulse:2026-12-30", tp_data["uploads"])
+            self.assertEqual(root_legacy["uploads"]["finance:2026-12-23"]["video_id"], "old1")
+
+            # Verify every commit on upload-state modified only a single file.
+            commits = _git_checked(["rev-list", "upload-state"], bare).stdout.splitlines()
+            self.assertEqual(len(commits), 3)
+            for sha in commits:
+                changed = _git_checked(
+                    ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha], bare
+                ).stdout.splitlines()
+                self.assertEqual(len(changed), 1, f"Commit {sha} touched multiple files: {changed}")
+
+    def test_write_json_file_bootstraps_missing_branch_and_handles_noop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = Path(tmp) / "empty.git"
+            bare.mkdir()
+            _git_checked(["init", "--bare"], bare)
+
+            sha1 = state_sync.write_json_file(
+                "state/new-channel.json",
+                {"version": 1, "uploads": {"new-channel:2026-12-30": {"status": "pending"}}},
+                "Init new-channel ledger",
+                branch="upload-state",
+                remote_url=str(bare),
+            )
+            sha2 = state_sync.write_json_file(
+                "state/new-channel.json",
+                {"version": 1, "uploads": {"new-channel:2026-12-30": {"status": "pending"}}},
+                "No-op rewrite",
+                branch="upload-state",
+                remote_url=str(bare),
+            )
+            self.assertEqual(sha1, sha2)
+            commits = _git_checked(["rev-list", "upload-state"], bare).stdout.splitlines()
+            self.assertEqual(len(commits), 1)
+
+
+class YouTubeChannelLockTests(unittest.TestCase):
+    def _mock_youtube_client(self, items: list[dict] | None) -> mock.Mock:
+        yt = mock.Mock()
+        yt.channels.return_value.list.return_value.execute.return_value = {"items": items}
+        return yt
+
+    def test_verify_expected_channel_matches(self) -> None:
+        yt = self._mock_youtube_client([{"id": "UC_EXPECTED_1234567890"}])
+        with mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_EXPECTED_1234567890"}, clear=False):
+            verified = youtube_upload.verify_expected_channel(yt)
+        self.assertEqual(verified, "UC_EXPECTED_1234567890")
+        yt.channels.return_value.list.assert_called_once_with(part="id", mine=True)
+
+    def test_verify_expected_channel_mismatch_fails_closed(self) -> None:
+        yt = self._mock_youtube_client([{"id": "UC_OTHER_CHANNEL_99999"}])
+        with mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_EXPECTED_1234567890"}, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "channel ID mismatch"):
+                youtube_upload.verify_expected_channel(yt)
+        yt.channels.return_value.list.assert_called_once_with(part="id", mine=True)
+
+    def test_verify_expected_channel_empty_or_multiple_items_fails_closed(self) -> None:
+        for items in ([], None, [{"id": "UC_EXPECTED"}, {"id": "UC_SECOND"}]):
+            yt = self._mock_youtube_client(items)
+            with mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_EXPECTED"}, clear=False):
+                with self.assertRaisesRegex(RuntimeError, "channel ID mismatch"):
+                    youtube_upload.verify_expected_channel(yt)
+
+    def test_verify_expected_channel_unset_warns_and_skips_api_call(self) -> None:
+        for env_val in (None, "   "):
+            yt = self._mock_youtube_client([{"id": "UC_ANY"}])
+            patched_env = os.environ.copy()
+            if env_val is None:
+                patched_env.pop("EXPECTED_YOUTUBE_CHANNEL_ID", None)
+            else:
+                patched_env["EXPECTED_YOUTUBE_CHANNEL_ID"] = env_val
+
+            stderr_buf = io.StringIO()
+            with mock.patch.dict(os.environ, patched_env, clear=True):
+                with redirect_stderr(stderr_buf):
+                    result = youtube_upload.verify_expected_channel(yt)
+
+            self.assertIsNone(result)
+            self.assertIn("WARNING", stderr_buf.getvalue())
+            self.assertIn("EXPECTED_YOUTUBE_CHANNEL_ID", stderr_buf.getvalue())
+            yt.channels.assert_not_called()
+
+    def _prepare_upload_fixture(self, root: Path) -> tuple[Path, Path]:
+        data_path = root / "latest_data.json"
+        data_path.write_text(json.dumps({"market_date": "2026-12-30", "signals": {}, "trend": {}}), encoding="utf-8")
+        media_dir = root / "media"
+        media_dir.mkdir()
+        (media_dir / "Market Risk Monitor 2026-12-30.mp4").write_bytes(b"fake-mp4")
+        (media_dir / "title_description.txt").write_text(
+            "TITLE\nDaily Short #Shorts\n\nDESCRIPTION\nBody #Shorts",
+            encoding="utf-8",
+        )
+        return data_path, media_dir
+
+    def test_main_blocks_pending_write_and_upload_on_channel_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
+            yt = self._mock_youtube_client([{"id": "UC_WRONG_CHANNEL"}])
+
+            with mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_RIGHT_CHANNEL"}, clear=False):
+                with mock.patch.object(youtube_upload, "inspect_short_format"):
+                    with mock.patch.object(youtube_upload, "build_youtube_client", return_value=yt):
+                        with mock.patch.object(
+                            youtube_upload,
+                            "load_upload_state",
+                            return_value=({"version": 1, "uploads": {}}, None),
+                        ):
+                            with mock.patch.object(youtube_upload, "save_upload_state") as save_mock:
+                                with mock.patch.object(youtube_upload, "upload_video") as upload_mock:
+                                    with self.assertRaisesRegex(RuntimeError, "channel ID mismatch"):
+                                        youtube_upload.main(
+                                            [
+                                                "--channel",
+                                                "channel-3",
+                                                "--data-path",
+                                                str(data_path),
+                                                "--media-dir",
+                                                str(media_dir),
+                                            ]
+                                        )
+
+            save_mock.assert_not_called()
+            upload_mock.assert_not_called()
+
+    def test_main_verifies_channel_before_writing_pending_and_uploading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
+            events: list[str] = []
+
+            yt = mock.Mock()
+
+            def fake_execute():
+                events.append("verify_channel")
+                return {"items": [{"id": "UC_RIGHT_CHANNEL"}]}
+
+            yt.channels.return_value.list.return_value.execute.side_effect = fake_execute
+
+            def fake_save(state, sha, message, *, channel=youtube_upload.DEFAULT_CHANNEL):
+                status = state["uploads"]["channel-3:2026-12-30"]["status"]
+                events.append(f"save:{status}")
+                return f"sha-{status}"
+
+            def fake_upload(*args, **kwargs):
+                events.append("upload")
+                return "vid-ok-123"
+
+            with mock.patch.dict(os.environ, {"EXPECTED_YOUTUBE_CHANNEL_ID": "UC_RIGHT_CHANNEL"}, clear=False):
+                with mock.patch.object(youtube_upload, "inspect_short_format"):
+                    with mock.patch.object(youtube_upload, "build_youtube_client", return_value=yt):
+                        with mock.patch.object(
+                            youtube_upload,
+                            "load_upload_state",
+                            return_value=({"version": 1, "uploads": {}}, None),
+                        ):
+                            with mock.patch.object(youtube_upload, "save_upload_state", side_effect=fake_save):
+                                with mock.patch.object(youtube_upload, "upload_video", side_effect=fake_upload):
+                                    youtube_upload.main(
+                                        [
+                                            "--channel",
+                                            "channel-3",
+                                            "--data-path",
+                                            str(data_path),
+                                            "--media-dir",
+                                            str(media_dir),
+                                        ]
+                                    )
+
+            self.assertEqual(events, ["verify_channel", "save:pending", "upload", "save:confirmed"])
+
+    def test_main_warns_and_allows_upload_when_expected_channel_unset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
+            yt = self._mock_youtube_client([{"id": "UC_ANY"}])
+            patched_env = os.environ.copy()
+            patched_env.pop("EXPECTED_YOUTUBE_CHANNEL_ID", None)
+            stderr_buf = io.StringIO()
+
+            with mock.patch.dict(os.environ, patched_env, clear=True):
+                with mock.patch.object(youtube_upload, "inspect_short_format"):
+                    with mock.patch.object(youtube_upload, "build_youtube_client", return_value=yt):
+                        with mock.patch.object(
+                            youtube_upload,
+                            "load_upload_state",
+                            return_value=({"version": 1, "uploads": {}}, None),
+                        ):
+                            with mock.patch.object(youtube_upload, "save_upload_state", return_value="sha-1") as save_mock:
+                                with mock.patch.object(youtube_upload, "upload_video", return_value="vid-legacy") as upload_mock:
+                                    with redirect_stderr(stderr_buf):
+                                        youtube_upload.main(
+                                            [
+                                                "--channel",
+                                                "market-risk",
+                                                "--data-path",
+                                                str(data_path),
+                                                "--media-dir",
+                                                str(media_dir),
+                                            ]
+                                        )
+
+            self.assertIn("WARNING", stderr_buf.getvalue())
+            yt.channels.assert_not_called()
+            self.assertEqual(save_mock.call_count, 2)
+            upload_mock.assert_called_once()
+
+    def test_save_upload_state_delegates_to_state_sync_write_json_file(self) -> None:
+        payload = {"version": 1, "uploads": {"ch4:2026-12-30": {"status": "confirmed"}}}
+        with mock.patch.object(youtube_upload.state_sync, "write_json_file", return_value="blob-sha-9") as write_mock:
+            sha = youtube_upload.save_upload_state(payload, "ignored-sha", "Confirm ch4", channel="ch4")
+        self.assertEqual(sha, "blob-sha-9")
+        write_mock.assert_called_once_with(
+            "state/ch4.json",
+            payload,
+            "Confirm ch4",
+            branch=youtube_upload.UPLOAD_STATE_BRANCH,
+        )
+
+    def test_build_credentials_omits_scopes_for_refresh_compatibility(self) -> None:
+        fake_creds = mock.Mock()
+        with mock.patch.dict(
+            os.environ,
+            {
+                "YOUTUBE_REFRESH_TOKEN": "ref",
+                "YOUTUBE_CLIENT_ID": "cid",
+                "YOUTUBE_CLIENT_SECRET": "csec",
+            },
+            clear=False,
+        ):
+            with mock.patch.object(youtube_upload, "Credentials", return_value=fake_creds) as creds_cls:
+                with mock.patch.object(youtube_upload, "Request", return_value="req-obj"):
+                    result = youtube_upload.build_credentials()
+        self.assertIs(result, fake_creds)
+        self.assertIsNone(creds_cls.call_args.kwargs["scopes"])
+        fake_creds.refresh.assert_called_once_with("req-obj")
+
+
+class HttpUtilsTests(unittest.TestCase):
+    def test_get_sends_polite_user_agent_and_timeout_and_preserves_custom_ua(self) -> None:
+        ok = _make_response(200, text="hello")
+        with mock.patch.object(http_utils.requests, "request", return_value=ok) as req_mock:
+            resp = http_utils.get("https://example.com/feed", timeout=12.5)
+        self.assertIs(resp, ok)
+        kwargs = req_mock.call_args.kwargs
+        self.assertEqual(kwargs["timeout"], 12.5)
+        self.assertEqual(kwargs["headers"]["User-Agent"], http_utils.DEFAULT_USER_AGENT)
+
+        with mock.patch.object(http_utils.requests, "request", return_value=ok) as req_mock:
+            http_utils.get("https://example.com/feed", headers={"user-agent": "CustomBot/2.0"})
+        passed_headers = req_mock.call_args.kwargs["headers"]
+        self.assertEqual(passed_headers, {"user-agent": "CustomBot/2.0"})
+
+    def test_retries_429_5xx_and_network_errors_with_exponential_backoff(self) -> None:
+        resp_429 = _make_response(429)
+        resp_503 = _make_response(503)
+        resp_ok = _make_response(200, json_data={"ok": True})
+
+        with mock.patch.object(
+            http_utils.requests,
+            "request",
+            side_effect=[requests.ConnectionError("dns blip"), resp_429, resp_503, resp_ok],
+        ) as req_mock:
+            with mock.patch.object(http_utils.time, "sleep") as sleep_mock:
+                data = http_utils.get_json(
+                    "https://api.example.com/items",
+                    max_attempts=4,
+                    backoff_seconds=1.0,
+                    max_backoff_seconds=16.0,
+                )
+
+        self.assertEqual(data, {"ok": True})
+        self.assertEqual(req_mock.call_count, 4)
+        self.assertEqual(
+            sleep_mock.call_args_list,
+            [mock.call(1.0), mock.call(2.0), mock.call(4.0)],
+        )
+
+    def test_honors_numeric_retry_after_clamped_to_max_backoff(self) -> None:
+        resp_429_short = _make_response(429, headers={"Retry-After": "3"})
+        resp_429_long = _make_response(429, headers={"Retry-After": "999"})
+        resp_ok = _make_response(200, text="ok")
+
+        with mock.patch.object(
+            http_utils.requests,
+            "request",
+            side_effect=[resp_429_short, resp_429_long, resp_ok],
+        ):
+            with mock.patch.object(http_utils.time, "sleep") as sleep_mock:
+                text = http_utils.get_text(
+                    "https://api.example.com/text",
+                    max_attempts=3,
+                    max_backoff_seconds=10.0,
+                )
+
+        self.assertEqual(text, "ok")
+        self.assertEqual(sleep_mock.call_args_list, [mock.call(3.0), mock.call(10.0)])
+
+    def test_does_not_retry_non_retryable_4xx_statuses(self) -> None:
+        for status in (400, 401, 403, 404, 422):
+            resp = _make_response(status)
+            with mock.patch.object(http_utils.requests, "request", return_value=resp) as req_mock:
+                with mock.patch.object(http_utils.time, "sleep") as sleep_mock:
+                    with self.assertRaises(requests.HTTPError):
+                        http_utils.get(f"https://api.example.com/{status}", max_attempts=4)
+            self.assertEqual(req_mock.call_count, 1, f"HTTP {status} must not be retried")
+            sleep_mock.assert_not_called()
+
+    def test_exhausted_retries_raise_underlying_error(self) -> None:
+        resp_502 = _make_response(502)
+        with mock.patch.object(http_utils.requests, "request", return_value=resp_502) as req_mock:
+            with mock.patch.object(http_utils.time, "sleep") as sleep_mock:
+                with self.assertRaises(requests.HTTPError):
+                    http_utils.get("https://api.example.com/bad", max_attempts=3)
+        self.assertEqual(req_mock.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+
+        with mock.patch.object(
+            http_utils.requests, "request", side_effect=requests.Timeout("timed out")
+        ) as req_mock:
+            with mock.patch.object(http_utils.time, "sleep") as sleep_mock:
+                with self.assertRaises(requests.Timeout):
+                    http_utils.get("https://api.example.com/slow", max_attempts=3)
+        self.assertEqual(req_mock.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+
+    def test_get_text_get_json_post_json_and_invalid_json(self) -> None:
+        text_resp = _make_response(200, text="你好世界")
+        with mock.patch.object(http_utils.requests, "request", return_value=text_resp):
+            self.assertEqual(http_utils.get_text("https://example.com/cn", encoding="utf-8"), "你好世界")
+        self.assertEqual(text_resp.encoding, "utf-8")
+
+        post_resp = _make_response(200, json_data={"saved": 1})
+        with mock.patch.object(http_utils.requests, "request", return_value=post_resp) as req_mock:
+            self.assertEqual(
+                http_utils.post_json("https://example.com/submit", json_body={"x": 1}),
+                {"saved": 1},
+            )
+        self.assertEqual(req_mock.call_args.args[0], "POST")
+        self.assertEqual(req_mock.call_args.kwargs["json"], {"x": 1})
+
+        bad_json = _make_response(200, text="not-json", json_error=ValueError("Expecting value"))
+        with mock.patch.object(http_utils.requests, "request", return_value=bad_json):
+            with self.assertRaisesRegex(ValueError, "Failed to parse JSON response"):
+                http_utils.get_json("https://example.com/broken")
+
+
+class HistoryStoreTests(unittest.TestCase):
+    def test_history_file_path_and_validation(self) -> None:
+        self.assertEqual(history_store.history_file_path("ai-news"), "history/ai-news.json")
+        with self.assertRaises(ValueError):
+            history_store.history_file_path("../bad")
+        with self.assertRaises(ValueError):
+            history_store.HistoryStore("ai-news", ttl_days=-1)
+
+    def test_permanent_mode_never_prunes_old_entries(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+        existing = {
+            "version": 1,
+            "channel": "science-facts",
+            "updated_at": "2024-01-01T00:00:00+00:00",
+            "entries": {
+                "fact-001": {"recorded_at": "2024-01-01T00:00:00+00:00"},
+            },
+        }
+        store = history_store.HistoryStore("science-facts", ttl_days=None)
+        with mock.patch.object(state_sync, "read_json_file", return_value=(existing, "sha1")):
+            loaded = store.load(now=now)
+        self.assertIn("fact-001", loaded["entries"])
+        self.assertTrue(store.contains("fact-001", data=loaded, now=now))
+
+    def test_ttl_mode_prunes_expired_and_keeps_fresh_and_permanent_entries(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+        existing = {
+            "version": 1,
+            "channel": "daily-news",
+            "updated_at": "2026-12-29T12:00:00+00:00",
+            "entries": {
+                "expired-id": {"recorded_at": "2026-12-20T12:00:00+00:00"},
+                "fresh-id": {"recorded_at": "2026-12-26T12:00:00+00:00"},
+                "pinned-old-id": {"recorded_at": "2025-01-01T00:00:00+00:00", "permanent": True},
+            },
+        }
+        store = history_store.HistoryStore("daily-news", ttl_days=7)
+        with mock.patch.object(state_sync, "read_json_file", return_value=(existing, "sha1")):
+            loaded = store.load(now=now)
+
+        self.assertNotIn("expired-id", loaded["entries"])
+        self.assertIn("fresh-id", loaded["entries"])
+        self.assertIn("pinned-old-id", loaded["entries"])
+
+        candidates = [
+            {"id": "expired-id", "title": "Can repeat"},
+            {"id": "fresh-id", "title": "Duplicate"},
+            {"id": "pinned-old-id", "title": "Permanent"},
+            {"id": "brand-new", "title": "New"},
+        ]
+        unseen = store.filter_unseen(candidates, key=lambda x: x["id"], data=existing, now=now)
+        self.assertEqual([item["id"] for item in unseen], ["expired-id", "brand-new"])
+
+    def test_record_invokes_state_sync_update_json_file_and_prunes_before_saving(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+        captured: dict = {}
+
+        def fake_update(rel_path, updater, message, **kwargs):
+            captured["rel_path"] = rel_path
+            captured["message"] = message
+            captured["branch"] = kwargs["branch"]
+            before = {
+                "version": 1,
+                "channel": "crypto-daily",
+                "entries": {
+                    "old-id": {"recorded_at": "2026-11-01T00:00:00+00:00"},
+                    "recent-id": {"recorded_at": "2026-12-28T00:00:00+00:00"},
+                },
+            }
+            updated = updater(before)
+            return updated, "blob-sha-2"
+
+        store = history_store.HistoryStore("crypto-daily", branch="upload-state", ttl_days=14)
+        with mock.patch.object(state_sync, "update_json_file", side_effect=fake_update):
+            updated = store.record(
+                ["new-1", "new-2"],
+                meta={"source": "rss"},
+                meta_by_id={"new-1": {"title": "Headline 1"}},
+                now=now,
+            )
+
+        self.assertEqual(captured["rel_path"], "history/crypto-daily.json")
+        self.assertEqual(captured["branch"], "upload-state")
+        self.assertNotIn("old-id", updated["entries"])
+        self.assertIn("recent-id", updated["entries"])
+        self.assertEqual(updated["entries"]["new-1"]["meta"], {"source": "rss", "title": "Headline 1"})
+        self.assertEqual(updated["entries"]["new-2"]["meta"], {"source": "rss"})
+
+        with self.assertRaises(ValueError):
+            store.record(["  ", ""])
+
+    def test_history_store_end_to_end_on_local_bare_repo_shares_upload_state_safely(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = Path(tmp) / "origin.git"
+            bare.mkdir()
+            _git_checked(["init", "--bare"], bare)
+
+            # Existing upload ledger for another channel on upload-state.
+            state_sync.write_json_file(
+                "state/market-risk.json",
+                {"version": 1, "uploads": {"finance:2026-12-30": {"status": "confirmed"}}},
+                "Write market-risk state",
+                branch="upload-state",
+                remote_url=str(bare),
+            )
+
+            t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+            t1 = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
+
+            store_a = history_store.HistoryStore("channel-a", ttl_days=10, remote_url=str(bare))
+            store_b = history_store.HistoryStore("channel-b", ttl_days=None, remote_url=str(bare))
+
+            store_a.record("topic-old", now=t0)
+            store_a.record("topic-perm", permanent=True, now=t0)
+            store_b.record("story-1", now=t0)
+
+            # At t1 (19 days later), store_a prunes topic-old (>10d) but keeps topic-perm;
+            # store_b (permanent mode) keeps story-1; state/market-risk.json remains untouched.
+            store_a.record("topic-new", now=t1)
+            self.assertEqual(store_a.seen_ids(now=t1), {"topic-perm", "topic-new"})
+            self.assertEqual(store_b.seen_ids(now=t1), {"story-1"})
+
+            mr_state, _ = state_sync.read_json_file(
+                "state/market-risk.json", branch="upload-state", remote_url=str(bare)
+            )
+            self.assertIn("finance:2026-12-30", mr_state["uploads"])
+
+
+if __name__ == "__main__":
+    unittest.main()

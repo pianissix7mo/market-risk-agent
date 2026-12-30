@@ -123,7 +123,7 @@ jobs:
         run: echo "PYTHONPATH=$HOME/.cache/market-risk-python-packages:$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/market-risk" >> "$GITHUB_ENV"
 
       - name: Validate Python sources
-        run: python -m py_compile shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
+        run: python -m py_compile shared/state_sync.py shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
 
       - name: Generate latest market-risk JSON
         env:
@@ -251,6 +251,7 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.MARKET_RISK_CHANNEL_ID || '' }}
           YOUTUBE_PRIVACY_STATUS: public
           UPLOAD_STATE_CHANNEL: market-risk
           YOUTUBE_CHANNEL_KEY: finance

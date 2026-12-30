@@ -1,13 +1,17 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 2 个频道，架构支持平滑扩展至 4+ 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 2 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
 ```text
 shared/
-  youtube_upload.py              # 公共 YouTube 上传与按频道隔离的防重账本（state/<channel>.json）
+  state_sync.py                  # upload-state 分支并发安全同步（单路径提交 + 5 次 fetch/rebase/push 重试）
+  youtube_upload.py              # 公共 YouTube 上传、EXPECTED_YOUTUBE_CHANNEL_ID 安全锁与隔离账本（state/<channel>.json）
+  http_utils.py                  # 轻量 HTTP 工具（polite User-Agent、超时、仅对 429/5xx/网络异常指数退避重试）
+  history_store.py               # 跨天去重历史存储（upload-state 分支 history/<channel>.json，支持 TTL 清理与永久记录）
   video_utils.py                 # 公共 FFmpeg 封装、BT.709 色彩转换、faststart 与成片规格校验
+  tests/                         # shared 公共底座离线单元测试
   assets/
     audio/a_night_alone_16s.mp3  # 共享 16 秒 BGM
     fonts/SmileySans-Oblique.woff2

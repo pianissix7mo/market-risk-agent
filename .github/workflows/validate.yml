@@ -38,12 +38,14 @@ jobs:
         run: python -m pip install -r channels/market-risk/requirements.lock
 
       - name: Compile production Python
-        run: python -m py_compile shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
+        run: python -m py_compile shared/state_sync.py shared/http_utils.py shared/history_store.py shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
 
       - name: Run offline unit tests
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/channels/market-risk
-        run: python -m unittest discover -s channels/market-risk/tests -v
+        run: |
+          python -m unittest discover -s shared/tests -v
+          python -m unittest discover -s channels/market-risk/tests -v
 
       - name: Run lightweight upstream invariants
         env:
