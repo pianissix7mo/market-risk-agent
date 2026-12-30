@@ -131,14 +131,49 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     if sw_obj and sw_obj.get("speed_km_s") is not None:
         wind_label = str(sw_obj.get("speed_label") or f"{int(round(float(sw_obj['speed_km_s'])))} km/s")
         wind_speed_val = float(sw_obj["speed_km_s"])
-        wind_parts = [str(sw_obj.get("speed_level") or "太阳风实时")]
+        wind_delta_label = str(sw_obj.get("delta_24h_label") or "").strip()
+        wind_delta_badge = str(sw_obj.get("delta_24h_badge") or "").strip()
+        wind_trend_direction = str(sw_obj.get("trend_direction") or "").strip()
+        wind_parts: list[str] = []
+        if wind_delta_badge:
+            wind_parts.append(wind_delta_badge)
+        wind_parts.append(str(sw_obj.get("speed_level") or "太阳风实时"))
         if sw_obj.get("density_label"):
             wind_parts.append(f"质子密度 {sw_obj['density_label']}")
         wind_meta = " · ".join(wind_parts)
     else:
         wind_label = "暂缺"
         wind_speed_val = None
+        wind_delta_label = ""
+        wind_delta_badge = ""
+        wind_trend_direction = ""
         wind_meta = "太阳风遥测暂缺 · 优雅降级"
+
+    kp_delta_label = str(solar.get("kp_delta_label") or "").strip()
+    kp_delta_badge = str(solar.get("kp_delta_badge") or "").strip()
+    peak_24h_kp_label = str(
+        solar.get("peak_24h_kp_label") or solar.get("kp_label") or f"{float(solar['kp']):.1f}"
+    )
+    if kp_delta_badge:
+        s2_kp_sub_label = f"峰值 Kp {peak_24h_kp_label} · {kp_delta_badge}"
+    else:
+        s2_kp_sub_label = f"24h 峰值 Kp {peak_24h_kp_label}"
+
+    xray_obj = solar.get("xray_flare") if isinstance(solar.get("xray_flare"), dict) else None
+    xray_available = bool(xray_obj and xray_obj.get("available") is True)
+    xray_peak_class = str(xray_obj.get("peak_class") or "").strip() if xray_available else ""
+    xray_short_label = str(xray_obj.get("short_label") or "").strip() if xray_available else ""
+    xray_display_label = str(xray_obj.get("display_label") or "").strip() if xray_available else ""
+    xray_scale_letter = str(xray_obj.get("scale_letter") or "").strip() if xray_available else ""
+
+    storm_label = str(solar["storm_label"])
+    aurora_status = str(solar.get("aurora_status") or "极光监测")
+    solar_header_chip = f"NOAA · {xray_short_label}" if xray_short_label else "NOAA SWPC"
+    s2_header_chip = (
+        f"{storm_label} · {xray_short_label}"
+        if xray_short_label
+        else f"{storm_label} · {aurora_status}"
+    )
 
     recent_kp = []
     for item in (solar.get("recent_kp") or [])[-8:]:
@@ -205,8 +240,31 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
                     "approach_short_time": short_time,
                     "proximity_level": str(item.get("proximity_level") or "near"),
                     "proximity_tag": str(item.get("proximity_tag") or "近地安全飞掠"),
+                    "is_within_24h": bool(item.get("is_within_24h")),
                 }
             )
+
+    weekly_approach_count = (
+        int(asteroid_raw.get("weekly_approach_count") or len(normalized_approaches))
+        if normalized_approaches
+        else 0
+    )
+    weekly_count_label = (
+        str(asteroid_raw.get("weekly_count_label") or f"本周 {weekly_approach_count} 颗近地飞掠")
+        if normalized_approaches
+        else ""
+    )
+    fallback_to_7d = bool(asteroid_raw.get("fallback_to_7d"))
+    window_days = int(asteroid_raw.get("window_days") or (7 if fallback_to_7d else 2))
+    window_tag = "7D FALLBACK NEO" if fallback_to_7d else "48H PRIORITY NEO"
+    ast_kicker_label = (
+        f"{window_tag} · {weekly_count_label}" if weekly_count_label else "CLOSEST NEO TARGET"
+    )
+    ast_others_head_label = (
+        f"{weekly_count_label} · 备选监测目标"
+        if weekly_count_label
+        else "UPCOMING CLOSE APPROACHES · 未来 7 日备选监测目标"
+    )
 
     valid_modules = 1 + int(bool(normalized_missions)) + int(bool(normalized_approaches))
     module_status_label = (
@@ -218,7 +276,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     summary = data.get("summary") or {}
     headline = str(summary.get("headline") or "").strip()
     if not headline:
-        parts = [f"地磁 {solar['storm_label']} (Kp {solar.get('kp_label', solar['kp'])})"]
+        parts = [f"地磁 {storm_label} (Kp {solar.get('kp_label', solar['kp'])})"]
         if normalized_missions:
             parts.append(f"发射 {normalized_missions[0]['countdown_label']}")
         if normalized_approaches:
@@ -238,15 +296,28 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
         "solar_weather": {
             "kp": float(solar["kp"]),
             "kp_label": str(solar.get("kp_label") or f"{float(solar['kp']):.1f}"),
-            "peak_24h_kp_label": str(solar.get("peak_24h_kp_label") or solar.get("kp_label") or f"{float(solar['kp']):.1f}"),
+            "peak_24h_kp_label": peak_24h_kp_label,
+            "kp_delta_label": kp_delta_label,
+            "kp_delta_badge": kp_delta_badge,
+            "s2_kp_sub_label": s2_kp_sub_label,
             "storm_level": str(solar.get("storm_level") or "G0"),
-            "storm_label": str(solar["storm_label"]),
+            "storm_label": storm_label,
             "severity": int(solar.get("severity") or 0),
-            "aurora_status": str(solar.get("aurora_status") or "极光监测"),
+            "aurora_status": aurora_status,
             "aurora_commentary": str(solar.get("aurora_commentary") or "地磁环境持续监测中"),
+            "header_chip": solar_header_chip,
+            "s2_header_chip": s2_header_chip,
             "solar_wind_km_s": wind_speed_val,
             "solar_wind_label": wind_label,
+            "solar_wind_delta_label": wind_delta_label,
+            "solar_wind_delta_badge": wind_delta_badge,
+            "solar_wind_trend_direction": wind_trend_direction,
             "solar_wind_meta": wind_meta,
+            "xray_flare_available": xray_available,
+            "xray_flare_class": xray_peak_class,
+            "xray_flare_short": xray_short_label,
+            "xray_flare_display": xray_display_label,
+            "xray_flare_letter": xray_scale_letter,
             "recent_kp": recent_kp,
         },
         "launches": {
@@ -258,6 +329,12 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
             "available": bool(normalized_approaches),
             "closest": normalized_approaches[0] if normalized_approaches else None,
             "approaches": normalized_approaches,
+            "window_days": window_days,
+            "fallback_to_7d": fallback_to_7d,
+            "weekly_approach_count": weekly_approach_count,
+            "weekly_count_label": weekly_count_label,
+            "kicker_label": ast_kicker_label,
+            "others_head_label": ast_others_head_label,
         },
     }
 
@@ -314,11 +391,22 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
 
     sw_obj = solar.get("solar_wind") if isinstance(solar.get("solar_wind"), dict) else None
     wind_text = sw_obj.get("speed_label", "暂缺") if sw_obj else "暂缺"
+    if sw_obj and sw_obj.get("delta_24h_badge"):
+        wind_text = f"{wind_text}（{sw_obj['delta_24h_badge']}）"
+
+    solar_line_parts = [
+        f"Kp {solar.get('kp_label', solar['kp'])}",
+        str(solar["storm_label"]),
+        f"实时太阳风 {wind_text}",
+    ]
+    xray_obj = solar.get("xray_flare") if isinstance(solar.get("xray_flare"), dict) else None
+    if xray_obj and xray_obj.get("available"):
+        solar_line_parts.append(f"24h X射线 {xray_obj.get('peak_class') or xray_obj.get('display_label') or '平静'}")
 
     lines = [
         f"宇宙档案 · 今日宇宙态势雷达 | {market_date}",
         "",
-        f"1. 太阳风暴 & 极光指数（NOAA SWPC）：Kp {solar.get('kp_label', solar['kp'])}｜{solar['storm_label']}｜实时太阳风 {wind_text}",
+        f"1. 太阳风暴 & 极光指数（NOAA SWPC）：{'｜'.join(solar_line_parts)}",
         f"   极光研判：{solar.get('aurora_commentary', '')}",
     ]
 
@@ -333,10 +421,11 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
 
     if asteroid.get("available") and asteroid.get("closest"):
         c = asteroid["closest"]
+        weekly_note = f"｜{asteroid['weekly_count_label']}" if asteroid.get("weekly_count_label") else ""
         lines.append(
             f"3. 近地小行星最近飞掠（NASA/JPL SBDB）：{c['designation']}｜"
             f"距离 {c['distance_ld_label']}（约 {c['distance_km_label']}）｜"
-            f"相对速度 {c['velocity_label']}｜{c['proximity_tag']}"
+            f"相对速度 {c['velocity_label']}｜{c['proximity_tag']}{weekly_note}"
         )
     else:
         lines.append("3. 近地小行星最近飞掠：本轮信号暂缺（已优雅降级）")

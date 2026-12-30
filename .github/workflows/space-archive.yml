@@ -52,6 +52,7 @@ jobs:
           python -m py_compile \
             shared/state_sync.py \
             shared/http_utils.py \
+            shared/history_store.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
             channels/space-archive/fetch_data.py \
@@ -60,6 +61,10 @@ jobs:
       - name: Fetch daily cosmic telemetry (NOAA SWPC + Launch Library 2.3 + NASA/JPL SBDB)
         env:
           DEMO_MODE: ${{ inputs.demo }}
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          LL2_API_TOKEN: ${{ secrets.LL2_API_TOKEN || '' }}
         shell: bash
         run: |
           set -euo pipefail

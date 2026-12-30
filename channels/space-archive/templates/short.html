@@ -426,11 +426,35 @@ body {
   font-size: 24px;
   color: var(--muted);
 }
+.wind-val-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
 .wind-val {
   font-size: 40px;
   font-weight: 800;
   color: var(--cyan-bright);
   text-shadow: 0 0 14px rgba(34, 211, 238, 0.45);
+}
+.wind-delta {
+  font-size: 21px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.16);
+  color: var(--sub);
+}
+.wind-delta.up {
+  border-color: rgba(251, 191, 36, 0.60);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+.wind-delta.down {
+  border-color: rgba(52, 211, 153, 0.60);
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
 }
 .aurora-comment {
   font-size: 27px;
@@ -1232,6 +1256,9 @@ function sceneOverview() {
   let astInner;
   if (ast.available && ast.closest) {
     const c = ast.closest;
+    const trackLeft = ast.weekly_count_label
+      ? `${ast.weekly_count_label} · 1 AU ≈ 389.17 LD`
+      : '地月距离比例尺 (1 AU ≈ 389.17 LD)';
     astInner = `
       <div class="card-head">
         <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>今日最近飞掠小行星</span></div>
@@ -1254,8 +1281,8 @@ function sceneOverview() {
         </div>
         <div class="orbit-track-box">
           <div class="orbit-track-head">
-            <span data-t>地月距离比例尺 (1 AU ≈ 389.17 LD)</span>
-            <span class="mono" data-t>${esc(c.distance_km_label)} · ${esc(c.approach_time_label)}</span>
+            <span data-t data-fit="455">${esc(trackLeft)}</span>
+            <span class="mono" data-t data-fit="395">${esc(c.distance_km_label)} · ${esc(c.approach_time_label)}</span>
           </div>
           ${orbitDistanceTrackSvg(c.distance_ld)}
         </div>
@@ -1272,6 +1299,10 @@ function sceneOverview() {
       </div>`;
   }
 
+  const windDeltaHtml = sw.solar_wind_delta_label
+    ? `<span class="wind-delta ${esc(sw.solar_wind_trend_direction || '')} mono" data-t data-fit="125">${esc(sw.solar_wind_delta_label)}</span>`
+    : '';
+
   return shell(`
     <div class="abs eyebrow mono slam" data-t data-fit="940">ORBITAL TELEMETRY HUD · 三大深空实时数据源</div>
     <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">${esc(D.board_title)}</div>
@@ -1280,7 +1311,7 @@ function sceneOverview() {
       <div class="hud-card accent-cyan panel-solar up" style="--d:.12s">
         <div class="card-head">
           <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>太阳风暴 & 极光指数</span></div>
-          <span class="chip mono" data-t>NOAA SWPC</span>
+          <span class="chip mono" data-t data-fit="320">${esc(sw.header_chip || 'NOAA SWPC')}</span>
         </div>
         <div class="solar-body">
           <div class="gauge-box">
@@ -1297,7 +1328,10 @@ function sceneOverview() {
             </div>
             <div class="wind-metric-row">
               <span class="wind-label" data-t>实时太阳风速</span>
-              <span class="wind-val mono" data-t data-fit="280">${esc(sw.solar_wind_label)}</span>
+              <div class="wind-val-wrap">
+                <span class="wind-val mono" data-t data-fit="230">${esc(sw.solar_wind_label)}</span>
+                ${windDeltaHtml}
+              </div>
             </div>
             <div class="aurora-comment" data-t data-fit="565">${esc(sw.aurora_commentary)}</div>
           </div>
@@ -1367,14 +1401,14 @@ function sceneSolarAndLaunches() {
       <div class="hud-card accent-cyan s2-solar up" style="--d:.12s">
         <div class="card-head">
           <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>地磁暴 24H Kp 走势 & 太阳风</span></div>
-          <span class="chip" style="border-color:${sc};color:${sc}" data-t>${esc(sw.storm_label)} · ${esc(sw.aurora_status)}</span>
+          <span class="chip" style="border-color:${sc};color:${sc}" data-t data-fit="350">${esc(sw.s2_header_chip || (sw.storm_label + ' · ' + sw.aurora_status))}</span>
         </div>
 
         <div class="s2-solar-grid">
           <div class="s2-kp-big-box">
             <div class="s2-kp-kicker mono" data-t>CURRENT KP INDEX</div>
             <div class="s2-kp-giant mono pop" style="--d:.20s;color:${sc}" data-t>${esc(sw.kp_label)}</div>
-            <div class="s2-kp-peak" data-t data-fit="265">24h 峰值 Kp ${esc(sw.peak_24h_kp_label)}</div>
+            <div class="s2-kp-peak" data-t data-fit="265">${esc(sw.s2_kp_sub_label || ('24h 峰值 Kp ' + sw.peak_24h_kp_label))}</div>
           </div>
 
           <div class="s2-chart-box">
@@ -1393,8 +1427,8 @@ function sceneSolarAndLaunches() {
 
         <div class="s2-wind-strip">
           <div class="s2-wind-top">
-            <span class="s2-wind-num mono" data-t>太阳风 ${esc(sw.solar_wind_label)}</span>
-            <span class="s2-wind-meta" data-t data-fit="460">${esc(sw.solar_wind_meta)}</span>
+            <span class="s2-wind-num mono" data-t data-fit="340">太阳风 ${esc(sw.solar_wind_label)}</span>
+            <span class="s2-wind-meta" data-t data-fit="500">${esc(sw.solar_wind_meta)}</span>
           </div>
           <div class="bar-track">
             <div class="bar-fill-cyan grow-x" style="--d:.34s;width:${windPct}%"></div>
@@ -1423,9 +1457,10 @@ function sceneAsteroidRadar() {
   if (ast.available && ast.closest) {
     const c = ast.closest;
     const others = (ast.approaches || []).slice(1, 3);
+    const othersHead = ast.others_head_label || 'UPCOMING CLOSE APPROACHES · 未来 7 日备选监测目标';
     const othersHtml = others.length
       ? `<div class="s3-other-list">
-           <div class="s3-other-head mono" data-t>UPCOMING CLOSE APPROACHES · 未来 7 日备选监测目标</div>
+           <div class="s3-other-head mono" data-t data-fit="900">${esc(othersHead)}</div>
            ${others.map((item, idx) => `
              <div class="s3-other-row up" style="--d:${(0.42 + idx * 0.10).toFixed(2)}s">
                <span class="s3-other-des mono" data-t>${esc(item.designation)}</span>
@@ -1436,7 +1471,7 @@ function sceneAsteroidRadar() {
            `).join('')}
          </div>`
       : `<div class="s3-other-list">
-           <div class="s3-other-head mono" data-t>ORBITAL SAFETY · 未来 7 日内已锁定最近飞掠天体</div>
+           <div class="s3-other-head mono" data-t data-fit="900">${esc(ast.weekly_count_label ? ast.weekly_count_label + ' · 已锁定最近飞掠天体' : 'ORBITAL SAFETY · 未来 7 日内已锁定最近飞掠天体')}</div>
            <div class="s3-other-row">
              <span class="s3-other-des" data-t>1 AU ≈ 389.17 LD (地月平均距离约 38.44 万公里)</span>
              <span class="s3-other-ld mono" data-t>NASA/JPL</span>
@@ -1453,7 +1488,7 @@ function sceneAsteroidRadar() {
           ${asteroidRadarScopeSvg(ast.approaches)}
         </div>
         <div class="s3-ast-info">
-          <div class="s3-ast-kicker mono" data-t>CLOSEST NEO TARGET</div>
+          <div class="s3-ast-kicker mono" data-t data-fit="460">${esc(ast.kicker_label || 'CLOSEST NEO TARGET')}</div>
           <div class="s3-ast-des mono slam" style="--d:.22s" data-t data-fit="460">${esc(c.designation)}</div>
           <div class="s3-ast-ld-box pop" style="--d:.28s">
             <div class="s3-mini-lbl" data-t>最近飞掠距离 (月球距离倍数)</div>

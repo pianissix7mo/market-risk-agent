@@ -1,45 +1,63 @@
 """Fetch, validate, and normalize daily cosmic telemetry for space-archive ("宇宙档案").
 
 Single source of truth for the Chinese ``space-archive`` channel
-("宇宙档案 · 今日宇宙态势雷达"), aggregating three official keyless public APIs:
+("宇宙档案 · 今日宇宙态势雷达"), aggregating three official public APIs:
 1. NOAA SWPC (keyless):
    - Planetary Kp index: ``https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json``
    - Real-time solar wind plasma speed:
      ``https://services.swpc.noaa.gov/products/solar-wind/plasma-1-day.json``
      (backtracks past trailing null/invalid rows; falls back cleanly to NOAA's
      real-time solar wind endpoints or degrades gracefully if unavailable).
+   - Optional 24h X-ray solar flare class:
+     ``https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json``
+     (with fallback to ``xray-flares-latest.json``; degrades gracefully if absent).
+   - Compares current Kp & solar wind speed against yesterday's snapshot stored in
+     ``history/space-archive.json`` to compute 24h trends (e.g. ``+65 km/s``).
    - Maps Kp to NOAA geomagnetic storm scale (G0 平静 .. G5 极强) and Chinese
      aurora activity commentary.
-2. Launch Library 2 v2.3.0 (keyless, polite custom User-Agent):
-   - ``https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=5&mode=list``
+2. Launch Library 2 v2.3.0 (polite custom User-Agent + optional ``LL2_API_TOKEN``):
+   - ``https://ll.thespacedevs.com/2.3.0/launches/upcoming/`` via ``params`` dict
+   - Supports optional ``LL2_API_TOKEN`` env var (``Authorization: Token <token>``)
+     and up to 2 bounded retries on HTTP 429 / 5xx respecting ``Retry-After``
+     (capped at 15s) before degrading gracefully.
    - Extracts the nearest 1-2 upcoming orbital launches (name, agency, countdown).
 3. NASA/JPL SBDB Close Approach Data API (completely keyless, zero API key required):
-   - ``https://ssd-api.jpl.nasa.gov/cad.api?date-min=now&date-max=+7&dist-max=0.05&sort=dist&limit=5``
-   - Converts nominal approach distance from AU to Lunar Distances (1 AU ≈ 389.17 LD)
-     and extracts closest asteroid designation, distance (LD), and relative velocity (km/s).
+   - ``https://ssd-api.jpl.nasa.gov/cad.api`` with query parameters always passed via
+     a ``params`` dict (never unencoded ``+`` in a raw URL) so ``+`` encodes as ``%2B``.
+   - Uses a 48h-first (``date-max=+2``) -> 7d fallback (``date-max=+7``) window plus
+     cross-day headline deduplication in ``history/space-archive.json``: prioritizes
+     closest today (<=24h) flyby, then closest asteroid not headlined yesterday
+     (reusing only when a single candidate remains), while keeping the 7-day total
+     close-approach count for HUD display.
 
 Fail-closed quality gate:
 - At least 2 of the 3 modules must succeed, AND NOAA Kp is strictly mandatory.
-- Missing optional modules (launches / asteroid) or optional solar wind degrade
-  gracefully while recording structured diagnostics in ``errors``.
+- Missing optional modules (launches / asteroid) or optional solar wind / X-ray
+  flares degrade gracefully while recording structured diagnostics in ``errors``.
 """
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Callable
+import time
+from typing import Any, Callable, Mapping
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
+
+import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import http_utils
+from shared import history_store, http_utils, state_sync
 
 CHANNEL_SLUG = "space-archive"
 CHANNEL_NAME = "宇宙档案"
@@ -49,6 +67,10 @@ SOURCE_DISCLAIMER = "数据来源：NOAA SWPC · Launch Library 2.3 · NASA/JPL 
 CHANNEL_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
 CHANNEL_TZ = ZoneInfo("America/Toronto")
+
+HISTORY_TTL_DAYS = 14
+DAILY_SNAPSHOT_PREFIX = "daily:"
+ASTEROID_HISTORY_PREFIX = "asteroid:"
 
 SPACE_ARCHIVE_USER_AGENT = (
     "SpaceArchiveRadar/1.0 (+https://github.com/pianissix7mo/market-risk-agent; "
@@ -61,27 +83,56 @@ NOAA_SOLAR_WIND_FALLBACK_URLS: tuple[str, ...] = (
     "https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json",
     "https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json",
 )
+NOAA_XRAY_FLARE_URL = "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json"
+NOAA_XRAY_FLARE_FALLBACK_URLS: tuple[str, ...] = (
+    "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-latest.json",
+)
 
 LAUNCH_LIBRARY_URL = "https://ll.thespacedevs.com/2.3.0/launches/upcoming/"
 LAUNCH_LIBRARY_PARAMS: dict[str, Any] = {
     "limit": 5,
     "mode": "list",
 }
+LL2_API_TOKEN_ENV = "LL2_API_TOKEN"
+LL2_MAX_RETRIES = 2
+LL2_BACKOFF_BASE_SECONDS = 2.0
+LL2_MAX_RETRY_DELAY_SECONDS = 15.0
 
 JPL_CAD_URL = "https://ssd-api.jpl.nasa.gov/cad.api"
-JPL_CAD_PARAMS: dict[str, Any] = {
+JPL_CAD_PRIMARY_DAYS = 2
+JPL_CAD_FALLBACK_DAYS = 7
+JPL_CAD_LIMIT = 50
+JPL_CAD_PRIMARY_PARAMS: dict[str, Any] = {
     "date-min": "now",
-    "date-max": "+7",
+    "date-max": f"+{JPL_CAD_PRIMARY_DAYS}",
     "dist-max": "0.05",
     "sort": "dist",
-    "limit": 5,
+    "limit": JPL_CAD_LIMIT,
 }
+JPL_CAD_FALLBACK_PARAMS: dict[str, Any] = {
+    "date-min": "now",
+    "date-max": f"+{JPL_CAD_FALLBACK_DAYS}",
+    "dist-max": "0.05",
+    "sort": "dist",
+    "limit": JPL_CAD_LIMIT,
+}
+JPL_CAD_PARAMS: dict[str, Any] = dict(JPL_CAD_PRIMARY_PARAMS)
 
 AU_TO_LD = 389.17
 AU_TO_KM = 149_597_870.7
 MIN_VALID_MODULES = 2
 MAX_UPCOMING_LAUNCHES = 2
 MAX_ASTEROID_APPROACHES = 3
+
+_XRAY_CLASS_RE = re.compile(r"^([ABCMX])\s*(\d+(?:\.\d+)?)$", re.IGNORECASE)
+_XRAY_CLASS_ORDER: dict[str, int] = {"A": 1, "B": 2, "C": 3, "M": 4, "X": 5}
+_XRAY_CLASS_ZH: dict[str, str] = {
+    "A": "A级极低本底",
+    "B": "B级微弱活动",
+    "C": "C级小耀斑",
+    "M": "M级中强耀斑",
+    "X": "X级强耀斑",
+}
 
 _SKIPPED_LAUNCH_STATUS_ABBREVS: frozenset[str] = frozenset(
     {"success", "failure", "partial failure", "partial"}
@@ -471,6 +522,458 @@ def fetch_solar_wind(
     raise last_exc
 
 
+def _parse_xray_class(raw: Any) -> tuple[str, float, str] | None:
+    text = _clean_text(raw)
+    if not text:
+        return None
+    match = _XRAY_CLASS_RE.fullmatch(text)
+    if not match:
+        return None
+    letter = match.group(1).upper()
+    magnitude = _parse_finite_float(match.group(2))
+    if magnitude is None or magnitude < 0.0:
+        return None
+    formatted = f"{letter}{magnitude:.1f}"
+    return letter, round(magnitude, 2), formatted
+
+
+def parse_noaa_xray_flares(
+    payload: Any,
+    *,
+    now: datetime | None = None,
+    window_hours: float = 24.0,
+    source_url: str = NOAA_XRAY_FLARE_URL,
+) -> dict[str, Any]:
+    """Parse NOAA SWPC GOES X-ray flare JSON and summarize the peak flare class over the past 24h."""
+    if isinstance(payload, dict):
+        rows = [payload]
+    elif isinstance(payload, list):
+        rows = [row for row in payload if isinstance(row, dict)]
+    else:
+        raise ValueError(f"Expected list or object from NOAA X-ray flare feed, got {type(payload).__name__}")
+
+    now_utc = _utc_now(now) if now is not None else None
+    cutoff_utc = (now_utc - timedelta(hours=float(window_hours))) if now_utc is not None else None
+    upper_utc = (now_utc + timedelta(hours=1.0)) if now_utc is not None else None
+
+    recent_24h: list[dict[str, Any]] = []
+    all_valid: list[dict[str, Any]] = []
+
+    for row in rows:
+        class_raw = (
+            _lookup_ci(row, ("max_class", "current_class", "begin_class", "class", "flare_class"))
+        )
+        parsed_cls = _parse_xray_class(class_raw)
+        if parsed_cls is None:
+            continue
+        letter, magnitude, formatted = parsed_cls
+        time_raw = _clean_text(
+            _lookup_ci(row, ("max_time", "begin_time", "time_tag", "end_time"))
+        )
+        event_dt = _parse_iso_utc(time_raw) if time_raw else None
+        flux = _parse_finite_float(_lookup_ci(row, ("max_xrlong", "current_int_xrlong", "flux")))
+
+        entry = {
+            "flare_class": formatted,
+            "scale_letter": letter,
+            "scale_rank": _XRAY_CLASS_ORDER[letter],
+            "magnitude": magnitude,
+            "flux_w_m2": flux if flux is not None and flux > 0.0 else None,
+            "time_tag": time_raw,
+            "event_dt": event_dt,
+        }
+        all_valid.append(entry)
+
+        if cutoff_utc is None or event_dt is None:
+            recent_24h.append(entry)
+        elif cutoff_utc <= event_dt <= upper_utc:  # type: ignore[operator]
+            recent_24h.append(entry)
+
+    epoch_min = datetime.min.replace(tzinfo=timezone.utc)
+    if recent_24h:
+        peak = max(
+            recent_24h,
+            key=lambda item: (
+                item["scale_rank"],
+                item["magnitude"],
+                item["flux_w_m2"] or 0.0,
+                item["event_dt"] or epoch_min,
+            ),
+        )
+        latest = max(recent_24h, key=lambda item: item["event_dt"] or epoch_min)
+        activity_zh = _XRAY_CLASS_ZH[peak["scale_letter"]]
+        return {
+            "available": True,
+            "peak_class": peak["flare_class"],
+            "scale_letter": peak["scale_letter"],
+            "magnitude": peak["magnitude"],
+            "flare_count_24h": len(recent_24h),
+            "latest_class": latest["flare_class"],
+            "peak_time_tag": peak["time_tag"],
+            "activity_zh": activity_zh,
+            "short_label": f"耀斑 {peak['flare_class']}",
+            "display_label": f"24h 峰值 {peak['flare_class']} ({activity_zh})",
+            "source_url": source_url,
+        }
+
+    latest_overall = (
+        max(all_valid, key=lambda item: item["event_dt"] or epoch_min)["flare_class"]
+        if all_valid
+        else None
+    )
+    return {
+        "available": True,
+        "peak_class": None,
+        "scale_letter": None,
+        "magnitude": None,
+        "flare_count_24h": 0,
+        "latest_class": latest_overall,
+        "peak_time_tag": None,
+        "activity_zh": "太阳X射线平静",
+        "short_label": "X射线平静",
+        "display_label": "24h 无显著耀斑",
+        "source_url": source_url,
+    }
+
+
+def fetch_noaa_xray_flares(
+    *,
+    now: datetime | None = None,
+    timeout: float = 20.0,
+    fetcher: Callable[..., Any] = http_utils.get_json,
+    allow_fallback_urls: bool = True,
+) -> dict[str, Any]:
+    """Fetch optional 24h X-ray solar flare summary from NOAA SWPC (degrades gracefully)."""
+    urls = (
+        (NOAA_XRAY_FLARE_URL, *NOAA_XRAY_FLARE_FALLBACK_URLS)
+        if allow_fallback_urls
+        else (NOAA_XRAY_FLARE_URL,)
+    )
+    last_exc: Exception | None = None
+    for url in urls:
+        try:
+            raw = fetcher(
+                url,
+                timeout=timeout,
+                user_agent=SPACE_ARCHIVE_USER_AGENT,
+            )
+            return parse_noaa_xray_flares(raw, now=now, source_url=url)
+        except Exception as exc:
+            last_exc = exc
+            continue
+    assert last_exc is not None
+    raise last_exc
+
+
+def compute_solar_wind_delta(
+    current_speed_km_s: float | None,
+    previous_speed_km_s: float | None,
+    *,
+    prev_days_gap: int | None = 1,
+) -> dict[str, Any]:
+    """Compute 24h solar wind speed delta and formatted Chinese trend label."""
+    empty = {
+        "delta_24h_km_s": None,
+        "delta_24h_label": None,
+        "delta_24h_badge": None,
+        "trend_direction": None,
+        "prev_day_speed_km_s": None,
+    }
+    cur = _parse_finite_float(current_speed_km_s)
+    prev = _parse_finite_float(previous_speed_km_s)
+    if cur is None or prev is None:
+        return empty
+
+    delta = round(cur - prev, 1)
+    delta_int = int(round(delta))
+    if delta_int > 0:
+        label = f"+{delta_int} km/s"
+    elif delta_int < 0:
+        label = f"{delta_int} km/s"
+    else:
+        label = "0 km/s"
+
+    if delta >= 15.0:
+        direction = "up"
+    elif delta <= -15.0:
+        direction = "down"
+    else:
+        direction = "flat"
+
+    period = "较前日" if prev_days_gap == 2 else "较昨日"
+    badge = f"{period} {label}" if delta_int != 0 else f"{period} 持平"
+    return {
+        "delta_24h_km_s": delta,
+        "delta_24h_label": label,
+        "delta_24h_badge": badge,
+        "trend_direction": direction,
+        "prev_day_speed_km_s": round(prev, 1),
+    }
+
+
+def compute_kp_delta(
+    current_kp: float | None,
+    previous_kp: float | None,
+    *,
+    prev_days_gap: int | None = 1,
+) -> dict[str, Any]:
+    """Compute 24h planetary Kp index delta against the prior daily snapshot."""
+    empty = {
+        "kp_delta_24h": None,
+        "kp_delta_label": None,
+        "kp_delta_badge": None,
+        "kp_trend_direction": None,
+        "prev_day_kp": None,
+    }
+    cur = _parse_finite_float(current_kp)
+    prev = _parse_finite_float(previous_kp)
+    if cur is None or prev is None:
+        return empty
+
+    delta = round(cur - prev, 2)
+    abs_label = _format_kp_value(abs(delta))
+    if delta > 0.04:
+        signed = f"+{abs_label}"
+    elif delta < -0.04:
+        signed = f"-{abs_label}"
+    else:
+        signed = "0.0"
+
+    if delta >= 0.3:
+        direction = "up"
+    elif delta <= -0.3:
+        direction = "down"
+    else:
+        direction = "flat"
+
+    period = "较前日" if prev_days_gap == 2 else "较昨日"
+    badge = f"{period} {signed}" if signed != "0.0" else f"{period} 持平"
+    return {
+        "kp_delta_24h": delta,
+        "kp_delta_label": signed,
+        "kp_delta_badge": badge,
+        "kp_trend_direction": direction,
+        "prev_day_kp": round(prev, 2),
+    }
+
+
+# ---------------------------------------------------------------------------
+# HistoryStore Integration (history/space-archive.json)
+# ---------------------------------------------------------------------------
+
+def _normalize_designation(raw: Any) -> str:
+    return _clean_text(str(raw or "")).upper()
+
+
+def load_history(
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Load persisted asteroid dedup & solar telemetry history from local JSON or HistoryStore."""
+    if history_file is not None:
+        if not history_file.is_file():
+            return {
+                "version": history_store.SCHEMA_VERSION,
+                "channel": CHANNEL_SLUG,
+                "updated_at": None,
+                "entries": {},
+            }
+        raw = json.loads(history_file.read_text(encoding="utf-8"))
+        normalized = history_store._normalize_history(raw, CHANNEL_SLUG)
+        history_store.prune_entries(normalized, ttl_days=HISTORY_TTL_DAYS, now=now)
+        return normalized
+
+    active_store = store or history_store.HistoryStore(
+        CHANNEL_SLUG,
+        ttl_days=HISTORY_TTL_DAYS,
+    )
+    return active_store.load(now=now, prune=True)
+
+
+def extract_history_context(
+    history_data: dict[str, Any] | None,
+    *,
+    market_date: str,
+    recent_asteroid_days: int = 7,
+    max_telemetry_gap_days: int = 2,
+) -> dict[str, Any]:
+    """Extract yesterday's solar telemetry & recent headline asteroids strictly prior to ``market_date``.
+
+    Ignoring entries on or after ``market_date`` makes same-day re-runs idempotent so a
+    retry never compares against or deduplicates its own snapshot.
+    """
+    today = date.fromisoformat(market_date)
+    entries = (history_data or {}).get("entries")
+    if not isinstance(entries, dict):
+        return {
+            "prev_snapshot_date": None,
+            "prev_days_gap": None,
+            "prev_kp": None,
+            "prev_solar_wind_km_s": None,
+            "yesterday_headline_asteroid": None,
+            "recent_headline_asteroids": [],
+        }
+
+    daily_snapshots: list[tuple[date, dict[str, Any]]] = []
+    recent_asteroids_dated: list[tuple[date, str]] = []
+
+    for key, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        entry_date_raw = _clean_text(meta.get("market_date"))
+        if not entry_date_raw and isinstance(key, str) and key.startswith(DAILY_SNAPSHOT_PREFIX):
+            entry_date_raw = key.removeprefix(DAILY_SNAPSHOT_PREFIX).strip()
+        if not entry_date_raw:
+            recorded_dt = _parse_iso_utc(entry.get("recorded_at"))
+            if recorded_dt is not None:
+                entry_date_raw = recorded_dt.astimezone(CHANNEL_TZ).date().isoformat()
+        if not entry_date_raw:
+            continue
+        try:
+            entry_day = date.fromisoformat(entry_date_raw)
+        except ValueError:
+            continue
+        if entry_day >= today:
+            continue
+
+        gap = (today - entry_day).days
+        kind = _clean_text(meta.get("kind"))
+
+        if kind == "daily_snapshot" or (isinstance(key, str) and key.startswith(DAILY_SNAPSHOT_PREFIX)):
+            daily_snapshots.append((entry_day, meta))
+            ast_des = _clean_text(meta.get("headline_asteroid"))
+            if ast_des and gap <= recent_asteroid_days:
+                recent_asteroids_dated.append((entry_day, ast_des))
+        elif kind == "asteroid_headline" or (isinstance(key, str) and key.startswith(ASTEROID_HISTORY_PREFIX)):
+            ast_des = _clean_text(meta.get("designation")) or (
+                key.removeprefix(ASTEROID_HISTORY_PREFIX).strip()
+                if isinstance(key, str) and key.startswith(ASTEROID_HISTORY_PREFIX)
+                else ""
+            )
+            if ast_des and gap <= recent_asteroid_days:
+                recent_asteroids_dated.append((entry_day, ast_des))
+
+    daily_snapshots.sort(key=lambda item: item[0], reverse=True)
+    recent_asteroids_dated.sort(key=lambda item: item[0], reverse=True)
+
+    prev_snapshot_date: str | None = None
+    prev_days_gap: int | None = None
+    prev_kp: float | None = None
+    prev_solar_wind_km_s: float | None = None
+    yesterday_headline: str | None = None
+
+    if daily_snapshots:
+        latest_day, latest_meta = daily_snapshots[0]
+        gap = (today - latest_day).days
+        if gap <= max_telemetry_gap_days:
+            prev_snapshot_date = latest_day.isoformat()
+            prev_days_gap = gap
+            prev_kp = _parse_finite_float(latest_meta.get("kp"))
+            prev_solar_wind_km_s = _parse_finite_float(latest_meta.get("solar_wind_km_s"))
+            candidate_des = _clean_text(latest_meta.get("headline_asteroid"))
+            if candidate_des:
+                yesterday_headline = candidate_des
+
+    if not yesterday_headline and recent_asteroids_dated:
+        latest_ast_day, latest_ast_des = recent_asteroids_dated[0]
+        if (today - latest_ast_day).days <= max_telemetry_gap_days:
+            yesterday_headline = latest_ast_des
+
+    recent_unique: list[str] = []
+    seen_norm: set[str] = set()
+    for _day, des in recent_asteroids_dated:
+        norm = _normalize_designation(des)
+        if norm and norm not in seen_norm:
+            seen_norm.add(norm)
+            recent_unique.append(des)
+
+    return {
+        "prev_snapshot_date": prev_snapshot_date,
+        "prev_days_gap": prev_days_gap,
+        "prev_kp": prev_kp,
+        "prev_solar_wind_km_s": prev_solar_wind_km_s,
+        "yesterday_headline_asteroid": yesterday_headline,
+        "recent_headline_asteroids": recent_unique,
+    }
+
+
+def save_history_snapshot(
+    payload: dict[str, Any],
+    *,
+    history_file: Path | None = None,
+    store: history_store.HistoryStore | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record daily solar telemetry (Kp, solar wind, X-ray flare) and headline asteroid to ``history/space-archive.json``."""
+    market_date = str(payload["market_date"])
+    solar = payload.get("solar_weather") or {}
+    sw = solar.get("solar_wind") if isinstance(solar.get("solar_wind"), dict) else None
+    xray = solar.get("xray_flare") if isinstance(solar.get("xray_flare"), dict) else None
+    asteroid = payload.get("asteroid") or {}
+    closest = asteroid.get("closest") if isinstance(asteroid.get("closest"), dict) else None
+
+    snapshot_key = f"{DAILY_SNAPSHOT_PREFIX}{market_date}"
+    snapshot_meta: dict[str, Any] = {
+        "kind": "daily_snapshot",
+        "market_date": market_date,
+        "kp": solar.get("kp"),
+        "peak_24h_kp": solar.get("peak_24h_kp"),
+        "storm_level": solar.get("storm_level"),
+        "solar_wind_km_s": sw.get("speed_km_s") if sw else None,
+        "xray_flare_class": xray.get("peak_class") if xray else None,
+        "headline_asteroid": closest.get("designation") if closest else None,
+        "asteroid_window_days": asteroid.get("window_days"),
+    }
+
+    item_ids: list[str] = [snapshot_key]
+    meta_by_id: dict[str, dict[str, Any]] = {snapshot_key: snapshot_meta}
+
+    if asteroid.get("available") and closest and _clean_text(closest.get("designation")):
+        des = _clean_text(closest["designation"])
+        ast_key = f"{ASTEROID_HISTORY_PREFIX}{des}"
+        item_ids.append(ast_key)
+        meta_by_id[ast_key] = {
+            "kind": "asteroid_headline",
+            "designation": des,
+            "market_date": market_date,
+            "distance_ld": closest.get("distance_ld"),
+            "approach_time_raw": closest.get("approach_time_raw"),
+        }
+
+    ref_now = _utc_now(now)
+    timestamp = ref_now.isoformat(timespec="seconds")
+
+    if history_file is not None:
+        existing = load_history(history_file=history_file, now=ref_now)
+        history_store.prune_entries(existing, ttl_days=HISTORY_TTL_DAYS, now=ref_now)
+        for item_id in item_ids:
+            existing["entries"][item_id] = {
+                "recorded_at": timestamp,
+                "meta": meta_by_id[item_id],
+            }
+        existing["updated_at"] = timestamp
+        history_file.parent.mkdir(parents=True, exist_ok=True)
+        history_file.write_text(
+            json.dumps(existing, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return existing
+
+    active_store = store or history_store.HistoryStore(
+        CHANNEL_SLUG,
+        ttl_days=HISTORY_TTL_DAYS,
+    )
+    return active_store.record(
+        item_ids,
+        meta_by_id=meta_by_id,
+        message=f"Record space-archive telemetry & asteroid history for {market_date}",
+        now=ref_now,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Module 2: Launch Library 2 v2.3.0 Upcoming Rocket Launches
 # ---------------------------------------------------------------------------
@@ -532,6 +1035,126 @@ def shorten_label(text: str, max_chars: int = 34) -> str:
         if len(word_cut) >= max_chars // 2:
             cut = word_cut
     return f"{cut}…"
+
+
+def build_launch_library_headers(api_token: str | None = None) -> dict[str, str]:
+    """Build optional Launch Library 2 Authorization header from ``LL2_API_TOKEN``."""
+    token = (
+        os.environ.get(LL2_API_TOKEN_ENV, "")
+        if api_token is None
+        else str(api_token)
+    ).strip()
+    if not token:
+        return {}
+    return {"Authorization": f"Token {token}"}
+
+
+def _parse_retry_after_seconds(
+    retry_after: str | None,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    if not retry_after:
+        return None
+    text = str(retry_after).strip()
+    if not text:
+        return None
+    numeric = _parse_finite_float(text)
+    if numeric is not None:
+        return max(0.0, numeric) if numeric >= 0.0 else None
+    try:
+        target_dt = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if target_dt.tzinfo is None:
+        target_dt = target_dt.replace(tzinfo=timezone.utc)
+    else:
+        target_dt = target_dt.astimezone(timezone.utc)
+    return max(0.0, (target_dt - _utc_now(now)).total_seconds())
+
+
+def _extract_http_status_and_retry_after(exc: Exception) -> tuple[int | None, str | None]:
+    response = getattr(exc, "response", None)
+    status_code: int | None = None
+    headers: Any = None
+    if response is not None:
+        raw_status = getattr(response, "status_code", None)
+        if isinstance(raw_status, int):
+            status_code = raw_status
+        headers = getattr(response, "headers", None)
+    if status_code is None:
+        raw_status = getattr(exc, "status_code", None)
+        if isinstance(raw_status, int):
+            status_code = raw_status
+    if headers is None:
+        headers = getattr(exc, "headers", None)
+
+    retry_after: str | None = None
+    if headers is not None and hasattr(headers, "items"):
+        for key, value in headers.items():
+            if str(key).strip().lower() == "retry-after":
+                retry_after = str(value)
+                break
+    return status_code, retry_after
+
+
+def _is_ll2_retryable_error(exc: Exception, status_code: int | None) -> bool:
+    if status_code is not None:
+        return status_code == 429 or 500 <= status_code < 600
+    return isinstance(exc, requests.RequestException)
+
+
+def _fetch_launch_library_raw(
+    *,
+    timeout: float = 20.0,
+    fetcher: Callable[..., Any] = http_utils.get_json,
+    api_token: str | None = None,
+    max_retries: int = LL2_MAX_RETRIES,
+    backoff_base_seconds: float = LL2_BACKOFF_BASE_SECONDS,
+    max_retry_delay_seconds: float = LL2_MAX_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    now: datetime | None = None,
+) -> Any:
+    """Fetch Launch Library 2 JSON with optional token auth and up to 2 retries on 429/5xx."""
+    headers = build_launch_library_headers(api_token)
+    req_kwargs: dict[str, Any] = {
+        "params": dict(LAUNCH_LIBRARY_PARAMS),
+        "timeout": timeout,
+        "user_agent": SPACE_ARCHIVE_USER_AGENT,
+    }
+    if headers:
+        req_kwargs["headers"] = headers
+    # Avoid nested retries inside shared.http_utils when using the default HTTP fetcher.
+    if fetcher is http_utils.get_json:
+        req_kwargs["max_attempts"] = 1
+
+    retries = max(0, int(max_retries))
+    total_attempts = 1 + retries
+    for attempt in range(1, total_attempts + 1):
+        try:
+            return fetcher(LAUNCH_LIBRARY_URL, **req_kwargs)
+        except Exception as exc:
+            status_code, retry_after_raw = _extract_http_status_and_retry_after(exc)
+            retryable = _is_ll2_retryable_error(exc, status_code)
+            if retryable and attempt < total_attempts:
+                retry_after = _parse_retry_after_seconds(retry_after_raw, now=now)
+                if retry_after is not None:
+                    delay = min(float(max_retry_delay_seconds), retry_after)
+                else:
+                    delay = min(
+                        float(max_retry_delay_seconds),
+                        float(backoff_base_seconds) * (2 ** (attempt - 1)),
+                    )
+                sleep_fn(delay)
+                continue
+
+            if status_code is not None and retryable and retries > 0:
+                raise RuntimeError(
+                    f"Launch Library 2 HTTP {status_code} after {attempt - 1} retries: {exc}"
+                ) from exc
+            raise
+
+    raise RuntimeError("Launch Library 2 request exhausted retries")
 
 
 def parse_launch_library(
@@ -620,12 +1243,21 @@ def fetch_upcoming_launches(
     now: datetime | None = None,
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
+    api_token: str | None = None,
+    max_retries: int = LL2_MAX_RETRIES,
+    backoff_base_seconds: float = LL2_BACKOFF_BASE_SECONDS,
+    max_retry_delay_seconds: float = LL2_MAX_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    raw = fetcher(
-        LAUNCH_LIBRARY_URL,
-        params=dict(LAUNCH_LIBRARY_PARAMS),
+    raw = _fetch_launch_library_raw(
         timeout=timeout,
-        user_agent=SPACE_ARCHIVE_USER_AGENT,
+        fetcher=fetcher,
+        api_token=api_token,
+        max_retries=max_retries,
+        backoff_base_seconds=backoff_base_seconds,
+        max_retry_delay_seconds=max_retry_delay_seconds,
+        sleep_fn=sleep_fn,
+        now=now,
     )
     return parse_launch_library(raw, now=now)
 
@@ -633,6 +1265,52 @@ def fetch_upcoming_launches(
 # ---------------------------------------------------------------------------
 # Module 3: NASA/JPL SBDB Close Approach Near-Earth Asteroids
 # ---------------------------------------------------------------------------
+
+_JPL_MONTH_MAP: dict[str, int] = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+_JPL_CD_RE = re.compile(
+    r"^(\d{4})-([A-Za-z]{3})-(\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$"
+)
+
+
+def build_jpl_cad_params(
+    *,
+    days: int = JPL_CAD_PRIMARY_DAYS,
+    dist_max: str = "0.05",
+    limit: int = JPL_CAD_LIMIT,
+) -> dict[str, Any]:
+    """Build NASA/JPL SBDB CAD query params dict so ``+`` encodes strictly as ``%2B``."""
+    window_days = int(days)
+    if window_days <= 0:
+        raise ValueError(f"JPL CAD days window must be positive, got {days!r}")
+    return {
+        "date-min": "now",
+        "date-max": f"+{window_days}",
+        "dist-max": str(dist_max),
+        "sort": "dist",
+        "limit": max(1, int(limit)),
+    }
+
+
+def encode_jpl_cad_url(params: Mapping[str, Any] | None = None) -> str:
+    """Serialize the JPL CAD endpoint with explicit ``%2B`` encoding for ``+``."""
+    if "?" in JPL_CAD_URL or "+" in JPL_CAD_URL:
+        raise ValueError(f"JPL_CAD_URL must be a bare endpoint without query or '+': {JPL_CAD_URL!r}")
+    resolved = dict(params) if params is not None else build_jpl_cad_params()
+    return f"{JPL_CAD_URL}?{urlencode(resolved, safe='')}"
+
 
 def au_to_ld(distance_au: float) -> float:
     """Convert astronomical units (AU) to Lunar Distances (1 AU ≈ 389.17 LD)."""
@@ -652,16 +1330,33 @@ def _classify_asteroid_proximity(distance_ld: float) -> tuple[str, str]:
     return "safe", "远距安全飞掠"
 
 
+def _parse_jpl_approach_dt(raw_cd: str) -> datetime | None:
+    text = _clean_text(raw_cd)
+    if not text:
+        return None
+    match = _JPL_CD_RE.fullmatch(text)
+    if match:
+        year = int(match.group(1))
+        month = _JPL_MONTH_MAP.get(match.group(2).lower())
+        day = int(match.group(3))
+        hour = int(match.group(4))
+        minute = int(match.group(5))
+        second = int(match.group(6) or 0)
+        if month is not None:
+            try:
+                return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+            except ValueError:
+                return None
+    return _parse_iso_utc(text)
+
+
 def _format_jpl_approach_time(raw_cd: str) -> str:
     text = _clean_text(raw_cd)
     if not text:
         return "近期窗口"
-    for fmt in ("%Y-%b-%d %H:%M", "%Y-%b-%d %H:%M:%S"):
-        try:
-            dt = datetime.strptime(text, fmt)
-            return f"{dt.month:02d}-{dt.day:02d} {dt.hour:02d}:{dt.minute:02d} UTC"
-        except ValueError:
-            continue
+    dt = _parse_jpl_approach_dt(text)
+    if dt is not None:
+        return f"{dt.month:02d}-{dt.day:02d} {dt.hour:02d}:{dt.minute:02d} UTC"
     return text
 
 
@@ -671,17 +1366,43 @@ def _format_distance_km(distance_km: int) -> str:
     return f"{distance_km:,} km"
 
 
-def parse_jpl_cad(payload: Any, *, max_items: int = MAX_ASTEROID_APPROACHES) -> dict[str, Any]:
-    """Parse NASA/JPL SBDB Close Approach API payload and convert distances from AU to LD."""
+def _parse_jpl_count(raw_count: Any) -> int:
+    if raw_count is None or isinstance(raw_count, bool):
+        return 0
+    try:
+        return max(0, int(str(raw_count).strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _extract_jpl_cad_rows(
+    payload: Any,
+    *,
+    now: datetime | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Extract normalized close-approach records and reported total count from a JPL CAD response.
+
+    Returns ``([], 0)`` cleanly when the response reports zero matches (``count == 0`` or
+    empty/omitted ``data``), allowing 48h -> 7d fallback without treating empty windows as
+    malformed responses.
+    """
     if not isinstance(payload, dict):
         raise ValueError(f"Expected JSON object from NASA/JPL SBDB CAD API, got {type(payload).__name__}")
+
+    reported_count = _parse_jpl_count(payload.get("count"))
     fields = payload.get("fields")
     rows = payload.get("data")
+
+    if reported_count == 0 and (rows is None or rows == []):
+        return [], 0
+    if isinstance(rows, list) and not rows:
+        return [], reported_count
     if not isinstance(fields, list) or not fields:
         raise ValueError("NASA/JPL SBDB CAD response missing 'fields' list")
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("NASA/JPL SBDB CAD response contains no close-approach rows")
+    if not isinstance(rows, list):
+        raise ValueError("NASA/JPL SBDB CAD response missing 'data' list")
 
+    now_utc = _utc_now(now) if now is not None else None
     field_names = [str(f).strip().lower() for f in fields]
     approaches: list[dict[str, Any]] = []
 
@@ -703,13 +1424,22 @@ def parse_jpl_cad(payload: Any, *, max_items: int = MAX_ASTEROID_APPROACHES) -> 
         v_rel_rounded = round(v_rel, 2)
         proximity_level, proximity_tag = _classify_asteroid_proximity(dist_ld)
         raw_cd = _clean_text(rec.get("cd"))
+        approach_dt = _parse_jpl_approach_dt(raw_cd)
+        hours_to_approach: float | None = None
+        is_within_24h = False
+        if now_utc is not None and approach_dt is not None:
+            hours_to_approach = round((approach_dt - now_utc).total_seconds() / 3600.0, 2)
+            is_within_24h = -1.0 <= hours_to_approach <= 24.0
         abs_mag = _parse_finite_float(rec.get("h"))
 
         approaches.append(
             {
                 "designation": designation,
                 "approach_time_raw": raw_cd,
+                "approach_time_utc": approach_dt.isoformat().replace("+00:00", "Z") if approach_dt else None,
                 "approach_time_label": _format_jpl_approach_time(raw_cd),
+                "hours_to_approach": hours_to_approach,
+                "is_within_24h": is_within_24h,
                 "distance_au": round(dist_au, 6),
                 "distance_ld": dist_ld,
                 "distance_ld_label": f"{dist_ld:.2f} LD",
@@ -724,30 +1454,254 @@ def parse_jpl_cad(payload: Any, *, max_items: int = MAX_ASTEROID_APPROACHES) -> 
         )
 
     approaches.sort(key=lambda item: item["distance_au"])
-    selected = approaches[: max(1, int(max_items))]
-    if not selected:
+    # Deduplicate same designation within one response, keeping its closest pass.
+    deduped: list[dict[str, Any]] = []
+    seen_des: set[str] = set()
+    for item in approaches:
+        norm = _normalize_designation(item["designation"])
+        if norm in seen_des:
+            continue
+        seen_des.add(norm)
+        deduped.append(item)
+
+    return deduped, max(reported_count, len(deduped))
+
+
+def select_headline_asteroid(
+    candidates: list[dict[str, Any]],
+    *,
+    yesterday_headline: str | None = None,
+    recent_headlines: list[str] | set[str] | tuple[str, ...] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Select the daily headline asteroid using 24h-first + cross-day dedup priority.
+
+    Priority order (candidates already sorted ascending by distance_au):
+    1. Closest today (<=24h) asteroid not recently headlined (past 7d).
+    2. Closest today (<=24h) asteroid not headlined yesterday.
+    3. Closest candidate in pool not recently headlined (past 7d).
+    4. Closest candidate in pool not headlined yesterday.
+    5. Reuse yesterday's headline ONLY when no non-yesterday candidate remains
+       (e.g. candidate pool has only 1 asteroid).
+    """
+    if not candidates:
+        raise ValueError("Cannot select headline asteroid from empty candidate pool")
+
+    ordered = sorted(candidates, key=lambda item: item["distance_au"])
+    yesterday_key = _normalize_designation(yesterday_headline)
+    recent_keys = {_normalize_designation(x) for x in (recent_headlines or ()) if _normalize_designation(x)}
+    if yesterday_key:
+        recent_keys.add(yesterday_key)
+
+    today_pool = [item for item in ordered if item.get("is_within_24h")]
+    today_not_recent = [item for item in today_pool if _normalize_designation(item["designation"]) not in recent_keys]
+    today_not_yesterday = [item for item in today_pool if _normalize_designation(item["designation"]) != yesterday_key]
+    pool_not_recent = [item for item in ordered if _normalize_designation(item["designation"]) not in recent_keys]
+    pool_not_yesterday = [item for item in ordered if _normalize_designation(item["designation"]) != yesterday_key]
+
+    if today_not_recent:
+        chosen = today_not_recent[0]
+        reason = "today_24h_closest"
+        reused = False
+    elif today_not_yesterday:
+        chosen = today_not_yesterday[0]
+        reason = "today_24h_not_yesterday"
+        reused = False
+    elif pool_not_recent:
+        chosen = pool_not_recent[0]
+        reason = "pool_unseen_recent"
+        reused = False
+    elif pool_not_yesterday:
+        chosen = pool_not_yesterday[0]
+        reason = "pool_not_yesterday"
+        reused = False
+    else:
+        chosen = today_pool[0] if today_pool else ordered[0]
+        reason = "single_candidate_reuse"
+        reused = bool(yesterday_key and _normalize_designation(chosen["designation"]) == yesterday_key)
+
+    chosen_key = _normalize_designation(chosen["designation"])
+    dedup_skipped = [
+        item["designation"]
+        for item in ordered
+        if _normalize_designation(item["designation"]) != chosen_key
+        and _normalize_designation(item["designation"]) in recent_keys
+        and item["distance_au"] < chosen["distance_au"]
+    ]
+    return chosen, {
+        "selection_reason": reason,
+        "dedup_reused": reused,
+        "dedup_skipped": dedup_skipped,
+        "candidate_pool_size": len(ordered),
+    }
+
+
+def _assemble_asteroid_result(
+    primary_rows: list[dict[str, Any]],
+    *,
+    max_items: int = MAX_ASTEROID_APPROACHES,
+    yesterday_headline: str | None = None,
+    recent_headlines: list[str] | set[str] | tuple[str, ...] | None = None,
+    window_days: int = JPL_CAD_PRIMARY_DAYS,
+    fallback_to_7d: bool = False,
+    weekly_approach_count: int | None = None,
+    weekly_count_scope: str = "7d",
+    supplemental_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if not primary_rows:
         raise ValueError("NASA/JPL SBDB CAD payload contains no valid close-approach records")
+
+    chosen, selection_meta = select_headline_asteroid(
+        primary_rows,
+        yesterday_headline=yesterday_headline,
+        recent_headlines=recent_headlines,
+    )
+    chosen_key = _normalize_designation(chosen["designation"])
+    selected: list[dict[str, Any]] = [chosen]
+    seen_keys = {chosen_key}
+
+    target_limit = max(1, int(max_items))
+    for item in primary_rows:
+        if len(selected) >= target_limit:
+            break
+        key = _normalize_designation(item["designation"])
+        if key not in seen_keys:
+            seen_keys.add(key)
+            selected.append(item)
+
+    if supplemental_rows and len(selected) < target_limit:
+        for item in sorted(supplemental_rows, key=lambda rec: rec["distance_au"]):
+            if len(selected) >= target_limit:
+                break
+            key = _normalize_designation(item["designation"])
+            if key not in seen_keys:
+                seen_keys.add(key)
+                selected.append(item)
+
+    resolved_weekly_count = (
+        max(int(weekly_approach_count), len(primary_rows))
+        if weekly_approach_count is not None
+        else len(primary_rows)
+    )
+    weekly_count_label = (
+        f"本周 {resolved_weekly_count} 颗近地飞掠"
+        if weekly_count_scope == "7d"
+        else f"48h {resolved_weekly_count} 颗近地飞掠"
+    )
+    window_label = "未来 7 天兜底" if fallback_to_7d else "未来 48 小时优先"
 
     return {
         "available": True,
         "count": len(selected),
         "closest": selected[0],
         "approaches": selected,
+        "window_days": int(window_days),
+        "window_label": window_label,
+        "fallback_to_7d": bool(fallback_to_7d),
+        "weekly_approach_count": resolved_weekly_count,
+        "weekly_count_scope": weekly_count_scope,
+        "weekly_count_label": weekly_count_label,
+        **selection_meta,
     }
+
+
+def parse_jpl_cad(
+    payload: Any,
+    *,
+    max_items: int = MAX_ASTEROID_APPROACHES,
+    now: datetime | None = None,
+    yesterday_headline: str | None = None,
+    recent_headlines: list[str] | set[str] | tuple[str, ...] | None = None,
+    window_days: int = JPL_CAD_PRIMARY_DAYS,
+    fallback_to_7d: bool = False,
+    weekly_approach_count: int | None = None,
+    weekly_count_scope: str = "7d",
+    supplemental_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Parse NASA/JPL SBDB Close Approach API payload and select headline asteroid."""
+    rows, reported_count = _extract_jpl_cad_rows(payload, now=now)
+    if not rows:
+        raise ValueError("NASA/JPL SBDB CAD response contains no close-approach rows")
+    resolved_weekly = weekly_approach_count if weekly_approach_count is not None else reported_count
+    return _assemble_asteroid_result(
+        rows,
+        max_items=max_items,
+        yesterday_headline=yesterday_headline,
+        recent_headlines=recent_headlines,
+        window_days=window_days,
+        fallback_to_7d=fallback_to_7d,
+        weekly_approach_count=resolved_weekly,
+        weekly_count_scope=weekly_count_scope,
+        supplemental_rows=supplemental_rows,
+    )
 
 
 def fetch_closest_asteroid(
     *,
+    now: datetime | None = None,
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
+    yesterday_headline: str | None = None,
+    recent_headlines: list[str] | set[str] | tuple[str, ...] | None = None,
+    fetch_weekly_count: bool = True,
 ) -> dict[str, Any]:
-    raw = fetcher(
+    """Fetch JPL CAD close approaches with 48h-first -> 7d fallback and cross-day dedup."""
+    now_utc = _utc_now(now)
+    raw_48h = fetcher(
         JPL_CAD_URL,
-        params=dict(JPL_CAD_PARAMS),
+        params=build_jpl_cad_params(days=JPL_CAD_PRIMARY_DAYS),
         timeout=timeout,
         user_agent=SPACE_ARCHIVE_USER_AGENT,
     )
-    return parse_jpl_cad(raw)
+    rows_48h, count_48h = _extract_jpl_cad_rows(raw_48h, now=now_utc)
+
+    if rows_48h:
+        weekly_count = count_48h
+        weekly_scope = "48h"
+        supplemental_rows: list[dict[str, Any]] = []
+        if fetch_weekly_count:
+            try:
+                raw_7d = fetcher(
+                    JPL_CAD_URL,
+                    params=build_jpl_cad_params(days=JPL_CAD_FALLBACK_DAYS),
+                    timeout=timeout,
+                    user_agent=SPACE_ARCHIVE_USER_AGENT,
+                )
+                rows_7d, count_7d = _extract_jpl_cad_rows(raw_7d, now=now_utc)
+                weekly_count = max(count_7d, len(rows_7d), len(rows_48h))
+                weekly_scope = "7d"
+                supplemental_rows = rows_7d
+            except Exception:
+                pass
+        return _assemble_asteroid_result(
+            rows_48h,
+            yesterday_headline=yesterday_headline,
+            recent_headlines=recent_headlines,
+            window_days=JPL_CAD_PRIMARY_DAYS,
+            fallback_to_7d=False,
+            weekly_approach_count=weekly_count,
+            weekly_count_scope=weekly_scope,
+            supplemental_rows=supplemental_rows,
+        )
+
+    raw_7d = fetcher(
+        JPL_CAD_URL,
+        params=build_jpl_cad_params(days=JPL_CAD_FALLBACK_DAYS),
+        timeout=timeout,
+        user_agent=SPACE_ARCHIVE_USER_AGENT,
+    )
+    rows_7d, count_7d = _extract_jpl_cad_rows(raw_7d, now=now_utc)
+    if not rows_7d:
+        raise ValueError("NASA/JPL SBDB CAD returned no close approaches in 48h or 7d window")
+
+    return _assemble_asteroid_result(
+        rows_7d,
+        yesterday_headline=yesterday_headline,
+        recent_headlines=recent_headlines,
+        window_days=JPL_CAD_FALLBACK_DAYS,
+        fallback_to_7d=True,
+        weekly_approach_count=max(count_7d, len(rows_7d)),
+        weekly_count_scope="7d",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -838,50 +1792,108 @@ def _build_daily_headline(
     return " · ".join(parts)
 
 
+def _build_solar_telemetry_brief(solar_weather: dict[str, Any]) -> str:
+    parts: list[str] = []
+    sw = solar_weather.get("solar_wind") if isinstance(solar_weather.get("solar_wind"), dict) else None
+    if sw and sw.get("delta_24h_badge"):
+        parts.append(f"风速{sw['delta_24h_badge']}")
+    if solar_weather.get("kp_delta_badge"):
+        parts.append(f"Kp{solar_weather['kp_delta_badge']}")
+    xray = solar_weather.get("xray_flare") if isinstance(solar_weather.get("xray_flare"), dict) else None
+    if xray and xray.get("available"):
+        if xray.get("peak_class"):
+            parts.append(f"24h耀斑 {xray['peak_class']}")
+        else:
+            parts.append(str(xray.get("display_label") or "24h 无显著耀斑"))
+    return " · ".join(parts)
+
+
 def build_daily_payload(
     *,
     noaa_kp_raw: Any = None,
     solar_wind_raw: Any = None,
+    xray_flare_raw: Any = None,
     launches_raw: Any = None,
     jpl_cad_raw: Any = None,
+    jpl_cad_weekly_raw: Any = None,
     noaa_kp_error: str | None = None,
     solar_wind_error: str | None = None,
+    xray_flare_error: str | None = None,
     launches_error: str | None = None,
     asteroid_error: str | None = None,
+    asteroid_window_days: int | None = None,
+    asteroid_fallback_to_7d: bool = False,
+    history_data: dict[str, Any] | None = None,
     now: datetime | None = None,
     source_mode: str = "live",
     solar_wind_source_url: str = NOAA_SOLAR_WIND_URL,
+    xray_flare_source_url: str = NOAA_XRAY_FLARE_URL,
 ) -> dict[str, Any]:
     """Assemble and quality-gate the daily space-archive payload from raw API outputs."""
     now_utc = _utc_now(now)
     market_date = now_utc.astimezone(CHANNEL_TZ).date().isoformat()
+    history_ctx = extract_history_context(history_data, market_date=market_date)
     errors: list[str] = []
 
-    # 1. NOAA SWPC Kp (mandatory) + Solar Wind (optional graceful degradation)
+    # 1. NOAA SWPC Kp (mandatory) + Solar Wind & X-ray flare (optional graceful degradation)
     solar_weather: dict[str, Any]
     if noaa_kp_error:
         errors.append(f"noaa_kp: {noaa_kp_error}")
-        solar_weather = {"available": False, "kp": None, "solar_wind": None}
+        solar_weather = {"available": False, "kp": None, "solar_wind": None, "xray_flare": None}
     else:
         try:
             kp_data = parse_noaa_kp(noaa_kp_raw)
-            solar_weather = {"available": True, **kp_data, "solar_wind": None}
+            kp_delta = compute_kp_delta(
+                kp_data["kp"],
+                history_ctx["prev_kp"],
+                prev_days_gap=history_ctx["prev_days_gap"],
+            )
+            solar_weather = {
+                "available": True,
+                **kp_data,
+                **kp_delta,
+                "prev_day_date": history_ctx["prev_snapshot_date"],
+                "solar_wind": None,
+                "xray_flare": None,
+            }
         except Exception as exc:
             errors.append(f"noaa_kp: {exc}")
-            solar_weather = {"available": False, "kp": None, "solar_wind": None}
+            solar_weather = {"available": False, "kp": None, "solar_wind": None, "xray_flare": None}
 
     if solar_wind_error:
         errors.append(f"noaa_solar_wind: {solar_wind_error}")
     elif solar_wind_raw is not None:
         try:
-            solar_weather["solar_wind"] = parse_solar_wind_plasma(
+            sw_parsed = parse_solar_wind_plasma(
                 solar_wind_raw, source_url=solar_wind_source_url
             )
+            sw_delta = compute_solar_wind_delta(
+                sw_parsed["speed_km_s"],
+                history_ctx["prev_solar_wind_km_s"],
+                prev_days_gap=history_ctx["prev_days_gap"],
+            )
+            solar_weather["solar_wind"] = {**sw_parsed, **sw_delta}
         except Exception as exc:
             errors.append(f"noaa_solar_wind: {exc}")
             solar_weather["solar_wind"] = None
     else:
         errors.append("noaa_solar_wind: missing payload")
+
+    if xray_flare_error:
+        errors.append(f"noaa_xray_flare: {xray_flare_error}")
+    elif xray_flare_raw is not None:
+        try:
+            solar_weather["xray_flare"] = parse_noaa_xray_flares(
+                xray_flare_raw,
+                now=now_utc,
+                source_url=xray_flare_source_url,
+            )
+        except Exception as exc:
+            errors.append(f"noaa_xray_flare: {exc}")
+            solar_weather["xray_flare"] = None
+
+    if solar_weather.get("available"):
+        solar_weather["telemetry_brief"] = _build_solar_telemetry_brief(solar_weather)
 
     # 2. Launch Library 2.3.0 (optional graceful degradation if >= 2/3 modules still valid)
     if launches_error:
@@ -906,7 +1918,7 @@ def build_daily_payload(
                 "degraded_reason": str(exc),
             }
 
-    # 3. NASA/JPL SBDB Close Approach (optional graceful degradation if >= 2/3 modules still valid)
+    # 3. NASA/JPL SBDB Close Approach (48h-first -> 7d fallback + history dedup)
     if asteroid_error:
         errors.append(f"asteroid: {asteroid_error}")
         asteroid: dict[str, Any] = {
@@ -914,11 +1926,52 @@ def build_daily_payload(
             "count": 0,
             "closest": None,
             "approaches": [],
+            "weekly_approach_count": 0,
+            "weekly_count_label": None,
             "degraded_reason": asteroid_error,
         }
     else:
         try:
-            asteroid = parse_jpl_cad(jpl_cad_raw)
+            primary_rows, primary_count = _extract_jpl_cad_rows(jpl_cad_raw, now=now_utc)
+            weekly_rows: list[dict[str, Any]] = []
+            weekly_reported = 0
+            if jpl_cad_weekly_raw is not None:
+                try:
+                    weekly_rows, weekly_reported = _extract_jpl_cad_rows(jpl_cad_weekly_raw, now=now_utc)
+                except Exception:
+                    weekly_rows, weekly_reported = [], 0
+
+            if primary_rows:
+                win_days = asteroid_window_days or JPL_CAD_PRIMARY_DAYS
+                used_fallback = bool(asteroid_fallback_to_7d)
+                if jpl_cad_weekly_raw is not None and (weekly_reported > 0 or weekly_rows):
+                    weekly_total = max(weekly_reported, len(weekly_rows), len(primary_rows))
+                    weekly_scope = "7d"
+                else:
+                    weekly_total = max(primary_count, len(primary_rows))
+                    weekly_scope = "7d" if win_days >= JPL_CAD_FALLBACK_DAYS else "48h"
+                asteroid = _assemble_asteroid_result(
+                    primary_rows,
+                    yesterday_headline=history_ctx["yesterday_headline_asteroid"],
+                    recent_headlines=history_ctx["recent_headline_asteroids"],
+                    window_days=win_days,
+                    fallback_to_7d=used_fallback,
+                    weekly_approach_count=weekly_total,
+                    weekly_count_scope=weekly_scope,
+                    supplemental_rows=weekly_rows,
+                )
+            elif weekly_rows:
+                asteroid = _assemble_asteroid_result(
+                    weekly_rows,
+                    yesterday_headline=history_ctx["yesterday_headline_asteroid"],
+                    recent_headlines=history_ctx["recent_headline_asteroids"],
+                    window_days=JPL_CAD_FALLBACK_DAYS,
+                    fallback_to_7d=True,
+                    weekly_approach_count=max(weekly_reported, len(weekly_rows)),
+                    weekly_count_scope="7d",
+                )
+            else:
+                raise ValueError("NASA/JPL SBDB CAD response contains no close-approach rows")
         except Exception as exc:
             errors.append(f"asteroid: {exc}")
             asteroid = {
@@ -926,6 +1979,8 @@ def build_daily_payload(
                 "count": 0,
                 "closest": None,
                 "approaches": [],
+                "weekly_approach_count": 0,
+                "weekly_count_label": None,
                 "degraded_reason": str(exc),
             }
 
@@ -936,6 +1991,8 @@ def build_daily_payload(
         errors=errors,
     )
 
+    sw_dict = solar_weather.get("solar_wind") or {}
+    xray_dict = solar_weather.get("xray_flare") or {}
     return {
         "channel": CHANNEL_SLUG,
         "channel_name": CHANNEL_NAME,
@@ -944,16 +2001,24 @@ def build_daily_payload(
         "generated_at": now_utc.isoformat(timespec="seconds"),
         "source_mode": source_mode,
         "source_disclaimer": SOURCE_DISCLAIMER,
+        "history_context": history_ctx,
         "summary": {
             "headline": _build_daily_headline(solar_weather, launches, asteroid),
             "storm_level": solar_weather["storm_level"],
             "storm_label": solar_weather["storm_label"],
             "kp": solar_weather["kp"],
-            "solar_wind_km_s": (solar_weather.get("solar_wind") or {}).get("speed_km_s"),
+            "kp_delta_24h": solar_weather.get("kp_delta_24h"),
+            "solar_wind_km_s": sw_dict.get("speed_km_s"),
+            "solar_wind_delta_24h_km_s": sw_dict.get("delta_24h_km_s"),
+            "solar_wind_delta_24h_label": sw_dict.get("delta_24h_label"),
+            "xray_flare_class": xray_dict.get("peak_class"),
             "next_launch_countdown": (launches.get("primary") or {}).get("countdown_label"),
             "next_launch_agency": (launches.get("primary") or {}).get("agency"),
             "closest_asteroid_des": (asteroid.get("closest") or {}).get("designation"),
             "closest_asteroid_ld": (asteroid.get("closest") or {}).get("distance_ld"),
+            "weekly_asteroid_count": asteroid.get("weekly_approach_count"),
+            "asteroid_window_days": asteroid.get("window_days"),
+            "asteroid_fallback_to_7d": asteroid.get("fallback_to_7d"),
             "valid_modules": quality_gate["valid_modules"],
         },
         "solar_weather": solar_weather,
@@ -970,8 +2035,12 @@ def collect_live_payload(
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
     allow_solar_wind_fallback: bool = True,
+    allow_xray_flare: bool = True,
+    history_data: dict[str, Any] | None = None,
+    ll2_api_token: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """Fetch all three official keyless sources live and assemble the quality-gated payload."""
+    """Fetch all three official sources live and assemble the quality-gated payload."""
     now_utc = _utc_now(now)
 
     noaa_kp_raw: Any = None
@@ -1012,42 +2081,100 @@ def collect_live_payload(
     if solar_wind_raw is None:
         solar_wind_error = "; ".join(sw_errors) or "solar wind unavailable"
 
+    xray_flare_raw: Any = None
+    xray_flare_error: str | None = None
+    xray_flare_url = NOAA_XRAY_FLARE_URL
+    if allow_xray_flare:
+        xray_errors: list[str] = []
+        for candidate_url in (NOAA_XRAY_FLARE_URL, *NOAA_XRAY_FLARE_FALLBACK_URLS):
+            try:
+                candidate_raw = fetcher(
+                    candidate_url,
+                    timeout=timeout,
+                    user_agent=SPACE_ARCHIVE_USER_AGENT,
+                )
+                parse_noaa_xray_flares(candidate_raw, now=now_utc, source_url=candidate_url)
+                xray_flare_raw = candidate_raw
+                xray_flare_url = candidate_url
+                xray_errors.clear()
+                break
+            except Exception as exc:
+                xray_errors.append(f"{candidate_url}: {exc}")
+        if xray_flare_raw is None and xray_errors:
+            xray_flare_error = "; ".join(xray_errors)
+
     launches_raw: Any = None
     launches_error: str | None = None
     try:
-        launches_raw = fetcher(
-            LAUNCH_LIBRARY_URL,
-            params=dict(LAUNCH_LIBRARY_PARAMS),
+        launches_raw = _fetch_launch_library_raw(
             timeout=timeout,
-            user_agent=SPACE_ARCHIVE_USER_AGENT,
+            fetcher=fetcher,
+            api_token=ll2_api_token,
+            sleep_fn=sleep_fn,
+            now=now_utc,
         )
     except Exception as exc:
         launches_error = str(exc)
 
     jpl_cad_raw: Any = None
+    jpl_cad_weekly_raw: Any = None
+    asteroid_window_days: int = JPL_CAD_PRIMARY_DAYS
+    asteroid_fallback_to_7d = False
     asteroid_error: str | None = None
     try:
-        jpl_cad_raw = fetcher(
+        raw_48h = fetcher(
             JPL_CAD_URL,
-            params=dict(JPL_CAD_PARAMS),
+            params=build_jpl_cad_params(days=JPL_CAD_PRIMARY_DAYS),
             timeout=timeout,
             user_agent=SPACE_ARCHIVE_USER_AGENT,
         )
+        rows_48h, _count_48h = _extract_jpl_cad_rows(raw_48h, now=now_utc)
+        if rows_48h:
+            jpl_cad_raw = raw_48h
+            asteroid_window_days = JPL_CAD_PRIMARY_DAYS
+            asteroid_fallback_to_7d = False
+            try:
+                jpl_cad_weekly_raw = fetcher(
+                    JPL_CAD_URL,
+                    params=build_jpl_cad_params(days=JPL_CAD_FALLBACK_DAYS),
+                    timeout=timeout,
+                    user_agent=SPACE_ARCHIVE_USER_AGENT,
+                )
+            except Exception:
+                jpl_cad_weekly_raw = None
+        else:
+            raw_7d = fetcher(
+                JPL_CAD_URL,
+                params=build_jpl_cad_params(days=JPL_CAD_FALLBACK_DAYS),
+                timeout=timeout,
+                user_agent=SPACE_ARCHIVE_USER_AGENT,
+            )
+            jpl_cad_raw = raw_7d
+            jpl_cad_weekly_raw = raw_7d
+            asteroid_window_days = JPL_CAD_FALLBACK_DAYS
+            asteroid_fallback_to_7d = True
     except Exception as exc:
         asteroid_error = str(exc)
 
     return build_daily_payload(
         noaa_kp_raw=noaa_kp_raw,
         solar_wind_raw=solar_wind_raw,
+        xray_flare_raw=xray_flare_raw,
         launches_raw=launches_raw,
         jpl_cad_raw=jpl_cad_raw,
+        jpl_cad_weekly_raw=jpl_cad_weekly_raw,
         noaa_kp_error=noaa_kp_error,
         solar_wind_error=solar_wind_error,
+        xray_flare_error=xray_flare_error,
         launches_error=launches_error,
         asteroid_error=asteroid_error,
+        asteroid_window_days=asteroid_window_days,
+        asteroid_fallback_to_7d=asteroid_fallback_to_7d,
+        history_data=history_data,
         now=now_utc,
         source_mode="live",
         solar_wind_source_url=solar_wind_url,
+        xray_flare_source_url=xray_flare_url,
     )
 
 
@@ -1058,6 +2185,8 @@ def collect_live_payload(
 def demo_raw_sources(now: datetime | None = None) -> dict[str, Any]:
     """Build realistic offline fixtures matching live NOAA, LL2 v2.3.0, and JPL SBDB schemas."""
     now_utc = _utc_now(now)
+    market_day = now_utc.astimezone(CHANNEL_TZ).date()
+    prev_day = (market_day - timedelta(days=1)).isoformat()
     launch_1_dt = now_utc + timedelta(hours=14, minutes=20)
     launch_2_dt = now_utc + timedelta(days=2, hours=9, minutes=45)
 
@@ -1079,6 +2208,29 @@ def demo_raw_sources(now: datetime | None = None) -> dict[str, Any]:
         [(now_utc - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:00.000"), "7.1", "592.4", "205400"],
         [(now_utc - timedelta(minutes=1)).strftime("%Y-%m-%d %H:%M:00.000"), None, None, None],
         [now_utc.strftime("%Y-%m-%d %H:%M:00.000"), None, None, None],
+    ]
+
+    xray_flare_raw = [
+        {
+            "begin_time": (now_utc - timedelta(hours=11)).isoformat().replace("+00:00", "Z"),
+            "max_time": (now_utc - timedelta(hours=10, minutes=48)).isoformat().replace("+00:00", "Z"),
+            "end_time": (now_utc - timedelta(hours=10, minutes=30)).isoformat().replace("+00:00", "Z"),
+            "begin_class": "B8.2",
+            "max_class": "C4.2",
+            "end_class": "C1.1",
+            "max_xrlong": 4.2e-6,
+            "satellite": 18,
+        },
+        {
+            "begin_time": (now_utc - timedelta(hours=4)).isoformat().replace("+00:00", "Z"),
+            "max_time": (now_utc - timedelta(hours=3, minutes=50)).isoformat().replace("+00:00", "Z"),
+            "end_time": (now_utc - timedelta(hours=3, minutes=35)).isoformat().replace("+00:00", "Z"),
+            "begin_class": "B6.0",
+            "max_class": "C2.1",
+            "end_class": "B9.4",
+            "max_xrlong": 2.1e-6,
+            "satellite": 18,
+        },
     ]
 
     launches_raw = {
@@ -1105,58 +2257,88 @@ def demo_raw_sources(now: datetime | None = None) -> dict[str, Any]:
         ],
     }
 
+    cad_fields = ["des", "orbit_id", "jd", "cd", "dist", "dist_min", "dist_max", "v_rel", "v_inf", "t_sigma_f", "h"]
+    row_ya3 = [
+        "2026 YA3",
+        "1",
+        "2461404.796",
+        (now_utc + timedelta(hours=5)).strftime("%Y-%b-%d %H:%M"),
+        "0.004532",
+        "0.004519",
+        "0.004544",
+        "9.65",
+        "9.59",
+        "< 00:01",
+        "27.39",
+    ]
+    row_xp5 = [
+        "2026 XP5",
+        "2",
+        "2461409.152",
+        (now_utc + timedelta(hours=30)).strftime("%Y-%b-%d %H:%M"),
+        "0.009792",
+        "0.009791",
+        "0.009793",
+        "20.74",
+        "20.73",
+        "< 00:01",
+        "23.80",
+    ]
+    row_xo9 = [
+        "2026 XO9",
+        "4",
+        "2461404.735",
+        (now_utc + timedelta(days=3)).strftime("%Y-%b-%d %H:%M"),
+        "0.019273",
+        "0.019062",
+        "0.019485",
+        "10.45",
+        "10.44",
+        "< 00:01",
+        "24.67",
+    ]
+
     jpl_cad_raw = {
         "signature": {"source": "NASA/JPL SBDB Close Approach Data API", "version": "1.5"},
-        "count": 3,
-        "fields": ["des", "orbit_id", "jd", "cd", "dist", "dist_min", "dist_max", "v_rel", "v_inf", "t_sigma_f", "h"],
-        "data": [
-            [
-                "2026 YA3",
-                "1",
-                "2461404.796",
-                (now_utc + timedelta(hours=5)).strftime("%Y-%b-%d %H:%M"),
-                "0.004532",
-                "0.004519",
-                "0.004544",
-                "9.65",
-                "9.59",
-                "< 00:01",
-                "27.39",
-            ],
-            [
-                "2026 XP5",
-                "2",
-                "2461409.152",
-                (now_utc + timedelta(days=2)).strftime("%Y-%b-%d %H:%M"),
-                "0.009792",
-                "0.009791",
-                "0.009793",
-                "20.74",
-                "20.73",
-                "< 00:01",
-                "23.80",
-            ],
-            [
-                "2026 XO9",
-                "4",
-                "2461404.735",
-                (now_utc + timedelta(days=3)).strftime("%Y-%b-%d %H:%M"),
-                "0.019273",
-                "0.019062",
-                "0.019485",
-                "10.45",
-                "10.44",
-                "< 00:01",
-                "24.67",
-            ],
-        ],
+        "count": 2,
+        "fields": cad_fields,
+        "data": [row_ya3, row_xp5],
+    }
+
+    jpl_cad_weekly_raw = {
+        "signature": {"source": "NASA/JPL SBDB Close Approach Data API", "version": "1.5"},
+        "count": 7,
+        "fields": cad_fields,
+        "data": [row_ya3, row_xp5, row_xo9],
+    }
+
+    history_data = {
+        "version": history_store.SCHEMA_VERSION,
+        "channel": CHANNEL_SLUG,
+        "updated_at": (now_utc - timedelta(days=1)).isoformat(timespec="seconds"),
+        "entries": {
+            f"{DAILY_SNAPSHOT_PREFIX}{prev_day}": {
+                "recorded_at": (now_utc - timedelta(days=1)).isoformat(timespec="seconds"),
+                "meta": {
+                    "kind": "daily_snapshot",
+                    "market_date": prev_day,
+                    "kp": 4.33,
+                    "solar_wind_km_s": 527.4,
+                    "xray_flare_class": "B9.5",
+                    "headline_asteroid": "2026 YD1",
+                },
+            }
+        },
     }
 
     return {
         "noaa_kp_raw": noaa_kp_raw,
         "solar_wind_raw": solar_wind_raw,
+        "xray_flare_raw": xray_flare_raw,
         "launches_raw": launches_raw,
         "jpl_cad_raw": jpl_cad_raw,
+        "jpl_cad_weekly_raw": jpl_cad_weekly_raw,
+        "history_data": history_data,
     }
 
 
@@ -1183,9 +2365,21 @@ def main(argv: list[str] | None = None) -> int:
         default=str(DEFAULT_OUTPUT_PATH),
         help="Output path for latest_data.json.",
     )
+    parser.add_argument(
+        "--history-file",
+        default="",
+        help="Optional local JSON path instead of upload-state history/space-archive.json.",
+    )
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Skip reading/writing HistoryStore (useful for local dry runs).",
+    )
     args = parser.parse_args(argv)
 
     now_utc = _utc_now()
+    history_file = Path(args.history_file) if args.history_file.strip() else None
+
     if args.demo:
         fixtures = demo_raw_sources(now=now_utc)
         payload = build_daily_payload(
@@ -1194,7 +2388,28 @@ def main(argv: list[str] | None = None) -> int:
             source_mode="demo",
         )
     else:
-        payload = collect_live_payload(now=now_utc)
+        history_data: dict[str, Any] | None = None
+        if not args.no_history:
+            try:
+                history_data = load_history(history_file=history_file, now=now_utc)
+            except state_sync.StateSyncError as exc:
+                print(
+                    f"WARNING: failed to load history/{CHANNEL_SLUG}.json ({exc}); continuing without history.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        payload = collect_live_payload(now=now_utc, history_data=history_data)
+        if not args.no_history:
+            try:
+                save_history_snapshot(payload, history_file=history_file, now=now_utc)
+            except state_sync.StateSyncError as exc:
+                if history_file is not None or os.environ.get("GITHUB_ACTIONS") == "true":
+                    raise
+                print(
+                    f"WARNING: failed to save history/{CHANNEL_SLUG}.json locally ({exc}).",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
     output_path = write_payload(payload, Path(args.output))
     print(

@@ -17,9 +17,12 @@ for _path in (str(REPO_ROOT), str(CHANNEL_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+import subprocess
+import requests
+
 import fetch_data
 import generate_short
-from shared import video_utils, youtube_upload
+from shared import history_store, video_utils, youtube_upload
 
 FIXED_NOW = datetime(2026, 12, 30, 3, 15, 0, tzinfo=timezone.utc)
 
@@ -50,6 +53,32 @@ def _sample_solar_wind_matrix_with_trailing_nulls() -> list[list]:
         ["2026-12-30 03:10:00.000", None, None, None],
         ["2026-12-30 03:11:00.000", "null", "", "null"],
         ["2026-12-30 03:12:00.000", None, None, None],
+    ]
+
+
+def _sample_xray_flares(now: datetime = FIXED_NOW) -> list[dict]:
+    return [
+        # Older than 24h: must be excluded from 24h peak even though X2.1 is stronger
+        {
+            "begin_time": (now - timedelta(hours=36)).isoformat().replace("+00:00", "Z"),
+            "max_time": (now - timedelta(hours=35, minutes=40)).isoformat().replace("+00:00", "Z"),
+            "max_class": "X2.1",
+            "max_xrlong": 2.1e-4,
+        },
+        # Within 24h: weaker C2.3
+        {
+            "begin_time": (now - timedelta(hours=14)).isoformat().replace("+00:00", "Z"),
+            "max_time": (now - timedelta(hours=13, minutes=45)).isoformat().replace("+00:00", "Z"),
+            "max_class": "C2.3",
+            "max_xrlong": 2.3e-6,
+        },
+        # Within 24h: peak M1.6
+        {
+            "begin_time": (now - timedelta(hours=5)).isoformat().replace("+00:00", "Z"),
+            "max_time": (now - timedelta(hours=4, minutes=50)).isoformat().replace("+00:00", "Z"),
+            "max_class": "M1.6",
+            "max_xrlong": 1.6e-5,
+        },
     ]
 
 
@@ -92,18 +121,33 @@ def _sample_launches_v230(now: datetime = FIXED_NOW) -> dict:
     }
 
 
-def _sample_jpl_cad() -> dict:
+def _make_cad_payload(rows: list[list[str]], *, count: int | None = None) -> dict:
     return {
         "signature": {"source": "NASA/JPL SBDB Close Approach Data API", "version": "1.5"},
-        "count": 3,
+        "count": len(rows) if count is None else count,
         "fields": ["des", "orbit_id", "jd", "cd", "dist", "dist_min", "dist_max", "v_rel", "v_inf", "t_sigma_f", "h"],
-        "data": [
+        "data": rows,
+    }
+
+
+def _sample_jpl_cad() -> dict:
+    return _make_cad_payload(
+        [
             # Intentionally unsorted order to verify sorting by dist ascending
             ["2026 XO9", "4", "2461404.73", "2026-Dec-31 05:39", "0.019273", "0.0190", "0.0195", "10.453", "10.44", "< 00:01", "24.67"],
             ["2026 YA3", "1", "2461404.79", "2026-Dec-30 07:07", "0.00453185", "0.00452", "0.00454", "9.6483", "9.587", "< 00:01", "27.39"],
             ["2017 YL5", "4", "2461404.86", "2026-Dec-30 08:48", "0.00979202", "0.00979", "0.00979", "20.7436", "20.73", "< 00:01", "23.80"],
-        ],
-    }
+        ]
+    )
+
+
+def _make_http_error(status_code: int, *, retry_after: str | None = None) -> requests.HTTPError:
+    response = requests.Response()
+    response.status_code = status_code
+    response.url = fetch_data.LAUNCH_LIBRARY_URL
+    if retry_after is not None:
+        response.headers["Retry-After"] = retry_after
+    return requests.HTTPError(f"HTTP {status_code} Error", response=response)
 
 
 class NoaaParsingAndBacktrackTests(unittest.TestCase):
@@ -173,9 +217,57 @@ class NoaaParsingAndBacktrackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no valid positive speed"):
             fetch_data.parse_solar_wind_plasma(all_null)
 
+    def test_solar_wind_and_kp_24h_delta_calculations(self) -> None:
+        up = fetch_data.compute_solar_wind_delta(592.4, 527.4)
+        self.assertEqual(up["delta_24h_km_s"], 65.0)
+        self.assertEqual(up["delta_24h_label"], "+65 km/s")
+        self.assertEqual(up["delta_24h_badge"], "较昨日 +65 km/s")
+        self.assertEqual(up["trend_direction"], "up")
+
+        down = fetch_data.compute_solar_wind_delta(380.2, 422.5)
+        self.assertEqual(down["delta_24h_km_s"], -42.3)
+        self.assertEqual(down["delta_24h_label"], "-42 km/s")
+        self.assertEqual(down["delta_24h_badge"], "较昨日 -42 km/s")
+        self.assertEqual(down["trend_direction"], "down")
+
+        flat = fetch_data.compute_solar_wind_delta(401.0, 401.2)
+        self.assertEqual(flat["delta_24h_label"], "0 km/s")
+        self.assertEqual(flat["delta_24h_badge"], "较昨日 持平")
+        self.assertEqual(flat["trend_direction"], "flat")
+
+        missing = fetch_data.compute_solar_wind_delta(450.0, None)
+        self.assertIsNone(missing["delta_24h_km_s"])
+        self.assertIsNone(missing["delta_24h_label"])
+
+        kp_up = fetch_data.compute_kp_delta(3.67, 2.33)
+        self.assertEqual(kp_up["kp_delta_24h"], 1.34)
+        self.assertEqual(kp_up["kp_delta_label"], "+1.34")
+        self.assertEqual(kp_up["kp_delta_badge"], "较昨日 +1.34")
+        self.assertEqual(kp_up["kp_trend_direction"], "up")
+
+        kp_down = fetch_data.compute_kp_delta(1.67, 2.67)
+        self.assertEqual(kp_down["kp_delta_24h"], -1.0)
+        self.assertEqual(kp_down["kp_delta_label"], "-1.0")
+        self.assertEqual(kp_down["kp_trend_direction"], "down")
+
+    def test_parse_noaa_xray_flares_filters_24h_window_and_handles_quiet_sun(self) -> None:
+        parsed = fetch_data.parse_noaa_xray_flares(_sample_xray_flares(FIXED_NOW), now=FIXED_NOW)
+        self.assertTrue(parsed["available"])
+        # X2.1 is 36h old -> must select 24h peak M1.6 (count=2 in 24h)
+        self.assertEqual(parsed["peak_class"], "M1.6")
+        self.assertEqual(parsed["scale_letter"], "M")
+        self.assertEqual(parsed["flare_count_24h"], 2)
+        self.assertEqual(parsed["short_label"], "耀斑 M1.6")
+
+        quiet = fetch_data.parse_noaa_xray_flares([], now=FIXED_NOW)
+        self.assertTrue(quiet["available"])
+        self.assertIsNone(quiet["peak_class"])
+        self.assertEqual(quiet["flare_count_24h"], 0)
+        self.assertEqual(quiet["short_label"], "X射线平静")
+
 
 class LaunchLibraryAndJplCadTests(unittest.TestCase):
-    def test_endpoint_constants_use_ll2_v230_and_never_use_deprecated_or_demo_key(self) -> None:
+    def test_endpoint_constants_and_jpl_plus_url_encoding(self) -> None:
         source_text = (CHANNEL_DIR / "fetch_data.py").read_text(encoding="utf-8")
         self.assertEqual(
             fetch_data.LAUNCH_LIBRARY_URL,
@@ -185,12 +277,28 @@ class LaunchLibraryAndJplCadTests(unittest.TestCase):
         self.assertNotIn("/2.0.0/", source_text)
         self.assertNotIn("/2.2.0/", source_text)
         self.assertEqual(fetch_data.JPL_CAD_URL, "https://ssd-api.jpl.nasa.gov/cad.api")
-        self.assertEqual(
-            fetch_data.JPL_CAD_PARAMS,
-            {"date-min": "now", "date-max": "+7", "dist-max": "0.05", "sort": "dist", "limit": 5},
-        )
+        self.assertNotIn("?", fetch_data.JPL_CAD_URL)
+        self.assertNotIn("+", fetch_data.JPL_CAD_URL)
+        self.assertNotIn("?date-min=now&date-max=+", source_text)
         self.assertNotIn("api.nasa.gov", source_text)
         self.assertNotIn("DEMO_KEY", source_text)
+
+        # Verify params dict & PreparedRequest percent-encode '+' strictly as '%2B'
+        for days in (2, 7):
+            params = fetch_data.build_jpl_cad_params(days=days)
+            self.assertEqual(params["date-min"], "now")
+            self.assertEqual(params["date-max"], f"+{days}")
+            self.assertEqual(params["dist-max"], "0.05")
+            self.assertEqual(params["sort"], "dist")
+
+            encoded_url = fetch_data.encode_jpl_cad_url(params)
+            self.assertIn(f"date-max=%2B{days}", encoded_url)
+            self.assertNotIn(f"date-max=+{days}", encoded_url)
+
+            prepared_url = requests.Request("GET", fetch_data.JPL_CAD_URL, params=params).prepare().url
+            self.assertIsNotNone(prepared_url)
+            self.assertIn(f"date-max=%2B{days}", prepared_url)
+            self.assertNotIn(f"date-max=+{days}", prepared_url)
 
     def test_launch_library_parser_extracts_top_two_agencies_and_countdowns(self) -> None:
         parsed = fetch_data.parse_launch_library(_sample_launches_v230(FIXED_NOW), now=FIXED_NOW)
@@ -227,19 +335,117 @@ class LaunchLibraryAndJplCadTests(unittest.TestCase):
             "01月19日",
         )
 
-    def test_fetch_upcoming_launches_sends_polite_custom_user_agent(self) -> None:
+    def test_fetch_upcoming_launches_sends_polite_user_agent_and_optional_ll2_token(self) -> None:
         calls: list[dict] = []
 
         def fake_fetcher(url, **kwargs):
             calls.append({"url": url, **kwargs})
             return _sample_launches_v230(FIXED_NOW)
 
-        result = fetch_data.fetch_upcoming_launches(now=FIXED_NOW, fetcher=fake_fetcher)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LL2_API_TOKEN", None)
+            result = fetch_data.fetch_upcoming_launches(now=FIXED_NOW, fetcher=fake_fetcher)
         self.assertEqual(result["primary"]["agency"], "SpaceX")
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["url"], "https://ll.thespacedevs.com/2.3.0/launches/upcoming/")
         self.assertEqual(calls[0]["params"], {"limit": 5, "mode": "list"})
         self.assertIn("SpaceArchiveRadar", calls[0]["user_agent"])
+        self.assertNotIn("headers", calls[0])
+
+        # When LL2_API_TOKEN is configured, Authorization: Token <token> must be attached
+        calls.clear()
+        with mock.patch.dict(os.environ, {"LL2_API_TOKEN": "secret-ll2-token-xyz"}, clear=False):
+            fetch_data.fetch_upcoming_launches(now=FIXED_NOW, fetcher=fake_fetcher)
+        self.assertEqual(calls[0]["headers"], {"Authorization": "Token secret-ll2-token-xyz"})
+
+    def test_ll2_429_and_5xx_retry_honors_retry_after_capped_at_15s_and_gracefully_degrades(self) -> None:
+        # Case A: 429 with Retry-After: 4 -> retries and succeeds on 2nd attempt
+        sleeps: list[float] = []
+        attempts = {"count": 0}
+
+        def fake_429_then_ok(url, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise _make_http_error(429, retry_after="4")
+            return _sample_launches_v230(FIXED_NOW)
+
+        parsed = fetch_data.fetch_upcoming_launches(
+            now=FIXED_NOW,
+            fetcher=fake_429_then_ok,
+            sleep_fn=sleeps.append,
+        )
+        self.assertTrue(parsed["available"])
+        self.assertEqual(attempts["count"], 2)
+        self.assertEqual(sleeps, [4.0])
+
+        # Case B: 429 with Retry-After: 120 (> 15s cap) then 503 without Retry-After -> succeeds on 3rd attempt
+        sleeps.clear()
+        attempts["count"] = 0
+
+        def fake_capped_and_503_then_ok(url, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise _make_http_error(429, retry_after="120")
+            if attempts["count"] == 2:
+                raise _make_http_error(503)
+            return _sample_launches_v230(FIXED_NOW)
+
+        parsed_3 = fetch_data.fetch_upcoming_launches(
+            now=FIXED_NOW,
+            fetcher=fake_capped_and_503_then_ok,
+            sleep_fn=sleeps.append,
+        )
+        self.assertTrue(parsed_3["available"])
+        self.assertEqual(attempts["count"], 3)
+        self.assertEqual(sleeps, [15.0, 4.0])
+
+        # Case C: Non-retryable 403 must NOT retry
+        sleeps.clear()
+        attempts["count"] = 0
+
+        def fake_403(url, **kwargs):
+            attempts["count"] += 1
+            raise _make_http_error(403)
+
+        with self.assertRaises(requests.HTTPError):
+            fetch_data.fetch_upcoming_launches(
+                now=FIXED_NOW,
+                fetcher=fake_403,
+                sleep_fn=sleeps.append,
+            )
+        self.assertEqual(attempts["count"], 1)
+        self.assertEqual(sleeps, [])
+
+        # Case D: Persistent 429 exhausts 2 retries (3 attempts total) -> collect_live_payload degrades gracefully
+        sleeps.clear()
+        ll2_calls = {"count": 0}
+
+        def fake_live_ll2_429(url, **kwargs):
+            if url == fetch_data.NOAA_KP_URL:
+                return _sample_kp_dict_rows()
+            if url == fetch_data.NOAA_SOLAR_WIND_URL:
+                return _sample_solar_wind_matrix_with_trailing_nulls()
+            if url == fetch_data.NOAA_XRAY_FLARE_URL:
+                return _sample_xray_flares(FIXED_NOW)
+            if url == fetch_data.LAUNCH_LIBRARY_URL:
+                ll2_calls["count"] += 1
+                raise _make_http_error(429, retry_after="90")
+            if url == fetch_data.JPL_CAD_URL:
+                return _sample_jpl_cad()
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        payload = fetch_data.collect_live_payload(
+            now=FIXED_NOW,
+            fetcher=fake_live_ll2_429,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(ll2_calls["count"], 3)
+        self.assertEqual(sleeps, [15.0, 15.0])
+        self.assertEqual(payload["quality_gate"]["status"], "pass")
+        self.assertEqual(payload["quality_gate"]["valid_modules"], 2)
+        self.assertFalse(payload["launches"]["available"])
+        self.assertIn("launches", payload["quality_gate"]["degraded_modules"])
+        self.assertTrue(any("launches:" in err and "429" in err for err in payload["errors"]))
 
     def test_au_to_ld_conversion_and_jpl_cad_parsing(self) -> None:
         self.assertAlmostEqual(fetch_data.au_to_ld(1.0), 389.17, places=4)
@@ -262,6 +468,185 @@ class LaunchLibraryAndJplCadTests(unittest.TestCase):
             [item["designation"] for item in parsed["approaches"]],
             ["2026 YA3", "2017 YL5", "2026 XO9"],
         )
+
+    def test_jpl_cad_48h_primary_and_7d_tiered_fallback(self) -> None:
+        # Case A: 48h non-empty -> uses 48h primary (ignores closer 6-day asteroid), keeps 7d weekly total
+        row_today = ["2026 T1", "1", "2461404.8", (FIXED_NOW + timedelta(hours=8)).strftime("%Y-%b-%d %H:%M"), "0.0060", "0.006", "0.006", "11.2", "11.1", "< 00:01", "26.0"]
+        row_36h = ["2026 T2", "1", "2461406.0", (FIXED_NOW + timedelta(hours=36)).strftime("%Y-%b-%d %H:%M"), "0.0040", "0.004", "0.004", "13.0", "12.9", "< 00:01", "25.5"]
+        row_6d_superclose = ["2026 FAR", "1", "2461410.5", (FIXED_NOW + timedelta(days=6)).strftime("%Y-%b-%d %H:%M"), "0.0012", "0.001", "0.001", "18.5", "18.4", "< 00:01", "24.1"]
+
+        requested_windows: list[str] = []
+
+        def fake_48h_hit(url, *, params=None, **kwargs):
+            self.assertEqual(url, fetch_data.JPL_CAD_URL)
+            self.assertIsInstance(params, dict)
+            requested_windows.append(params["date-max"])
+            if params["date-max"] == "+2":
+                return _make_cad_payload([row_36h, row_today], count=2)
+            if params["date-max"] == "+7":
+                return _make_cad_payload([row_6d_superclose, row_36h, row_today], count=9)
+            raise AssertionError(f"Unexpected date-max: {params}")
+
+        res_48h = fetch_data.fetch_closest_asteroid(now=FIXED_NOW, fetcher=fake_48h_hit)
+        self.assertEqual(requested_windows, ["+2", "+7"])
+        self.assertEqual(res_48h["window_days"], 2)
+        self.assertFalse(res_48h["fallback_to_7d"])
+        # Today (<=24h) asteroid 2026 T1 beats closer 36h 2026 T2 and 6-day 2026 FAR
+        self.assertEqual(res_48h["closest"]["designation"], "2026 T1")
+        self.assertEqual(res_48h["selection_reason"], "today_24h_closest")
+        self.assertEqual(res_48h["weekly_approach_count"], 9)
+        self.assertEqual(res_48h["weekly_count_label"], "本周 9 颗近地飞掠")
+
+        # Case B: 48h empty (count="0", no data) -> gracefully widens to +7 fallback
+        requested_windows.clear()
+
+        def fake_48h_empty_7d_fallback(url, *, params=None, **kwargs):
+            self.assertEqual(url, fetch_data.JPL_CAD_URL)
+            requested_windows.append(params["date-max"])
+            if params["date-max"] == "+2":
+                return {"signature": {"source": "NASA/JPL", "version": "1.5"}, "count": "0"}
+            if params["date-max"] == "+7":
+                return _make_cad_payload([row_6d_superclose, row_36h], count=6)
+            raise AssertionError(f"Unexpected date-max: {params}")
+
+        res_7d = fetch_data.fetch_closest_asteroid(now=FIXED_NOW, fetcher=fake_48h_empty_7d_fallback)
+        self.assertEqual(requested_windows, ["+2", "+7"])
+        self.assertEqual(res_7d["window_days"], 7)
+        self.assertTrue(res_7d["fallback_to_7d"])
+        self.assertEqual(res_7d["closest"]["designation"], "2026 FAR")
+        self.assertEqual(res_7d["weekly_approach_count"], 6)
+        self.assertEqual(res_7d["weekly_count_label"], "本周 6 颗近地飞掠")
+
+    def test_asteroid_cross_day_headline_dedup_and_single_candidate_reuse(self) -> None:
+        row_a = ["2026 AA1", "1", "2461408.0", (FIXED_NOW + timedelta(days=5)).strftime("%Y-%b-%d %H:%M"), "0.0020", "0.002", "0.002", "12.0", "11.9", "< 00:01", "25.0"]
+        row_b = ["2026 BB2", "1", "2461407.0", (FIXED_NOW + timedelta(days=4)).strftime("%Y-%b-%d %H:%M"), "0.0050", "0.005", "0.005", "10.0", "9.9", "< 00:01", "24.5"]
+        row_c = ["2026 CC3", "1", "2461406.0", (FIXED_NOW + timedelta(days=3)).strftime("%Y-%b-%d %H:%M"), "0.0080", "0.008", "0.008", "8.5", "8.4", "< 00:01", "24.0"]
+        payload_3 = _make_cad_payload([row_a, row_b, row_c], count=3)
+
+        # Day 1 (no history): selects closest 2026 AA1
+        day1 = fetch_data.parse_jpl_cad(payload_3, now=FIXED_NOW, window_days=7, fallback_to_7d=True)
+        self.assertEqual(day1["closest"]["designation"], "2026 AA1")
+        self.assertFalse(day1["dedup_reused"])
+
+        # Day 2 (yesterday headlined 2026 AA1): skips 2026 AA1 -> picks 2026 BB2
+        day2 = fetch_data.parse_jpl_cad(
+            payload_3,
+            now=FIXED_NOW,
+            yesterday_headline="2026 AA1",
+            recent_headlines=["2026 AA1"],
+            window_days=7,
+            fallback_to_7d=True,
+        )
+        self.assertEqual(day2["closest"]["designation"], "2026 BB2")
+        self.assertFalse(day2["dedup_reused"])
+        self.assertIn("2026 AA1", day2["dedup_skipped"])
+
+        # Day 3 (recent headlines include AA1 and BB2): skips both -> picks 2026 CC3 (no oscillation)
+        day3 = fetch_data.parse_jpl_cad(
+            payload_3,
+            now=FIXED_NOW,
+            yesterday_headline="2026 BB2",
+            recent_headlines=["2026 BB2", "2026 AA1"],
+            window_days=7,
+            fallback_to_7d=True,
+        )
+        self.assertEqual(day3["closest"]["designation"], "2026 CC3")
+        self.assertFalse(day3["dedup_reused"])
+
+        # Single candidate remaining: reusing yesterday's headline is allowed
+        single_payload = _make_cad_payload([row_a], count=1)
+        single = fetch_data.parse_jpl_cad(
+            single_payload,
+            now=FIXED_NOW,
+            yesterday_headline="2026 AA1",
+            recent_headlines=["2026 AA1"],
+            window_days=7,
+            fallback_to_7d=True,
+        )
+        self.assertEqual(single["closest"]["designation"], "2026 AA1")
+        self.assertTrue(single["dedup_reused"])
+        self.assertEqual(single["selection_reason"], "single_candidate_reuse")
+
+
+class HistoryStorePersistenceTests(unittest.TestCase):
+    def test_history_store_roundtrip_dedupes_asteroid_and_computes_24h_solar_delta(self) -> None:
+        day1_now = datetime(2026, 12, 29, 18, 0, 0, tzinfo=timezone.utc)
+        day2_now = datetime(2026, 12, 30, 18, 0, 0, tzinfo=timezone.utc)
+
+        row_super = ["2026 X1", "1", "2461410.0", (day2_now + timedelta(days=4)).strftime("%Y-%b-%d %H:%M"), "0.0025", "0.002", "0.003", "11.0", "10.9", "< 00:01", "25.0"]
+        row_second = ["2026 X2", "1", "2461409.0", (day2_now + timedelta(days=3)).strftime("%Y-%b-%d %H:%M"), "0.0065", "0.006", "0.007", "9.2", "9.1", "< 00:01", "24.2"]
+        cad_payload = _make_cad_payload([row_super, row_second], count=5)
+
+        kp_day1 = [{"time_tag": "2026-12-29T15:00:00", "Kp": 2.0, "a_running": 7, "station_count": 8}]
+        sw_day1 = [["time_tag", "density", "speed", "temperature"], ["2026-12-29 17:58:00.000", "3.2", "360.0", "82000"]]
+
+        kp_day2 = [{"time_tag": "2026-12-30T15:00:00", "Kp": 2.67, "a_running": 12, "station_count": 8}]
+        sw_day2 = [["time_tag", "density", "speed", "temperature"], ["2026-12-30 17:58:00.000", "4.5", "425.0", "110000"]]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bare_repo = Path(tmp) / "origin.git"
+            subprocess.run(["git", "init", "--bare", str(bare_repo)], check=True, capture_output=True)
+            store = history_store.HistoryStore(
+                fetch_data.CHANNEL_SLUG,
+                ttl_days=fetch_data.HISTORY_TTL_DAYS,
+                remote_url=str(bare_repo),
+            )
+            self.assertEqual(store.path, "history/space-archive.json")
+
+            # Day 1 build & persist to upload-state branch history/space-archive.json
+            history_day1 = fetch_data.load_history(store=store, now=day1_now)
+            payload_day1 = fetch_data.build_daily_payload(
+                noaa_kp_raw=kp_day1,
+                solar_wind_raw=sw_day1,
+                xray_flare_raw=[],
+                launches_raw=_sample_launches_v230(day1_now),
+                jpl_cad_raw=cad_payload,
+                asteroid_window_days=7,
+                asteroid_fallback_to_7d=True,
+                history_data=history_day1,
+                now=day1_now,
+                source_mode="live",
+            )
+            self.assertEqual(payload_day1["asteroid"]["closest"]["designation"], "2026 X1")
+            self.assertIsNone(payload_day1["solar_weather"]["solar_wind"]["delta_24h_km_s"])
+            fetch_data.save_history_snapshot(payload_day1, store=store, now=day1_now)
+
+            # Same-day re-run must remain idempotent (must NOT deduplicate against Day 1's own entry)
+            history_day1_retry = fetch_data.load_history(store=store, now=day1_now)
+            payload_day1_retry = fetch_data.build_daily_payload(
+                noaa_kp_raw=kp_day1,
+                solar_wind_raw=sw_day1,
+                xray_flare_raw=[],
+                launches_raw=_sample_launches_v230(day1_now),
+                jpl_cad_raw=cad_payload,
+                asteroid_window_days=7,
+                asteroid_fallback_to_7d=True,
+                history_data=history_day1_retry,
+                now=day1_now,
+                source_mode="live",
+            )
+            self.assertEqual(payload_day1_retry["asteroid"]["closest"]["designation"], "2026 X1")
+            self.assertIsNone(payload_day1_retry["solar_weather"]["solar_wind"]["delta_24h_km_s"])
+
+            # Day 2 loads history/space-archive.json -> skips 2026 X1 & computes +65 km/s solar wind delta
+            history_day2 = fetch_data.load_history(store=store, now=day2_now)
+            payload_day2 = fetch_data.build_daily_payload(
+                noaa_kp_raw=kp_day2,
+                solar_wind_raw=sw_day2,
+                xray_flare_raw=_sample_xray_flares(day2_now),
+                launches_raw=_sample_launches_v230(day2_now),
+                jpl_cad_raw=cad_payload,
+                asteroid_window_days=7,
+                asteroid_fallback_to_7d=True,
+                history_data=history_day2,
+                now=day2_now,
+                source_mode="live",
+            )
+            self.assertEqual(payload_day2["asteroid"]["closest"]["designation"], "2026 X2")
+            self.assertEqual(payload_day2["solar_weather"]["solar_wind"]["delta_24h_km_s"], 65.0)
+            self.assertEqual(payload_day2["solar_weather"]["solar_wind"]["delta_24h_label"], "+65 km/s")
+            self.assertEqual(payload_day2["solar_weather"]["kp_delta_24h"], 0.67)
+            self.assertEqual(payload_day2["solar_weather"]["xray_flare"]["peak_class"], "M1.6")
 
 
 class QualityGateAndDegradationTests(unittest.TestCase):
@@ -309,10 +694,11 @@ class QualityGateAndDegradationTests(unittest.TestCase):
         self.assertIn("asteroid", payload_no_ast["quality_gate"]["degraded_modules"])
         self.assertTrue(any("asteroid:" in err for err in payload_no_ast["errors"]))
 
-        # Case C: Solar wind fails, NOAA Kp + Launches + JPL valid -> 3/3 PASS with solar_wind degraded
+        # Case C: Solar wind & X-ray flare fail, NOAA Kp + Launches + JPL valid -> 3/3 PASS
         payload_no_wind = fetch_data.build_daily_payload(
             noaa_kp_raw=_sample_kp_dict_rows(),
             solar_wind_error="HTTP 404 plasma-1-day.json",
+            xray_flare_error="HTTP 503 xray-flares-7-day.json",
             launches_raw=_sample_launches_v230(FIXED_NOW),
             jpl_cad_raw=_sample_jpl_cad(),
             now=FIXED_NOW,
@@ -321,7 +707,9 @@ class QualityGateAndDegradationTests(unittest.TestCase):
         self.assertEqual(payload_no_wind["quality_gate"]["valid_modules"], 3)
         self.assertFalse(payload_no_wind["quality_gate"]["solar_wind_ok"])
         self.assertIsNone(payload_no_wind["solar_weather"]["solar_wind"])
+        self.assertIsNone(payload_no_wind["solar_weather"]["xray_flare"])
         self.assertTrue(any("noaa_solar_wind:" in err for err in payload_no_wind["errors"]))
+        self.assertTrue(any("noaa_xray_flare:" in err for err in payload_no_wind["errors"]))
 
     def test_fail_closed_when_mandatory_noaa_kp_fails_even_if_other_two_succeed(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "mandatory NOAA Kp"):
@@ -351,6 +739,8 @@ class QualityGateAndDegradationTests(unittest.TestCase):
                 raise RuntimeError("HTTP 404 Not Found")
             if url == fetch_data.NOAA_SOLAR_WIND_FALLBACK_URLS[0]:
                 return [{"time_tag": "2026-12-30T03:10:00", "proton_speed": 612.3, "proton_density": 3.4}]
+            if url == fetch_data.NOAA_XRAY_FLARE_URL:
+                return _sample_xray_flares(FIXED_NOW)
             if url == fetch_data.LAUNCH_LIBRARY_URL:
                 return _sample_launches_v230(FIXED_NOW)
             if url == fetch_data.JPL_CAD_URL:
@@ -360,6 +750,7 @@ class QualityGateAndDegradationTests(unittest.TestCase):
         payload = fetch_data.collect_live_payload(now=FIXED_NOW, fetcher=fake_fetcher)
         self.assertEqual(payload["quality_gate"]["status"], "pass")
         self.assertEqual(payload["solar_weather"]["solar_wind"]["speed_km_s"], 612.3)
+        self.assertEqual(payload["solar_weather"]["xray_flare"]["peak_class"], "M1.6")
         self.assertEqual(payload["errors"], [])
 
 
@@ -396,27 +787,52 @@ class RendererMetadataAndContractTests(unittest.TestCase):
             self.assertEqual(stderr_ok.getvalue(), "")
             ensure_mock.assert_called_once_with(present_pref)
 
-    def test_render_cards_passes_safe_area_checks_for_full_and_degraded_payloads(self) -> None:
+    def test_render_cards_passes_safe_area_checks_for_full_calm_and_degraded_payloads(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
         self.assertTrue(video_utils.DEFAULT_MUSIC_FILE.is_file())
 
         full_payload = self._demo_payload()
+        vm = generate_short.view_model(full_payload)
+        self.assertEqual(vm["solar_weather"]["solar_wind_delta_label"], "+65 km/s")
+        self.assertEqual(vm["solar_weather"]["xray_flare_class"], "C4.2")
+        self.assertEqual(vm["asteroid"]["weekly_count_label"], "本周 7 颗近地飞掠")
+
         with tempfile.TemporaryDirectory() as tmp:
             cards = generate_short.render(full_payload, Path(tmp))
             generate_short.validate_cards(cards)
             self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
 
-        # Degraded launches payload must also pass layout() cleanly
-        degraded_launch = fetch_data.build_daily_payload(
-            noaa_kp_raw=_sample_kp_dict_rows(),
-            solar_wind_error="404",
-            launches_error="503",
+        # Calm G0 day with degraded launches, 24h wind delta & X-ray flare must pass layout() cleanly
+        calm_g0_payload = fetch_data.build_daily_payload(
+            noaa_kp_raw=[{"time_tag": "2026-12-30T00:00:00", "Kp": 1.67, "a_running": 6, "station_count": 8}],
+            solar_wind_raw=_sample_solar_wind_matrix_with_trailing_nulls(),
+            xray_flare_raw=_sample_xray_flares(FIXED_NOW),
+            launches_error="Launch Library 2 HTTP 429 after 2 retries",
             jpl_cad_raw=_sample_jpl_cad(),
+            history_data={
+                "version": 1,
+                "channel": "space-archive",
+                "entries": {
+                    "daily:2026-12-28": {
+                        "recorded_at": "2026-12-28T22:00:00+00:00",
+                        "meta": {
+                            "kind": "daily_snapshot",
+                            "market_date": "2026-12-28",
+                            "kp": 2.33,
+                            "solar_wind_km_s": 503.7,
+                            "headline_asteroid": "2026 YA3",
+                        },
+                    }
+                },
+            },
             now=FIXED_NOW,
             source_mode="demo",
         )
+        self.assertEqual(calm_g0_payload["solar_weather"]["storm_level"], "G0")
+        self.assertEqual(calm_g0_payload["solar_weather"]["solar_wind"]["delta_24h_label"], "+65 km/s")
+        self.assertEqual(calm_g0_payload["asteroid"]["closest"]["designation"], "2017 YL5")
         with tempfile.TemporaryDirectory() as tmp:
-            cards = generate_short.render(degraded_launch, Path(tmp))
+            cards = generate_short.render(calm_g0_payload, Path(tmp))
             generate_short.validate_cards(cards)
 
         # Degraded asteroid payload must also pass layout() cleanly
