@@ -44,6 +44,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPLOAD_STATE_BRANCH: upload-state
           AI_MODE: ${{ vars.AI_MODE }}
+          AI_RANKING_CHANNEL_ID: ${{ vars.AI_RANKING_CHANNEL_ID }}
+          AI_RANKING_REFRESH_TOKEN: ${{ github.event_name != 'push' && inputs.demo != true && secrets.AI_RANKING_REFRESH_TOKEN || '' }}
+          YOUTUBE_CLIENT_ID: ${{ github.event_name != 'push' && inputs.demo != true && secrets.YOUTUBE_CLIENT_ID || '' }}
+          YOUTUBE_CLIENT_SECRET: ${{ github.event_name != 'push' && inputs.demo != true && secrets.YOUTUBE_CLIENT_SECRET || '' }}
           AI_CHANNEL_ID: ${{ vars.AI_CHANNEL_ID }}
           AI_OAUTH: ${{ github.event_name != 'push' && inputs.demo != true && secrets.AI_OAUTH || '' }}
           AA_LOGO: ${{ github.event_name != 'push' && inputs.demo != true && secrets.AA_LOGO || '' }}

@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store
+from shared import history_store, youtube_metadata
 
 
 def build_compact_snapshot(day, main_board, shown_board, news=''):
@@ -43,28 +43,31 @@ def build_compact_snapshot(day, main_board, shown_board, news=''):
 
 
 def record_published_snapshot(date, video_id, mode, main_board, shown_board, news='', *, out_dir=Path('out')):
+    if mode != 'public':
+        return None
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     uploaded_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
-    receipt = history_store.build_upload_receipt(
-        channel='ai-ranking',
-        video_id=str(video_id),
-        date_toronto=history_store.toronto_date_str(datetime.fromisoformat(uploaded_at)),
-        uploaded_at=uploaded_at,
-        market_date=str(date),
-        extra={'mode': mode},
-    )
-    receipt_path = out_path / 'upload_receipt.json'
-    receipt_path.write_text(
-        json.dumps(receipt, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8',
-    )
     pending_snapshot_path = history_store.stage_pending_snapshot(
         out_path / 'pending_snapshot.json',
         channel='ai-ranking',
         snapshot=build_compact_snapshot(date, main_board, shown_board, news),
         market_date=str(date),
         message=f'Record ai-ranking snapshot for {date}',
+    )
+    receipt = history_store.build_upload_receipt(
+        channel='ai-ranking',
+        video_id=str(video_id),
+        date_toronto=history_store.toronto_date_str(datetime.fromisoformat(uploaded_at)),
+        uploaded_at=uploaded_at,
+        market_date=str(date),
+        extra={'mode': mode, 'delivery_outcome': 'newly_uploaded',
+               'pending_sha256': history_store.pending_payload_digests(snapshot_path=pending_snapshot_path)},
+    )
+    receipt_path = out_path / 'upload_receipt.json'
+    receipt_path.write_text(
+        json.dumps(receipt, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
     )
     has_remote = bool(
         (os.getenv('GH_TOKEN') or os.getenv('GITHUB_TOKEN'))
@@ -83,7 +86,16 @@ def run(day,store,mode):
     state=store.data
     date=str(day)
     if state.get('pending'): raise RuntimeError('Uncertain upload. Verify in Studio before retrying.')
-    if date in state.get('sent',{}): return 'Already delivered'
+    if date in state.get('sent',{}):
+        sent_mode = state.get('sent_modes', {}).get(date)
+        if sent_mode is None:
+            # Older encrypted state stored mode in the dated last-board keys.
+            if any(k.startswith('private') and isinstance(b,dict) and b.get('date') == date
+                   for k,b in state.get('last',{}).items()):
+                sent_mode = 'private'
+        if mode == 'public' and sent_mode == 'private':
+            return 'Already delivered privately; not published publicly'
+        return 'Already delivered'
     meta,rows=fetch('language/models/free')
     past=state.setdefault('history',{})
     main,b,news=select(day,meta,rows,past.get(str(day-timedelta(days=1))))
@@ -105,7 +117,9 @@ def run(day,store,mode):
         if os.getenv('GITHUB_ACTIONS')=='true' and day!=datetime.now(ZoneInfo('America/Toronto')).date():
             raise RuntimeError('Toronto date changed during render')
         info['title']=info['title'].replace('<','').replace('>','').strip()[:100].rstrip()
-        if not info['title']: raise ValueError('Empty YouTube title')
+        title,description=youtube_metadata.normalize(info['title'],info.get('description',''))
+        info['title']=title
+        if 'description' in info: info['description']=description
         state['pending']={'date':date,'mode':mode,'board':b}
         store.save()
         try:
@@ -116,10 +130,11 @@ def run(day,store,mode):
                 store.save()
             raise
         state.setdefault('sent',{})[date]=vid
+        state.setdefault('sent_modes',{})[date]=mode
         del state['pending']
     state['last'][key]=b
     store.save()
-    if mode!='preview' and vid:
+    if mode=='public' and vid:
         record_published_snapshot(date,vid,mode,main,b,news)
     return 'Completed '+mode
 

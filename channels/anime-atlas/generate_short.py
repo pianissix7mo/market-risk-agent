@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import audio_pool, http_utils, video_utils
+from shared import audio_pool, http_utils, video_utils, youtube_metadata
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -496,8 +496,8 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
 
     slot_intros: dict[str, str] = {
         "mon": "Weekly currently-airing anime trending chart from AniList (7-day rank delta vs last Monday):",
-        "tue": "Highest-rated currently-airing anime this season on AniList (score > 70, 7-day rank delta):",
-        "wed": "Underrated currently-airing anime gems on AniList (score > 74, outside top 10 most popular):",
+        "tue": "Highest-rated currently-airing anime this season on AniList (score above 70, 7-day rank delta):",
+        "wed": "Underrated currently-airing anime gems on AniList (score above 74, outside top 10 most popular):",
         "thu": "Top upcoming anime episodes dropping soon via live AniList airing schedules:",
         "fri": "Friday Genre Spotlight from the AniList vault (unique non-repeating genre & era charts):",
         "sat": "Saturday Studio & Year Classics from the AniList archive (top-rated timeless picks):",
@@ -548,7 +548,8 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
             ),
         ]
     )
-    description = "\n".join(lines) + "\n"
+    title, description = youtube_metadata.normalize(title, "\n".join(lines))
+    description += "\n"
     content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
     return title, description, content
 

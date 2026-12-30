@@ -220,6 +220,26 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
                 seen_ids=all_seen,
             )
 
+    def test_usda_http_403_key_never_written_to_cli_payload(self):
+        fake_key = "FAKE_SECRET_FOR_REGRESSION_ONLY"
+        resp = requests.Response()
+        resp.status_code = 403
+        resp.url = "https://api.nal.usda.gov/fdc/v1/foods?api_key=" + fake_key
+        # Real HTTP helper raises a URL-bearing HTTPError. The real fetch-data CLI
+        # must produce only sanitized diagnostics in latest_data.json.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
+            os.environ, {"USDA_FDC_API_KEY": fake_key, "USDA_FDC_OFFLINE": ""}, clear=True
+        ), mock.patch.object(requests, "request", return_value=resp):
+            output = Path(tmp) / "latest_data.json"
+            self.assertEqual(fetch_data.main(["--slot", "wed", "--date", "2026-12-30",
+                                              "--no-history", "--output", str(output)]), 0)
+            raw = output.read_text()
+            payload = json.loads(raw)
+            self.assertNotIn(fake_key, raw)
+            self.assertNotIn("api_key=", raw)
+            self.assertEqual(payload["errors"], ["usda_fdc_live_verify: http_error HTTP 403"])
+            self.assertEqual(payload["usda_meta"]["usda_mode"], "curated_fallback_after_api_error")
+
     def test_wednesday_usda_catalog_topics_matrix_rotation_batch_post_and_demo_key_fallback(self) -> None:
         # 1. Verify decoupled catalog (>=120 non-branded foods) & topics (>=52 covering 3 subtypes)
         catalog = fetch_data.load_usda_foods_catalog()

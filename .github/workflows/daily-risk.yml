@@ -242,16 +242,18 @@ jobs:
             channels/market-risk/output/media/*.png
             channels/market-risk/output/media/*.mp4
             channels/market-risk/output/media/title_description.txt
+            channels/market-risk/output/pending_*.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Upload Short to YouTube
+        id: publish
         if: steps.upload-check.outputs.already_delivered != 'true'
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.MARKET_RISK_CHANNEL_ID || '' }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.MARKET_RISK_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.MARKET_RISK_CHANNEL_ID }}
           YOUTUBE_PRIVACY_STATUS: public
           UPLOAD_STATE_CHANNEL: market-risk
           YOUTUBE_CHANNEL_KEY: finance
@@ -262,6 +264,15 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
+            echo "::error::Missing MARKET_RISK_CHANNEL_ID. Configure the dedicated channel ID."
+            exit 1
+          fi
+          if [ -z "${YOUTUBE_REFRESH_TOKEN:-}" ]; then
+            echo "::error::Missing MARKET_RISK_REFRESH_TOKEN. Configure the dedicated channel token."
+            exit 1
+          fi
           python -u shared/youtube_upload.py \
             --channel market-risk \
             --data-path channels/market-risk/output/latest_data.json \
@@ -271,9 +282,11 @@ jobs:
             --channel market-risk \
             --receipt channels/market-risk/output/upload_receipt.json \
             --pending-snapshot channels/market-risk/output/pending_snapshot.json
+          outcome="$(python -c 'import json; print(json.load(open("channels/market-risk/output/upload_receipt.json"))["delivery_outcome"])')"
+          echo "delivery_outcome=$outcome" >> "$GITHUB_OUTPUT"
 
       - name: Publish latest media to latest-media branch
-        if: steps.upload-check.outputs.already_delivered != 'true'
+        if: steps.publish.outputs.delivery_outcome == 'newly_uploaded'
         run: |
           media_tmp=$(mktemp -d)
           cp channels/market-risk/output/latest_data.json "$media_tmp/latest_data.json"

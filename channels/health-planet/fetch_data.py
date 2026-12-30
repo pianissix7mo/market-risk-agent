@@ -77,7 +77,27 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import requests
+
 from shared import history_store, http_utils
+
+def safe_api_error(provider: str, exc: BaseException) -> str:
+    """Persist only fixed provider labels and safe categories/status, never URL/body/headers."""
+    if isinstance(exc, requests.Timeout):
+        kind = "timeout"
+    elif isinstance(exc, requests.ConnectionError):
+        kind = "connection_error"
+    elif isinstance(exc, requests.HTTPError):
+        kind = "http_error"
+    elif isinstance(exc, requests.RequestException):
+        kind = "request_error"
+    elif isinstance(exc, ValueError):
+        kind = "invalid_response"
+    else:
+        kind = "api_error"
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return f"{provider}: {kind}" + (f" HTTP {status}" if type(status) is int and 100 <= status <= 599 else "")
+
 
 CHANNEL_SLUG = "health-planet"
 CHANNEL_NAME = "健康星球"
@@ -2424,7 +2444,7 @@ def build_monday_who_payload(
             chosen_cfg = cfg
             break
         except Exception as exc:
-            errors.append(f"who_gho({tkey}): {exc}")
+            errors.append(safe_api_error("who_gho", exc))
 
     if chosen_cfg is None or extracted is None:
         raise RuntimeError(f"Failed to fetch any unseen WHO GHO indicator: {'; '.join(errors[:5])}")
@@ -2827,7 +2847,7 @@ def build_wednesday_usda_payload(
                     else "live_api_verified"
                 )
         except Exception as exc:
-            errors.append(f"usda_fdc_live_verify({api_key_source}): {exc}")
+            errors.append(safe_api_error("usda_fdc_live_verify", exc))
             usda_mode = "curated_fallback_after_api_error"
 
     enriched_items: list[dict[str, Any]] = []
@@ -3333,9 +3353,9 @@ def localize_epmc_study_zh(
         parsed = _call_optional_llm_json(system_prompt, user_payload)
     except Exception as exc:
         if errors is not None:
-            errors.append(f"epmc_llm_localize: {exc}")
+            errors.append(safe_api_error("epmc_llm_localize", exc))
         print(
-            f"WARNING: Optional LLM Chinese localization failed for Europe PMC ({exc}); "
+            f"WARNING: {safe_api_error('epmc_llm_localize', exc)}; "
             "using structured Chinese bilingual framing.",
             file=sys.stderr,
             flush=True,
@@ -3394,7 +3414,10 @@ def build_friday_epmc_payload(
 ) -> dict[str, Any]:
     """Select 1 unseen, high-quality top-journal paper from Europe PMC and build Chinese Friday payload."""
     fetcher = epmc_fetcher or fetch_europe_pmc_articles
-    articles = fetcher()
+    try:
+        articles = fetcher()
+    except Exception as exc:
+        raise RuntimeError(safe_api_error("epmc_search", exc)) from None
     if not isinstance(articles, list) or not articles:
         raise RuntimeError("Europe PMC search returned zero articles")
 
@@ -3836,9 +3859,9 @@ def localize_odphp_checklist_zh(
         parsed = _call_optional_llm_json(system_prompt, user_payload)
     except Exception as exc:
         if errors is not None:
-            errors.append(f"odphp_llm_localize: {exc}")
+            errors.append(safe_api_error("odphp_llm_localize", exc))
         print(
-            f"WARNING: Optional LLM Chinese localization failed for ODPHP Topic #{topic_id} ({exc}); "
+            f"WARNING: {safe_api_error('odphp_llm_localize', exc)}; "
             "using structured Chinese bilingual framing.",
             file=sys.stderr,
             flush=True,
@@ -3908,7 +3931,10 @@ def build_sunday_odphp_payload(
     fetch_list = list_fetcher or fetch_odphp_topic_list
     fetch_detail = detail_fetcher or fetch_odphp_topic_detail
 
-    raw_items = fetch_list()
+    try:
+        raw_items = fetch_list()
+    except Exception as exc:
+        raise RuntimeError(safe_api_error("odphp_topic_list", exc)) from None
     if not raw_items:
         raise RuntimeError("MyHealthfinder returned zero preventive topics")
 
@@ -3958,7 +3984,7 @@ def build_sunday_odphp_payload(
             chosen_tid = tid
             break
         except Exception as exc:
-            errors.append(f"odphp_detail(topic={tid}): {exc}")
+            errors.append(safe_api_error("odphp_detail", exc))
 
     if chosen_resource is None or chosen_actions is None:
         raise RuntimeError(f"Failed to load a valid unseen MyHealthfinder topic: {'; '.join(errors[:5])}")

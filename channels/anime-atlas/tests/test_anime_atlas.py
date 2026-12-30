@@ -927,6 +927,8 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
                 parsed_title, parsed_desc = youtube_upload.parse_metadata(meta)
             self.assertEqual(parsed_title, title)
             self.assertIn("#Shorts", parsed_desc)
+            self.assertFalse(any(c in title + desc + parsed_title + parsed_desc for c in "<>"), slot)
+            self.assertLessEqual(len(parsed_desc.encode("utf-8")), 5000)
 
         # Thursday description includes EP XX · IN XH
         thu_payload = self._demo_payload("thu")
