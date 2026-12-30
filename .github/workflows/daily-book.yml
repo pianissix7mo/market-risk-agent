@@ -67,13 +67,17 @@ jobs:
             channels/daily-book/fetch_data.py \
             channels/daily-book/generate_short.py
 
-      - name: Fetch dual-source trending books (Apple Books RSS/Lookup + Open Library) & 180-day dedup
+      - name: Fetch 3-tier trending books (Apple Top 100 + Open Library Trending/Subjects) & 180-day dedup
         env:
           DEMO_MODE: ${{ inputs.demo }}
           BOOK_MODE: ${{ inputs.mode }}
           UPLOAD_STATE_BRANCH: upload-state
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || '' }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || '' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || '' }}
         shell: bash
         run: |
           set -euo pipefail

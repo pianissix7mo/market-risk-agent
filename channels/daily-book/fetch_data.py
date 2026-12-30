@@ -1,33 +1,38 @@
 """Fetch, enrich, deduplicate, and select daily trending books for daily-book ("一日一书").
 
 Single source of truth for the Chinese ``daily-book`` channel ("一日一书"):
-- Source 1 (Chinese primary — Apple Books official RSS + iTunes Lookup, keyless):
-  * Taiwan & Hong Kong top-paid / top-free book charts (with US top-paid supplement):
-    ``https://rss.marketingtools.apple.com/api/v2/tw/books/top-paid/25/books.json``
-    (plus ``tw/top-free``, ``hk/top-paid``, ``hk/top-free``, ``us/top-paid``).
-  * Calls ``https://itunes.apple.com/lookup?id=<book_id>&country=<country>`` for
-    candidate books to enrich description, user rating, genres, and HD cover URL
-    (upgrading ``100x100bb`` / thumbnail dimensions to ``600x600bb``).
-- Source 2 (Global surge — Open Library official API, keyless):
-  * ``https://openlibrary.org/trending/daily.json?limit=25``
-  * Optional ``https://openlibrary.org/search.json`` enrichment for
-    ``trending_z_score`` / ratings and ``/works/<olid>.json`` for blurb/subjects.
-  * Cover URLs strictly include ``?default=false``
-    (``https://covers.openlibrary.org/b/id/{cover_i}-L.jpg?default=false``) to
-    prevent silent 1x1 transparent placeholders.
+- 3-Tier Ladder Candidate Pool (500–1,000+ books) for Monday–Saturday (``daily_book``):
+  * Tier 1 (Chinese primary — Apple Books official RSS Top 100 + iTunes Lookup, keyless):
+    ``https://rss.marketingtools.apple.com/api/v2/tw/books/top-paid/100/books.json``
+    plus ``tw/top-free``, ``hk/top-paid``, ``hk/top-free``, and ``us/top-paid`` supplement
+    (deduplicated by book ID & normalized title with Chinese priority, enriched via
+    ``itunes.apple.com/lookup`` for description, rating, genres, and ``600x600bb`` cover).
+  * Tier 2 (Global surge — Open Library official API, keyless):
+    ``https://openlibrary.org/trending/daily.json?limit=50`` +
+    ``https://openlibrary.org/trending/weekly.json?limit=100``, with optional
+    ``search.json`` trending z-score/rating enrichment and mandatory ``?default=false``
+    on all cover URLs.
+  * Tier 3 (Anti-depletion curated subject pool — Open Library Subjects API, keyless):
+    ``https://openlibrary.org/subjects/{subject}.json?limit=50`` across 16 rotating
+    non-fiction/classic disciplines selected by ISO week number. Automatically activates
+    when Tier 1 and Tier 2 candidates are exhausted by 180-day dedup or cover checks.
 - Dual schedule mode (America/Toronto):
   * Monday–Saturday (``daily_book`` — 「今日飙升 1 本书」):
-    Skips book IDs recorded in ``shared/history_store.py`` (``history/daily-book.json``)
-    within the past 180 days, scores candidates by chart rank, 24h rank surge vs.
-    yesterday's snapshot, and Chinese-source priority, and selects 1 unseen book.
-  * Sunday (``weekly_top5`` — 「本周热门书单 Top 5」):
-    Aggregates this week's chart snapshots and live Chinese/global feeds to select
-    5 unique trending books with thumbnail covers and rank deltas.
+    Skips books recorded in ``shared/history_store.py`` (``history/daily-book.json``)
+    within the past 180 days, selects 1 unseen book via strict Tier 1 -> Tier 2 -> Tier 3
+    fallback with automatic cover-404 fallthrough.
+  * Sunday (``weekly_top5`` — 4-theme rotation by ``iso_week % 4``):
+    0: 中文付费畅销 Top 5; 1: 中文热门免费 Top 5; 2: 全球飙升热读 Top 5;
+    3: 本周学科专题书单 Top 5 (from the current ISO week's Tier 3 subject).
+- Chinese-channel presentation for English books:
+  * Supports optional OpenAI-compatible LLM env vars (``LLM_API_KEY`` / ``OPENAI_API_KEY``,
+    ``LLM_BASE_URL``, ``LLM_MODEL``) to generate a concise Chinese one-sentence intro.
+  * Zero-LLM-key mode formats a structured Chinese card summary with standard prefix
+    (e.g. ``【全球热读 · 心理学】``), concise original title, author, and heat metrics.
 - Fail-closed quality gate:
-  * Every selected book must have a valid title, author, source chart, and a
-    verified accessible HD cover image (HTTP 200, valid image >= 100x100 px; any
-    404 or corrupt/placeholder cover automatically falls through to the next
-    candidate).
+  * Every selected book must have a valid title, author, source chart, Chinese-ready
+    summary, and verified accessible HD cover image (HTTP 200, valid image >= 100x100 px;
+    any 404 or placeholder automatically falls through until all 3 tiers are exhausted).
 """
 from __future__ import annotations
 
@@ -38,10 +43,12 @@ import html
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
 from typing import Any, Callable
+import unicodedata
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
@@ -69,63 +76,134 @@ DAILY_BOOK_USER_AGENT = (
 )
 
 APPLE_RSS_BASE = "https://rss.marketingtools.apple.com/api/v2"
+APPLE_RSS_LIMIT = 100
 ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 OPEN_LIBRARY_DAILY_URL = "https://openlibrary.org/trending/daily.json"
+OPEN_LIBRARY_WEEKLY_URL = "https://openlibrary.org/trending/weekly.json"
+OPEN_LIBRARY_SUBJECT_URL = "https://openlibrary.org/subjects/{subject}.json"
 OPEN_LIBRARY_SEARCH_URL = "https://openlibrary.org/search.json"
 OPEN_LIBRARY_WORK_URL = "https://openlibrary.org/works/{olid}.json"
 OPEN_LIBRARY_COVER_URL = "https://covers.openlibrary.org/b/id/{cover_i}-L.jpg?default=false"
 
-# Ordered Apple Books RSS feeds: TW paid/free primary, HK paid/free + US paid supplement.
+DEFAULT_LLM_TIMEOUT = 12.0
+
+# Ordered Tier 1 Apple Books RSS Top 100 feeds: TW paid/free + HK paid/free primary, US paid supplement.
 APPLE_CHART_FEEDS: tuple[dict[str, Any], ...] = (
     {
         "key": "apple_tw_paid",
         "country": "tw",
         "chart": "top-paid",
-        "url": f"{APPLE_RSS_BASE}/tw/books/top-paid/25/books.json",
+        "url": f"{APPLE_RSS_BASE}/tw/books/top-paid/{APPLE_RSS_LIMIT}/books.json",
         "label_zh": "Apple Books 台湾畅销榜",
         "short_label": "台湾畅销榜",
         "is_chinese_chart": True,
+        "tier": 1,
         "priority_weight": 1.00,
     },
     {
         "key": "apple_tw_free",
         "country": "tw",
         "chart": "top-free",
-        "url": f"{APPLE_RSS_BASE}/tw/books/top-free/25/books.json",
+        "url": f"{APPLE_RSS_BASE}/tw/books/top-free/{APPLE_RSS_LIMIT}/books.json",
         "label_zh": "Apple Books 台湾热读榜",
         "short_label": "台湾热读榜",
         "is_chinese_chart": True,
+        "tier": 1,
         "priority_weight": 0.92,
     },
     {
         "key": "apple_hk_paid",
         "country": "hk",
         "chart": "top-paid",
-        "url": f"{APPLE_RSS_BASE}/hk/books/top-paid/25/books.json",
+        "url": f"{APPLE_RSS_BASE}/hk/books/top-paid/{APPLE_RSS_LIMIT}/books.json",
         "label_zh": "Apple Books 香港畅销榜",
         "short_label": "香港畅销榜",
         "is_chinese_chart": True,
+        "tier": 1,
         "priority_weight": 0.88,
     },
     {
         "key": "apple_hk_free",
         "country": "hk",
         "chart": "top-free",
-        "url": f"{APPLE_RSS_BASE}/hk/books/top-free/25/books.json",
+        "url": f"{APPLE_RSS_BASE}/hk/books/top-free/{APPLE_RSS_LIMIT}/books.json",
         "label_zh": "Apple Books 香港热读榜",
         "short_label": "香港热读榜",
         "is_chinese_chart": True,
+        "tier": 1,
         "priority_weight": 0.82,
     },
     {
         "key": "apple_us_paid",
         "country": "us",
         "chart": "top-paid",
-        "url": f"{APPLE_RSS_BASE}/us/books/top-paid/25/books.json",
+        "url": f"{APPLE_RSS_BASE}/us/books/top-paid/{APPLE_RSS_LIMIT}/books.json",
         "label_zh": "Apple Books 美国畅销榜",
         "short_label": "美国畅销榜",
         "is_chinese_chart": False,
+        "tier": 1,
         "priority_weight": 0.72,
+    },
+)
+
+# Tier 3 anti-depletion subject pool: 16 curated non-fiction & classic disciplines rotated by ISO week.
+TIER3_SUBJECTS: tuple[dict[str, str], ...] = (
+    {"slug": "psychology", "label_zh": "心理学", "genre_zh": "心理洞察"},
+    {"slug": "history", "label_zh": "历史学", "genre_zh": "历史人文"},
+    {"slug": "science", "label_zh": "自然科学", "genre_zh": "科普自然"},
+    {"slug": "economics", "label_zh": "经济学", "genre_zh": "经济金融"},
+    {"slug": "philosophy", "label_zh": "哲学", "genre_zh": "哲学思辨"},
+    {"slug": "biography", "label_zh": "人物传记", "genre_zh": "人物传记"},
+    {"slug": "sociology", "label_zh": "社会学", "genre_zh": "社会观察"},
+    {"slug": "business", "label_zh": "商业管理", "genre_zh": "商业思维"},
+    {"slug": "technology", "label_zh": "科技前沿", "genre_zh": "科技前沿"},
+    {"slug": "astronomy", "label_zh": "天文学", "genre_zh": "天文宇宙"},
+    {"slug": "medicine", "label_zh": "医学健康", "genre_zh": "医学健康"},
+    {"slug": "design", "label_zh": "设计美学", "genre_zh": "设计美学"},
+    {"slug": "literature", "label_zh": "经典文学", "genre_zh": "经典文学"},
+    {"slug": "mathematics", "label_zh": "数学思维", "genre_zh": "数学思维"},
+    {"slug": "art", "label_zh": "艺术史", "genre_zh": "艺术人文"},
+    {"slug": "earth_sciences", "label_zh": "地球科学", "genre_zh": "地球科学"},
+)
+TIER3_SUBJECT_BY_SLUG: dict[str, dict[str, str]] = {item["slug"]: item for item in TIER3_SUBJECTS}
+
+# Sunday Top 5 theme rotation indexed by (iso_week % 4) to prevent weekly repetition.
+SUNDAY_THEME_SPECS: tuple[dict[str, str], ...] = (
+    {
+        "key": "cn_paid_top5",
+        "label": "本周中文付费畅销 Top 5",
+        "board_title": "中文付费畅销 TOP 5",
+        "board_subtitle": "Apple Books 港台付费畅销榜 · 本周热读精选",
+        "eyebrow": "SUNDAY SPECIAL · 中文付费畅销榜",
+        "mode_badge": "周日特辑 · 中文付费畅销",
+        "footer_right": "中文付费畅销 TOP 5",
+    },
+    {
+        "key": "cn_free_top5",
+        "label": "本周中文热门免费 Top 5",
+        "board_title": "中文热门免费 TOP 5",
+        "board_subtitle": "Apple Books 港台免费热读榜 · 高口碑零门槛",
+        "eyebrow": "SUNDAY SPECIAL · 中文热门免费榜",
+        "mode_badge": "周日特辑 · 中文热门免费",
+        "footer_right": "中文热门免费 TOP 5",
+    },
+    {
+        "key": "global_trending_top5",
+        "label": "本周全球飙升热读 Top 5",
+        "board_title": "全球飙升热读 TOP 5",
+        "board_subtitle": "Open Library 全球日/周热读榜 · 跨语种飙升",
+        "eyebrow": "SUNDAY SPECIAL · 全球飙升热读榜",
+        "mode_badge": "周日特辑 · 全球飙升热读",
+        "footer_right": "全球飙升热读 TOP 5",
+    },
+    {
+        "key": "subject_special_top5",
+        "label": "本周{subject_zh}专题书单 Top 5",
+        "board_title": "{subject_zh}专题书单 TOP 5",
+        "board_subtitle": "Open Library {subject_zh}专题 · 经典非虚构精选",
+        "eyebrow": "SUNDAY SPECIAL · 本周学科专题 · {subject_zh}",
+        "mode_badge": "周日特辑 · {subject_zh}专题",
+        "footer_right": "{subject_zh}专题 TOP 5",
     },
 )
 
@@ -135,7 +213,10 @@ VALID_MODES = frozenset({MODE_DAILY, MODE_WEEKLY_TOP5})
 
 HISTORY_TTL_DAYS = 180
 SNAPSHOT_KEY_PREFIX = "snapshot:"
-OPEN_LIBRARY_LIMIT = 25
+OPEN_LIBRARY_DAILY_LIMIT = 50
+OPEN_LIBRARY_WEEKLY_LIMIT = 100
+OPEN_LIBRARY_SUBJECT_LIMIT = 50
+OPEN_LIBRARY_LIMIT = OPEN_LIBRARY_DAILY_LIMIT
 TOP5_COUNT = 5
 MIN_COVER_DIMENSION = 100
 
@@ -176,6 +257,8 @@ _GENRE_ZH_MAP: dict[str, str] = {
     "science fiction": "科幻小说",
     "fantasy": "奇幻文学",
     "history": "历史人文",
+    "world history": "世界历史",
+    "biography": "人物传记",
     "biography & memoir": "人物传记",
     "biographies & memoirs": "人物传记",
     "business & personal finance": "商业理财",
@@ -186,9 +269,26 @@ _GENRE_ZH_MAP: dict[str, str] = {
     "self-help": "自我成长",
     "psychology": "心理洞察",
     "philosophy": "哲学思辨",
+    "science": "科普自然",
     "science & nature": "科普自然",
+    "sociology": "社会观察",
+    "social sciences": "社会科学",
     "computers & internet": "科技前沿",
-    "technology": "科技趋势",
+    "computer science": "计算机科学",
+    "technology": "科技前沿",
+    "astronomy": "天文宇宙",
+    "medicine": "医学健康",
+    "health": "医学健康",
+    "design": "设计美学",
+    "architecture": "建筑设计",
+    "mathematics": "数学思维",
+    "art": "艺术人文",
+    "art history": "艺术史",
+    "earth sciences": "地球科学",
+    "earth_sciences": "地球科学",
+    "geology": "地球科学",
+    "physics": "物理学",
+    "biology": "生命科学",
     "nonfiction": "非虚构",
     "non-fiction": "非虚构",
     "young adult": "青春文学",
@@ -204,6 +304,8 @@ _GENRE_ZH_MAP: dict[str, str] = {
 CoverChecker = Callable[[str], tuple[bool, str]]
 AppleLookupFn = Callable[[str, str], dict[str, Any] | None]
 OpenLibraryWorkFn = Callable[[str], dict[str, Any] | None]
+OpenLibrarySubjectFn = Callable[[str], list[dict[str, Any]]]
+LlmLocalizerFn = Callable[[list[dict[str, Any]]], tuple[list[dict[str, Any]], bool]]
 
 
 # ---------------------------------------------------------------------------
@@ -349,12 +451,68 @@ def verify_cover_accessible(
     return True, f"{width}x{height}"
 
 
+def normalize_book_title(title: str) -> str:
+    """Normalize a book title for cross-chart & cross-source deduplication."""
+    text = unicodedata.normalize("NFKC", _clean_text(title)).lower()
+    text = re.sub(
+        r"[(\[（【][^)\]）】]{0,20}(?:電子書|电子书|ebook|edition|版|增訂|修訂|全集|套書)[^)\]）】]{0,12}[)\]）】]",
+        "",
+        text,
+    )
+    return re.sub(r"[\s《》「」『』()（）\[\]【】:：\-—·.,，。!?！？'\"’“”/\\|]+", "", text)
+
+
 def normalize_book_dedup_key(title: str, author: str) -> str:
     """Create a normalized (title, primary_author) fingerprint to avoid duplicate editions."""
-    clean_title = re.sub(r"[\s《》「」『』()（）\[\]【】:：\-—·.,，。!?！？'\"’“”]+", "", _clean_text(title).lower())
-    first_author = re.split(r"[,，&、/;；]", _clean_text(author))[0]
+    clean_title = normalize_book_title(title)
+    first_author = re.split(r"[,，&、/;；]", unicodedata.normalize("NFKC", _clean_text(author)))[0]
     clean_author = re.sub(r"[\s.·\-_]+", "", first_author.lower())
     return f"{clean_title}|{clean_author}"
+
+
+def get_iso_week(market_date: str) -> int:
+    """Return ISO calendar week number (1..53) for an ISO date string."""
+    return int(date.fromisoformat(market_date).isocalendar().week)
+
+
+def get_weekly_subject(market_date: str, *, offset: int = 0) -> dict[str, str]:
+    """Select the rotating Tier 3 Open Library subject for ``market_date`` by ISO week."""
+    iso_week = get_iso_week(market_date)
+    idx = (iso_week - 1 + int(offset)) % len(TIER3_SUBJECTS)
+    subject = dict(TIER3_SUBJECTS[idx])
+    subject["iso_week"] = iso_week
+    return subject
+
+
+def resolve_sunday_theme(
+    market_date: str,
+    *,
+    weekly_subject: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Resolve Sunday Top 5 theme via ``iso_week % 4`` to prevent consecutive repetition."""
+    iso_week = get_iso_week(market_date)
+    slot = iso_week % len(SUNDAY_THEME_SPECS)
+    spec = SUNDAY_THEME_SPECS[slot]
+    subject = dict(weekly_subject) if isinstance(weekly_subject, dict) else get_weekly_subject(market_date)
+    subject_zh = str(subject.get("label_zh") or "人文社科")
+    subject_slug = str(subject.get("slug") or "psychology")
+
+    def _fmt(template: str) -> str:
+        return template.format(subject_zh=subject_zh)
+
+    return {
+        "slot": slot,
+        "iso_week": iso_week,
+        "key": spec["key"],
+        "label": _fmt(spec["label"]),
+        "board_title": _fmt(spec["board_title"]),
+        "board_subtitle": _fmt(spec["board_subtitle"]),
+        "eyebrow": _fmt(spec["eyebrow"]),
+        "mode_badge": _fmt(spec["mode_badge"]),
+        "footer_right": _fmt(spec["footer_right"]),
+        "subject_slug": subject_slug if spec["key"] == "subject_special_top5" else None,
+        "subject_label_zh": subject_zh if spec["key"] == "subject_special_top5" else None,
+    }
 
 
 def shorten_title(title: str, max_chars: int = 24) -> str:
@@ -423,7 +581,7 @@ def clean_summary_text(raw: Any, *, max_cjk_chars: int = 68, max_en_chars: int =
 def synthesize_fallback_summary(book: dict[str, Any]) -> str:
     """Build a natural Chinese one-sentence summary when upstream description is absent."""
     source_label = _clean_text(book.get("source_label")) or "热门书榜"
-    rank = _parse_positive_int(book.get("rank"))
+    rank = _parse_positive_int(book.get("chart_rank") or book.get("rank"))
     genre = _clean_text(book.get("genre_label")) or "精选书目"
     year = _parse_positive_int(book.get("publish_year"))
     editions = _parse_positive_int(book.get("edition_count"))
@@ -437,18 +595,191 @@ def synthesize_fallback_summary(book: dict[str, Any]) -> str:
     return f"{author}创作的{genre}热门读物，今日读者关注度飙升，{rank_part}。"
 
 
+def _pick_chinese_category_tag(book: dict[str, Any]) -> str:
+    subject_zh = _clean_text(book.get("subject_label_zh"))
+    if subject_zh and has_cjk(subject_zh):
+        return subject_zh
+    genres = book.get("genres")
+    if isinstance(genres, list):
+        for g in genres:
+            cleaned = _clean_text(g)
+            if cleaned and has_cjk(cleaned) and cleaned not in {"精选书目", "全球热读"}:
+                return cleaned
+    genre_label = _clean_text(book.get("genre_label"))
+    if genre_label:
+        for seg in re.split(r"[·・/|]", genre_label):
+            cleaned = seg.strip()
+            if cleaned and has_cjk(cleaned) and cleaned not in {"精选书目", "全球热读"}:
+                return cleaned
+    return "精选"
+
+
+def format_english_book_summary_zh(book: dict[str, Any]) -> str:
+    """Format a structured Chinese card summary for non-Chinese books in zero-LLM-key mode.
+
+    Avoids dumping unformatted English prose onto a Chinese channel by presenting:
+    ``【全球热读 · <学科/分类>】《<精简原书名>》（<作者> 著），<热度数据>。``
+    """
+    tag = _pick_chinese_category_tag(book)
+    prefix = f"【全球热读 · {tag}】"
+    short_name = shorten_title(_clean_text(book.get("title")) or "经典读物", max_chars=22)
+    raw_author = _clean_text(book.get("author")) or "知名作者"
+    primary_author = raw_author.split(" / ")[0].strip()
+    if len(primary_author) > 24:
+        primary_author = primary_author[:23].rstrip(" ,.-") + "…"
+
+    source_short = (
+        _clean_text(book.get("source_short_label"))
+        or _clean_text(book.get("source_label"))
+        or "全球热读榜"
+    )
+    chart_rank = _parse_positive_int(book.get("chart_rank") or book.get("rank"))
+    z_score = _parse_finite_float(book.get("trending_z_score"))
+    avg_rating = _parse_finite_float(book.get("average_rating"))
+    rating_label = _clean_text(book.get("rating_label"))
+    editions = _parse_positive_int(book.get("edition_count"))
+    year = _parse_positive_int(book.get("publish_year"))
+
+    heat_parts: list[str] = []
+    if chart_rank is not None:
+        heat_parts.append(f"{source_short} #{chart_rank}")
+    else:
+        heat_parts.append(f"入选{source_short}")
+
+    if z_score is not None and z_score > 0:
+        heat_parts.append(f"飙升指数 +{z_score:.1f}")
+    if avg_rating is not None and rating_label.startswith("★"):
+        heat_parts.append(f"读者评分 {rating_label}")
+    elif editions is not None and editions >= 2:
+        if year is not None:
+            heat_parts.append(f"{year}年首版 · 全球 {editions} 版")
+        else:
+            heat_parts.append(f"全球累计 {editions} 版")
+    elif year is not None:
+        heat_parts.append(f"{year}年出版")
+
+    metrics_text = "，".join(heat_parts[:3])
+    return f"{prefix}《{short_name}》（{primary_author} 著），{metrics_text}。"
+
+
+def maybe_localize_summaries_with_llm(
+    books: list[dict[str, Any]],
+    *,
+    errors: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Optionally generate concise Chinese one-sentence book intros via repo's LLM env vars.
+
+    Uses the repository's existing optional OpenAI-compatible env vars:
+    ``LLM_API_KEY`` / ``OPENAI_API_KEY``, ``LLM_BASE_URL`` / ``OPENAI_BASE_URL``,
+    and ``LLM_MODEL`` / ``OPENAI_MODEL``. Guarantees zero network calls when no API key
+    is configured or no English book requires localization, and silently keeps the
+    structured Chinese fallback summary on any error or malformed response.
+    """
+    if (
+        os.environ.get("DISABLE_LLM_SUMMARIES", "").strip().lower() in {"1", "true", "yes"}
+        or os.environ.get("DISABLE_LLM", "").strip().lower() in {"1", "true", "yes"}
+    ):
+        return books, False
+
+    api_key = (
+        os.environ.get("LLM_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or ""
+    ).strip()
+    if not api_key:
+        return books, False
+
+    targets = [b for b in books if b.get("needs_zh_localization")]
+    if not targets:
+        return books, False
+
+    base_url = (
+        os.environ.get("LLM_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or "https://api.openai.com/v1"
+    ).strip().rstrip("/")
+    model = (os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
+
+    prompt_items = [
+        {
+            "book_id": b["book_id"],
+            "title": b["title"],
+            "author": b["author"],
+            "category_zh": _pick_chinese_category_tag(b),
+            "publish_year": b.get("publish_year"),
+            "source_label": b.get("source_label"),
+            "raw_description": _clean_text(b.get("raw_description"))[:260],
+        }
+        for b in targets
+    ]
+    payload = {
+        "model": model,
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "你是中文读书短视频编辑。请根据给定的英文图书元信息与简介，为每本书撰写一句凝练、"
+                    "准确、适合中文书房频道展示的中文一句话导读（30~60个汉字，不虚构未提及情节）。"
+                    "返回严格 JSON：{\"summaries\": {\"<book_id>\": \"<中文一句话简介>\"}}。"
+                ),
+            },
+            {"role": "user", "content": json.dumps(prompt_items, ensure_ascii=False)},
+        ],
+    }
+
+    try:
+        response = http_utils.post_json(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json_body=payload,
+            timeout=DEFAULT_LLM_TIMEOUT,
+            max_attempts=2,
+            user_agent=DAILY_BOOK_USER_AGENT,
+        )
+        content = response["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        summaries_map = parsed.get("summaries") if isinstance(parsed, dict) else None
+        if not isinstance(summaries_map, dict):
+            return books, False
+
+        applied = False
+        for book in targets:
+            candidate = summaries_map.get(book["book_id"])
+            if isinstance(candidate, str) and has_cjk(candidate) and len(candidate.strip()) >= 8:
+                cleaned = clean_summary_text(candidate.strip(), max_cjk_chars=68)
+                if cleaned and has_cjk(cleaned):
+                    book["summary"] = cleaned
+                    book["summary_source"] = "llm_zh"
+                    book["needs_zh_localization"] = False
+                    applied = True
+        return books, applied
+    except Exception as exc:
+        msg = f"optional_llm_summary: {exc}"
+        if errors is not None:
+            errors.append(msg)
+        print(
+            f"WARNING: Optional LLM Chinese summary failed ({exc}); keeping structured Chinese summary.",
+            file=sys.stderr,
+        )
+        return books, False
+
+
 def normalize_genres(raw_genres: Any) -> tuple[list[str], str]:
-    """Filter generic 'Books'/'書籍' labels and return (genres_list, display_label)."""
-    cleaned: list[str] = []
+    """Filter generic 'Books'/'書籍' labels, prioritizing Chinese/mapped genres."""
+    cjk_genres: list[str] = []
+    other_genres: list[str] = []
     if isinstance(raw_genres, list):
         for item in raw_genres:
             name = _clean_text(item.get("name") if isinstance(item, dict) else item)
             if not name or name.lower() in _GENERIC_GENRES:
                 continue
             mapped = _GENRE_ZH_MAP.get(name.lower(), name)
-            if mapped not in cleaned:
-                cleaned.append(mapped)
-    selected = cleaned[:2]
+            target = cjk_genres if has_cjk(mapped) else other_genres
+            if mapped not in target:
+                target.append(mapped)
+    selected = (cjk_genres + other_genres)[:2]
     label = " · ".join(selected) if selected else "精选书目"
     return selected, label
 
@@ -499,7 +830,7 @@ def fetch_apple_rss_chart(
     *,
     timeout: float = 20.0,
 ) -> list[dict[str, Any]]:
-    """Fetch one Apple Marketing Tools RSS v2 book chart JSON."""
+    """Fetch one Apple Marketing Tools RSS v2 book chart JSON (Top 100)."""
     payload = http_utils.get_json(
         url,
         timeout=timeout,
@@ -546,10 +877,10 @@ def fetch_itunes_lookup(
 
 def fetch_open_library_daily(
     *,
-    limit: int = OPEN_LIBRARY_LIMIT,
+    limit: int = OPEN_LIBRARY_DAILY_LIMIT,
     timeout: float = 20.0,
 ) -> list[dict[str, Any]]:
-    """Fetch Open Library daily trending works (keyless)."""
+    """Fetch Open Library daily trending works (Tier 2, keyless, default limit=50)."""
     payload = http_utils.get_json(
         OPEN_LIBRARY_DAILY_URL,
         params={"limit": int(limit)},
@@ -564,9 +895,54 @@ def fetch_open_library_daily(
     return [item for item in works if isinstance(item, dict)]
 
 
+def fetch_open_library_weekly(
+    *,
+    limit: int = OPEN_LIBRARY_WEEKLY_LIMIT,
+    timeout: float = 20.0,
+) -> list[dict[str, Any]]:
+    """Fetch Open Library weekly trending works (Tier 2, keyless, default limit=100)."""
+    payload = http_utils.get_json(
+        OPEN_LIBRARY_WEEKLY_URL,
+        params={"limit": int(limit)},
+        timeout=timeout,
+        user_agent=DAILY_BOOK_USER_AGENT,
+    )
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected JSON object from Open Library weekly, got {type(payload).__name__}")
+    works = payload.get("works")
+    if not isinstance(works, list):
+        raise ValueError("Open Library trending/weekly.json missing 'works' list")
+    return [item for item in works if isinstance(item, dict)]
+
+
+def fetch_open_library_subject(
+    subject: str,
+    *,
+    limit: int = OPEN_LIBRARY_SUBJECT_LIMIT,
+    timeout: float = 20.0,
+) -> list[dict[str, Any]]:
+    """Fetch Open Library Subjects API works for one curated discipline (Tier 3, keyless)."""
+    slug = _clean_text(subject).lower().replace(" ", "_")
+    if not slug:
+        raise ValueError("Open Library subject slug must be non-empty")
+    url = OPEN_LIBRARY_SUBJECT_URL.format(subject=slug)
+    payload = http_utils.get_json(
+        url,
+        params={"limit": int(limit)},
+        timeout=timeout,
+        user_agent=DAILY_BOOK_USER_AGENT,
+    )
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected JSON object from Open Library subject {slug}, got {type(payload).__name__}")
+    works = payload.get("works")
+    if not isinstance(works, list):
+        raise ValueError(f"Open Library subjects/{slug}.json missing 'works' list")
+    return [item for item in works if isinstance(item, dict)]
+
+
 def fetch_open_library_trending_scores(
     *,
-    limit: int = OPEN_LIBRARY_LIMIT,
+    limit: int = OPEN_LIBRARY_DAILY_LIMIT,
     timeout: float = 15.0,
 ) -> dict[str, dict[str, Any]]:
     """Optionally query Open Library search.json for ``trending_z_score`` & ratings."""
@@ -655,12 +1031,15 @@ def parse_apple_rss_entry(
     genres, genre_label = normalize_genres(raw.get("genres"))
     publish_year = extract_year(raw.get("releaseDate"))
     is_zh = has_cjk(title) or has_cjk(author) or bool(chart_meta.get("is_chinese_chart"))
+    chart_key = str(chart_meta["key"])
 
     return {
         "book_id": f"apple:{raw_id}",
         "raw_id": raw_id,
+        "tier": int(chart_meta.get("tier", 1)),
         "source_family": "apple",
-        "source_chart": str(chart_meta["key"]),
+        "source_chart": chart_key,
+        "chart_type": str(chart_meta.get("chart") or "top-paid"),
         "source_label": str(chart_meta["label_zh"]),
         "source_short_label": str(chart_meta["short_label"]),
         "country": str(chart_meta["country"]),
@@ -680,10 +1059,38 @@ def parse_apple_rss_entry(
         "rating_label": "热榜新晋",
         "trending_z_score": None,
         "edition_count": None,
+        "raw_description": "",
         "summary": "",
+        "summary_source": "",
+        "needs_zh_localization": False,
+        "subject_slug": None,
+        "subject_label_zh": None,
         "store_url": _clean_text(raw.get("url")),
-        "charts_appeared": [str(chart_meta["key"])],
+        "charts_appeared": [chart_key],
+        "chart_ranks": {chart_key: int(chart_rank)},
     }
+
+
+def _extract_ol_authors(raw: dict[str, Any]) -> list[str]:
+    """Extract author names from either Trending ``author_name`` or Subjects ``authors``."""
+    authors: list[str] = []
+    raw_author_names = raw.get("author_name")
+    if isinstance(raw_author_names, list):
+        for a in raw_author_names:
+            cleaned_a = _clean_text(a)
+            if cleaned_a and cleaned_a not in authors:
+                authors.append(cleaned_a)
+    elif isinstance(raw_author_names, str) and raw_author_names.strip():
+        authors.append(_clean_text(raw_author_names))
+
+    if not authors:
+        raw_authors = raw.get("authors")
+        if isinstance(raw_authors, list):
+            for entry in raw_authors:
+                name = _clean_text(entry.get("name") if isinstance(entry, dict) else entry)
+                if name and name not in authors:
+                    authors.append(name)
+    return authors
 
 
 def parse_open_library_work(
@@ -691,8 +1098,14 @@ def parse_open_library_work(
     *,
     chart_rank: int,
     search_enrichment: dict[str, Any] | None = None,
+    source_chart: str = "open_library_daily",
+    source_label: str = "Open Library 全球热读榜",
+    source_short_label: str = "全球热读榜",
+    tier: int = 2,
+    priority_weight: float = 0.78,
+    subject_meta: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Normalize one Open Library trending/daily.json work into the shared candidate schema."""
+    """Normalize one Open Library trending or subject work into the shared candidate schema."""
     if not isinstance(raw, dict):
         raise ValueError("Open Library work must be an object")
 
@@ -704,20 +1117,13 @@ def parse_open_library_work(
     if not is_valid_book_title(title):
         raise ValueError(f"Open Library work {olid} has invalid title: {title!r}")
 
-    raw_authors = raw.get("author_name")
-    authors: list[str] = []
-    if isinstance(raw_authors, list):
-        for a in raw_authors:
-            cleaned_a = _clean_text(a)
-            if cleaned_a and cleaned_a not in authors:
-                authors.append(cleaned_a)
-    elif isinstance(raw_authors, str) and raw_authors.strip():
-        authors.append(_clean_text(raw_authors))
+    authors = _extract_ol_authors(raw)
     author = " / ".join(authors[:2])
     if not author:
         raise ValueError(f"Open Library work {olid} ({title}) missing author_name")
 
-    cover_i = _parse_positive_int(raw.get("cover_i"))
+    raw_cover = raw.get("cover_i") if raw.get("cover_i") is not None else raw.get("cover_id")
+    cover_i = _parse_positive_int(raw_cover)
     if cover_i is None:
         raise ValueError(f"Open Library work {olid} ({title}) missing cover_i")
     cover_url = build_open_library_cover_url(cover_i)
@@ -734,24 +1140,41 @@ def parse_open_library_work(
     first_sentence_raw = extra.get("first_sentence")
     if isinstance(first_sentence_raw, list) and first_sentence_raw:
         first_sentence_raw = first_sentence_raw[0]
-    initial_summary = clean_summary_text(raw.get("description") or first_sentence_raw)
+    raw_desc = clean_summary_text(raw.get("description") or first_sentence_raw, max_cjk_chars=68, max_en_chars=240)
 
     genres, genre_label = normalize_genres(raw.get("subject") or raw.get("subjects"))
-    if genre_label == "精选书目":
+    subject_slug = str(subject_meta["slug"]) if isinstance(subject_meta, dict) and subject_meta.get("slug") else None
+    subject_label_zh = (
+        str(subject_meta["label_zh"])
+        if isinstance(subject_meta, dict) and subject_meta.get("label_zh")
+        else None
+    )
+    if subject_label_zh:
+        subject_genre = str(subject_meta.get("genre_zh") or subject_label_zh)
+        if subject_genre not in genres:
+            genres = [subject_genre, *genres][:2]
+        genre_label = " · ".join(genres)
+    elif genre_label == "精选书目":
         genre_label = "全球热读"
+
+    is_cjk = has_cjk(title)
+    summary_zh = clean_summary_text(raw_desc, max_cjk_chars=68) if raw_desc and has_cjk(raw_desc) else ""
+    needs_zh_localization = not summary_zh and not is_cjk
 
     return {
         "book_id": f"ol:{olid}",
         "raw_id": olid,
+        "tier": int(tier),
         "source_family": "open_library",
-        "source_chart": "open_library_daily",
-        "source_label": "Open Library 全球热读榜",
-        "source_short_label": "全球热读榜",
+        "source_chart": source_chart,
+        "chart_type": "subject" if tier == 3 else "trending",
+        "source_label": source_label,
+        "source_short_label": source_short_label,
         "country": "global",
         "chart_rank": int(chart_rank),
-        "priority_weight": 0.78,
-        "is_chinese": has_cjk(title),
-        "is_cjk_title": has_cjk(title),
+        "priority_weight": float(priority_weight),
+        "is_chinese": is_cjk,
+        "is_cjk_title": is_cjk,
         "title": title,
         "short_title": shorten_title(title),
         "author": author,
@@ -765,10 +1188,39 @@ def parse_open_library_work(
         "rating_label": rating_label,
         "trending_z_score": round(z_score, 2) if z_score is not None else None,
         "edition_count": _parse_positive_int(raw.get("edition_count")),
-        "summary": initial_summary,
+        "raw_description": raw_desc,
+        "summary": summary_zh,
+        "summary_source": "upstream_zh" if summary_zh else "",
+        "needs_zh_localization": needs_zh_localization,
+        "subject_slug": subject_slug,
+        "subject_label_zh": subject_label_zh,
         "store_url": f"https://openlibrary.org/works/{olid}",
-        "charts_appeared": ["open_library_daily"],
+        "charts_appeared": [source_chart],
+        "chart_ranks": {source_chart: int(chart_rank)},
     }
+
+
+def parse_open_library_subject_work(
+    raw: dict[str, Any],
+    *,
+    subject_meta: dict[str, str],
+    chart_rank: int,
+    search_enrichment: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Normalize one Tier 3 Open Library Subjects API work with Chinese discipline metadata."""
+    slug = str(subject_meta["slug"])
+    label_zh = str(subject_meta["label_zh"])
+    return parse_open_library_work(
+        raw,
+        chart_rank=chart_rank,
+        search_enrichment=search_enrichment,
+        source_chart=f"open_library_subject_{slug}",
+        source_label=f"Open Library {label_zh}专题",
+        source_short_label=f"{label_zh}专题",
+        tier=3,
+        priority_weight=0.58,
+        subject_meta=subject_meta,
+    )
 
 
 def enrich_apple_candidate(
@@ -780,8 +1232,14 @@ def enrich_apple_candidate(
     """Enrich an Apple Books candidate using iTunes Lookup (description, rating, genres, 600x600bb)."""
     enriched = dict(candidate)
     if lookup_fn is None:
-        if not enriched.get("summary"):
-            enriched["summary"] = synthesize_fallback_summary(enriched)
+        if not _clean_text(enriched.get("summary")):
+            if enriched.get("is_chinese"):
+                enriched["summary"] = synthesize_fallback_summary(enriched)
+                enriched["summary_source"] = "fallback_zh"
+            else:
+                enriched["summary"] = format_english_book_summary_zh(enriched)
+                enriched["summary_source"] = "structured_zh"
+                enriched["needs_zh_localization"] = True
         return enriched
 
     try:
@@ -798,10 +1256,6 @@ def enrich_apple_candidate(
                 enriched["cover_image_url"] = validate_cover_url_format(lookup_art, source_family="apple")
             except ValueError:
                 pass
-
-        desc = clean_summary_text(info.get("description"))
-        if desc:
-            enriched["summary"] = desc
 
         avg_rating, rating_count, rating_label = format_rating(
             info.get("averageUserRating"),
@@ -824,11 +1278,30 @@ def enrich_apple_candidate(
         if _clean_text(info.get("trackName")) and is_valid_book_title(info["trackName"]):
             enriched["title"] = _clean_text(info["trackName"])
             enriched["short_title"] = shorten_title(enriched["title"])
+            enriched["is_cjk_title"] = has_cjk(enriched["title"])
         if _clean_text(info.get("artistName")):
             enriched["author"] = _clean_text(info["artistName"])
 
+        raw_desc = clean_summary_text(info.get("description"), max_cjk_chars=68, max_en_chars=240)
+        if raw_desc:
+            enriched["raw_description"] = raw_desc
+            if has_cjk(raw_desc):
+                enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=68)
+                enriched["summary_source"] = "upstream_zh"
+                enriched["needs_zh_localization"] = False
+            else:
+                enriched["summary"] = format_english_book_summary_zh(enriched)
+                enriched["summary_source"] = "structured_zh"
+                enriched["needs_zh_localization"] = True
+
     if not _clean_text(enriched.get("summary")):
-        enriched["summary"] = synthesize_fallback_summary(enriched)
+        if enriched.get("is_chinese"):
+            enriched["summary"] = synthesize_fallback_summary(enriched)
+            enriched["summary_source"] = "fallback_zh"
+        else:
+            enriched["summary"] = format_english_book_summary_zh(enriched)
+            enriched["summary_source"] = "structured_zh"
+            enriched["needs_zh_localization"] = True
     return enriched
 
 
@@ -838,9 +1311,11 @@ def enrich_open_library_candidate(
     ol_work_fn: OpenLibraryWorkFn | None = None,
     errors: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Optionally enrich an Open Library work candidate with description and subjects."""
+    """Enrich an Open Library work candidate and build Chinese-friendly channel presentation."""
     enriched = dict(candidate)
-    if ol_work_fn is not None and not _clean_text(enriched.get("summary")):
+    if ol_work_fn is not None and not _clean_text(enriched.get("raw_description")) and not _clean_text(
+        enriched.get("summary")
+    ):
         try:
             work_info = ol_work_fn(str(enriched["raw_id"]))
         except Exception as exc:
@@ -848,17 +1323,42 @@ def enrich_open_library_candidate(
                 errors.append(f"open_library_work({enriched['book_id']}): {exc}")
             work_info = None
         if isinstance(work_info, dict):
-            desc = clean_summary_text(work_info.get("description"))
-            if desc:
-                enriched["summary"] = desc
-            if not enriched.get("genres"):
-                genres, genre_label = normalize_genres(work_info.get("subjects"))
-                if genres:
-                    enriched["genres"] = genres
-                    enriched["genre_label"] = genre_label
+            raw_desc = clean_summary_text(work_info.get("description"), max_cjk_chars=68, max_en_chars=240)
+            if raw_desc:
+                enriched["raw_description"] = raw_desc
+                if has_cjk(raw_desc):
+                    enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=68)
+                    enriched["summary_source"] = "upstream_zh"
+                    enriched["needs_zh_localization"] = False
+            work_genres, work_genre_label = normalize_genres(work_info.get("subjects"))
+            if work_genres:
+                if enriched.get("subject_label_zh"):
+                    subject_tag = str(
+                        (TIER3_SUBJECT_BY_SLUG.get(str(enriched.get("subject_slug") or "")) or {}).get("genre_zh")
+                        or enriched["subject_label_zh"]
+                    )
+                    merged_genres = [subject_tag]
+                    for g in work_genres:
+                        if g not in merged_genres:
+                            merged_genres.append(g)
+                    enriched["genres"] = merged_genres[:2]
+                    enriched["genre_label"] = " · ".join(enriched["genres"])
+                elif not enriched.get("genres") or enriched.get("genre_label") == "全球热读":
+                    enriched["genres"] = work_genres
+                    enriched["genre_label"] = work_genre_label
 
-    if not _clean_text(enriched.get("summary")):
+    current_summary = _clean_text(enriched.get("summary"))
+    if current_summary and has_cjk(current_summary):
+        enriched["summary_source"] = enriched.get("summary_source") or "upstream_zh"
+        enriched["needs_zh_localization"] = False
+    elif enriched.get("is_cjk_title"):
         enriched["summary"] = synthesize_fallback_summary(enriched)
+        enriched["summary_source"] = "fallback_zh"
+        enriched["needs_zh_localization"] = False
+    else:
+        enriched["summary"] = format_english_book_summary_zh(enriched)
+        enriched["summary_source"] = "structured_zh"
+        enriched["needs_zh_localization"] = True
     return enriched
 
 
@@ -907,8 +1407,25 @@ def extract_seen_book_ids(
     ttl_days: int = HISTORY_TTL_DAYS,
 ) -> set[str]:
     """Return book IDs recommended within the last ``ttl_days`` (180 days) before ``current_date``."""
+    seen_ids, _seen_titles = extract_seen_books(
+        history_data,
+        current_date=current_date,
+        now=now,
+        ttl_days=ttl_days,
+    )
+    return seen_ids
+
+
+def extract_seen_books(
+    history_data: dict[str, Any] | None,
+    *,
+    current_date: str,
+    now: datetime | None = None,
+    ttl_days: int = HISTORY_TTL_DAYS,
+) -> tuple[set[str], set[str]]:
+    """Return ``(seen_book_ids, seen_normalized_titles)`` within the 180-day window."""
     if not isinstance(history_data, dict):
-        return set()
+        return set(), set()
     normalized = history_store._normalize_history(history_data, CHANNEL_SLUG)
     ref_now = (
         now.astimezone(timezone.utc)
@@ -921,21 +1438,28 @@ def extract_seen_book_ids(
     )
     history_store.prune_entries(normalized, ttl_days=ttl_days, now=ref_now)
 
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
+    seen_titles: set[str] = set()
     for raw_key, entry in normalized["entries"].items():
         key = str(raw_key).strip()
         if not key or _snapshot_date_from_key(key) is not None:
             continue
+        meta: dict[str, Any] | None = None
         if isinstance(entry, dict):
-            meta = entry.get("meta")
-            if isinstance(meta, dict):
+            raw_meta = entry.get("meta")
+            if isinstance(raw_meta, dict):
+                meta = raw_meta
                 if meta.get("kind") == "snapshot":
                     continue
                 # Same-day rerun stays idempotent: do not self-exclude today's own pick.
                 if str(meta.get("market_date") or "").strip() == current_date:
                     continue
-        seen.add(key)
-    return seen
+        seen_ids.add(key)
+        if meta is not None:
+            norm_title = normalize_book_title(str(meta.get("title") or ""))
+            if norm_title:
+                seen_titles.add(norm_title)
+    return seen_ids, seen_titles
 
 
 def extract_previous_ranks(
@@ -1032,53 +1556,87 @@ def resolve_mode(market_date: str, mode_arg: str = "auto") -> str:
 
 
 def _merge_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Deduplicate candidates across charts by book_id and normalized (title, author)."""
+    """Deduplicate candidates across charts by book_id, normalized (title, author), and normalized title.
+
+    Orders candidates so lower tier (Tier 1 < Tier 2 < Tier 3), Chinese titles/charts, higher
+    chart priority weight, and better chart rank always win on collision.
+    """
     by_id: dict[str, dict[str, Any]] = {}
     by_fp: dict[str, str] = {}
+    by_norm_title: dict[str, str] = {}
 
     ordered = sorted(
         candidates,
-        key=lambda c: (-float(c.get("priority_weight", 0.5)), int(c.get("chart_rank", 99)), str(c["book_id"])),
+        key=lambda c: (
+            int(c.get("tier", 1)),
+            0 if c.get("is_cjk_title") else (1 if c.get("is_chinese") else 2),
+            -float(c.get("priority_weight", 0.5)),
+            int(c.get("chart_rank", 999)),
+            str(c["book_id"]),
+        ),
     )
+
+    def _merge_into(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
+        existing_charts = existing.setdefault("charts_appeared", [])
+        existing_ranks = existing.setdefault("chart_ranks", {})
+        for ch in incoming.get("charts_appeared") or [incoming["source_chart"]]:
+            if ch not in existing_charts:
+                existing_charts.append(ch)
+        for ch, rnk in (incoming.get("chart_ranks") or {incoming["source_chart"]: incoming["chart_rank"]}).items():
+            prev_r = existing_ranks.get(ch)
+            if prev_r is None or int(rnk) < int(prev_r):
+                existing_ranks[ch] = int(rnk)
+        if incoming["source_chart"] == existing["source_chart"] and int(incoming["chart_rank"]) < int(
+            existing["chart_rank"]
+        ):
+            existing["chart_rank"] = int(incoming["chart_rank"])
+        if existing.get("trending_z_score") is None and incoming.get("trending_z_score") is not None:
+            existing["trending_z_score"] = incoming["trending_z_score"]
+        if existing.get("average_rating") is None and incoming.get("average_rating") is not None:
+            existing["average_rating"] = incoming["average_rating"]
+            existing["rating_count"] = incoming.get("rating_count")
+            existing["rating_label"] = incoming.get("rating_label", existing.get("rating_label"))
+        if existing.get("edition_count") is None and incoming.get("edition_count") is not None:
+            existing["edition_count"] = incoming["edition_count"]
 
     for item in ordered:
         bid = str(item["book_id"])
         fp = normalize_book_dedup_key(str(item["title"]), str(item["author"]))
+        norm_title = normalize_book_title(str(item["title"]))
 
         if bid in by_id:
-            existing = by_id[bid]
-            for ch in item.get("charts_appeared") or []:
-                if ch not in existing["charts_appeared"]:
-                    existing["charts_appeared"].append(ch)
-            if int(item["chart_rank"]) < int(existing["chart_rank"]):
-                existing["chart_rank"] = int(item["chart_rank"])
+            _merge_into(by_id[bid], item)
             continue
 
         if fp and fp in by_fp:
-            existing = by_id[by_fp[fp]]
-            for ch in item.get("charts_appeared") or []:
-                if ch not in existing["charts_appeared"]:
-                    existing["charts_appeared"].append(ch)
-            if existing.get("trending_z_score") is None and item.get("trending_z_score") is not None:
-                existing["trending_z_score"] = item["trending_z_score"]
+            _merge_into(by_id[by_fp[fp]], item)
+            continue
+
+        if norm_title and norm_title in by_norm_title:
+            _merge_into(by_id[by_norm_title[norm_title]], item)
             continue
 
         copy_item = dict(item)
         copy_item["charts_appeared"] = list(item.get("charts_appeared") or [item["source_chart"]])
+        copy_item["chart_ranks"] = dict(
+            item.get("chart_ranks") or {item["source_chart"]: int(item["chart_rank"])}
+        )
         by_id[bid] = copy_item
         if fp:
             by_fp[fp] = bid
+        if norm_title:
+            by_norm_title[norm_title] = bid
 
     return list(by_id.values())
 
 
 def _score_daily_candidate(item: dict[str, Any]) -> float:
-    """Compute Monday–Saturday 'Today's #1 Rising Book' selection priority score."""
-    rank = max(1, min(30, int(item.get("chart_rank") or 25)))
+    """Compute Monday–Saturday selection score within a tier across Top 100 ranks."""
+    rank = max(1, min(100, int(item.get("chart_rank") or 100)))
     weight = float(item.get("priority_weight") or 0.75)
 
-    # Strong base score from chart rank & source priority (Chinese Apple Books primary).
-    score = weight * 100.0 + (26 - rank) * 2.6
+    # Smooth score across Top 100: rank 1 -> +50.0, rank 50 -> +25.5, rank 100 -> +0.5.
+    score = weight * 100.0 + (101 - rank) * 0.5
     if item.get("is_cjk_title"):
         score += 18.0
     elif item.get("is_chinese"):
@@ -1087,21 +1645,26 @@ def _score_daily_candidate(item: dict[str, Any]) -> float:
     # Reward sharp 24h rank climbs vs yesterday's snapshot.
     rank_delta = item.get("rank_delta")
     if isinstance(rank_delta, int) and rank_delta > 0:
-        score += min(rank_delta, 15) * 4.5
-    elif item.get("delta_direction") == "new" and rank <= 10:
-        score += 8.0
+        score += min(rank_delta, 25) * 2.5
+    elif item.get("delta_direction") == "new" and rank <= 15:
+        score += 6.0
     elif isinstance(rank_delta, int) and rank_delta < 0:
-        score -= min(abs(rank_delta), 10) * 1.2
+        score -= min(abs(rank_delta), 15) * 0.8
 
     # Optional Open Library trending z-score boost.
     z_score = _parse_finite_float(item.get("trending_z_score"))
     if z_score is not None and z_score > 0:
         score += min(z_score, 10.0) * 3.0
 
-    # Cross-chart confirmation (e.g. TW + HK or Apple + Open Library).
+    # Gentle classic-impact tiebreaker for Tier 3 subject pool.
+    editions = _parse_positive_int(item.get("edition_count"))
+    if int(item.get("tier") or 1) == 3 and editions is not None and editions > 1:
+        score += min(math.log2(editions + 1), 8.0) * 1.5
+
+    # Cross-chart confirmation (e.g. TW + HK or daily + weekly).
     charts_count = len(item.get("charts_appeared") or [])
     if charts_count > 1:
-        score += min(charts_count - 1, 3) * 6.0
+        score += min(charts_count - 1, 4) * 5.0
 
     return round(score, 2)
 
@@ -1115,9 +1678,19 @@ def _score_weekly_candidate(
     hist = weekly_stats.get(str(item["book_id"]))
     if hist:
         days = int(hist.get("days") or 0)
-        best_rank = int(hist.get("best_rank") or 25)
-        base += min(days, 6) * 5.0 + max(0, 15 - best_rank) * 1.2
+        best_rank = int(hist.get("best_rank") or 100)
+        base += min(days, 6) * 5.0 + max(0, 25 - best_rank) * 0.8
     return round(base, 2)
+
+
+def _tier_display_label(book: dict[str, Any]) -> str:
+    tier = int(book.get("tier") or 1)
+    if tier == 1:
+        return "Tier 1 · 中文畅销主力" if (book.get("is_chinese") or book.get("is_cjk_title")) else "Tier 1 · 国际畅销补充"
+    if tier == 2:
+        return "Tier 2 · 全球飙升热读"
+    subject_zh = _clean_text(book.get("subject_label_zh"))
+    return f"Tier 3 · {subject_zh}专题池" if subject_zh else "Tier 3 · 学科专题书库"
 
 
 def _build_chart_badge(book: dict[str, Any]) -> str:
@@ -1136,8 +1709,11 @@ def validate_quality_gate(
     fetched_count: int = 0,
     dedup_skipped_count: int = 0,
     cover_fallback_count: int = 0,
-    skipped_covers: list[dict[str, str]] | None = None,
+    skipped_covers: list[dict[str, Any]] | None = None,
     malformed_errors: list[str] | None = None,
+    tier_counts: dict[str, int] | None = None,
+    selected_tier: int | None = None,
+    tier_fallback_reason: str | None = None,
 ) -> dict[str, Any]:
     """Fail-closed quality gate verifying required book count, metadata, and verified HD covers."""
     if mode not in VALID_MODES:
@@ -1146,9 +1722,10 @@ def validate_quality_gate(
     min_required = 1 if mode == MODE_DAILY else TOP5_COUNT
     if len(books) < min_required:
         raise RuntimeError(
-            f"Quality gate failed for mode={mode}: only {len(books)} valid book(s) survived "
+            f"Quality gate failed for mode={mode}: only {len(books)} valid book(s) survived across all 3 tiers "
             f"(minimum required: {min_required}, fetched: {fetched_count}, "
-            f"dedup_skipped: {dedup_skipped_count}, cover_404_fallbacks: {cover_fallback_count})"
+            f"tier_counts: {tier_counts or {}}, dedup_skipped: {dedup_skipped_count}, "
+            f"cover_404_fallbacks: {cover_fallback_count})"
         )
 
     seen_ids: set[str] = set()
@@ -1195,6 +1772,9 @@ def validate_quality_gate(
         "selected_count": len(books),
         "minimum_required": min_required,
         "fetched_count": fetched_count,
+        "selected_tier": selected_tier,
+        "tier_counts": dict(tier_counts or {}),
+        "tier_fallback_reason": tier_fallback_reason,
         "dedup_skipped_count": dedup_skipped_count,
         "cover_fallback_count": cover_fallback_count,
         "skipped_covers": list(skipped_covers or [])[:15],
@@ -1211,17 +1791,24 @@ def _select_verified_books(
     ol_work_fn: OpenLibraryWorkFn | None,
     cover_checker: CoverChecker,
     errors: list[str],
-    prefer_balanced_weekly: bool = False,
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    already_selected_ids: set[str] | None = None,
+    already_selected_titles: set[str] | None = None,
+    existing_count: int = 0,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Enrich and verify cover accessibility, automatically falling through on 404/broken covers."""
     selected: list[dict[str, Any]] = []
-    skipped_covers: list[dict[str, str]] = []
-    selected_ids: set[str] = set()
+    skipped_covers: list[dict[str, Any]] = []
+    selected_ids: set[str] = set(already_selected_ids or set())
+    selected_titles: set[str] = set(already_selected_titles or set())
 
-    def _try_accept(cand: dict[str, Any]) -> bool:
+    for cand in ranked_candidates:
+        if len(selected) >= target_count:
+            break
         bid = str(cand["book_id"])
-        if bid in selected_ids:
-            return False
+        norm_title = normalize_book_title(str(cand.get("title") or ""))
+        if bid in selected_ids or (norm_title and norm_title in selected_titles):
+            continue
+
         if cand["source_family"] == "apple":
             enriched = enrich_apple_candidate(cand, lookup_fn=lookup_fn, errors=errors)
         else:
@@ -1234,143 +1821,35 @@ def _select_verified_books(
                 {
                     "book_id": bid,
                     "title": str(enriched.get("title") or ""),
+                    "tier": int(enriched.get("tier") or 1),
                     "cover_image_url": cover_url,
                     "reason": detail,
                 }
             )
-            return False
+            continue
 
         enriched["cover_verified"] = True
         enriched["cover_verification"] = detail
-        enriched["rank"] = len(selected) + 1
+        enriched["tier_label"] = _tier_display_label(enriched)
+        enriched["rank"] = existing_count + len(selected) + 1
         enriched["chart_badge"] = _build_chart_badge(enriched)
         selected.append(enriched)
         selected_ids.add(bid)
-        return True
-
-    if prefer_balanced_weekly and target_count >= 5:
-        # Sunday Top 5: aim for a curated mix (up to 3 Chinese books + up to 2 global books,
-        # then backfill from remaining highest-ranked candidates so we always hit 5 if available).
-        zh_pool = [c for c in ranked_candidates if c.get("is_chinese")]
-        global_pool = [c for c in ranked_candidates if not c.get("is_chinese")]
-
-        zh_taken = 0
-        for cand in zh_pool:
-            if zh_taken >= 3 or len(selected) >= target_count:
-                break
-            if _try_accept(cand):
-                zh_taken += 1
-
-        global_taken = 0
-        for cand in global_pool:
-            if global_taken >= 2 or len(selected) >= target_count:
-                break
-            if _try_accept(cand):
-                global_taken += 1
-
-        for cand in ranked_candidates:
-            if len(selected) >= target_count:
-                break
-            _try_accept(cand)
-
-        # Re-rank selected Top 5 by selection_score descending for clean #1..#5 display.
-        selected.sort(
-            key=lambda b: (-float(b.get("selection_score", 0.0)), int(b.get("chart_rank", 99)), str(b["book_id"]))
-        )
-        for rank, book in enumerate(selected, start=1):
-            book["rank"] = rank
-            book["chart_badge"] = _build_chart_badge(book)
-    else:
-        for cand in ranked_candidates:
-            if len(selected) >= target_count:
-                break
-            _try_accept(cand)
+        if norm_title:
+            selected_titles.add(norm_title)
+        enriched_norm = normalize_book_title(str(enriched.get("title") or ""))
+        if enriched_norm:
+            selected_titles.add(enriched_norm)
 
     return selected, skipped_covers
 
 
-def build_daily_payload(
-    *,
-    apple_feeds_data: dict[str, list[dict[str, Any]]] | None = None,
-    open_library_works: list[dict[str, Any]] | None = None,
-    open_library_scores: dict[str, dict[str, Any]] | None = None,
-    history_data: dict[str, Any] | None = None,
-    now: datetime | None = None,
-    mode_arg: str = "auto",
-    source_mode: str = "live",
-    lookup_fn: AppleLookupFn | None = None,
-    ol_work_fn: OpenLibraryWorkFn | None = None,
-    cover_checker: CoverChecker = verify_cover_accessible,
-    upstream_errors: list[str] | None = None,
-) -> dict[str, Any]:
-    """Aggregate dual book sources, apply 180d dedup/Sunday mode, verify covers, and build JSON."""
-    current_dt = (
-        datetime.now(CHANNEL_TZ)
-        if now is None
-        else (now.replace(tzinfo=CHANNEL_TZ) if now.tzinfo is None else now.astimezone(CHANNEL_TZ))
-    )
-    market_date = current_dt.date().isoformat()
-    weekday_num = current_dt.isoweekday()
-    weekday_zh = f"周{WEEKDAYS_ZH[weekday_num - 1]}"
-    mode = resolve_mode(market_date, mode_arg)
-
-    errors: list[str] = list(upstream_errors or [])
-    malformed_errors: list[str] = []
-    raw_candidates: list[dict[str, Any]] = []
-    fetched_count = 0
-
-    chart_meta_map = {cfg["key"]: cfg for cfg in APPLE_CHART_FEEDS}
-    apple_feeds_dict = apple_feeds_data or {}
-
-    for cfg in APPLE_CHART_FEEDS:
-        key = cfg["key"]
-        entries = apple_feeds_dict.get(key) or []
-        fetched_count += len(entries)
-        for rank, raw in enumerate(entries, start=1):
-            try:
-                raw_candidates.append(parse_apple_rss_entry(raw, chart_meta=cfg, chart_rank=rank))
-            except (ValueError, KeyError, TypeError) as exc:
-                malformed_errors.append(f"{key}#{rank}: {exc}")
-
-    # Support any extra custom Apple chart key passed in tests.
-    for extra_key, entries in apple_feeds_dict.items():
-        if extra_key in chart_meta_map:
-            continue
-        fallback_meta = {
-            "key": extra_key,
-            "country": "tw",
-            "chart": "top-paid",
-            "label_zh": "Apple Books 畅销榜",
-            "short_label": "畅销榜",
-            "is_chinese_chart": True,
-            "priority_weight": 0.90,
-        }
-        fetched_count += len(entries or [])
-        for rank, raw in enumerate(entries or [], start=1):
-            try:
-                raw_candidates.append(parse_apple_rss_entry(raw, chart_meta=fallback_meta, chart_rank=rank))
-            except (ValueError, KeyError, TypeError) as exc:
-                malformed_errors.append(f"{extra_key}#{rank}: {exc}")
-
-    ol_works = open_library_works or []
-    ol_scores = open_library_scores or {}
-    fetched_count += len(ol_works)
-    for rank, raw in enumerate(ol_works, start=1):
-        olid = normalize_ol_work_id(raw.get("key") if isinstance(raw, dict) else "")
-        extra_score = ol_scores.get(f"ol:{olid}") if olid else None
-        try:
-            raw_candidates.append(
-                parse_open_library_work(raw, chart_rank=rank, search_enrichment=extra_score)
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            malformed_errors.append(f"open_library#{rank}: {exc}")
-
-    merged = _merge_candidates(raw_candidates)
-    prev_date, prev_ranks = extract_previous_ranks(history_data, current_date=market_date)
-    weekly_stats = extract_weekly_appearances(history_data, current_date=market_date)
-
-    # Compute chart rank deltas vs yesterday's snapshot and build today's snapshot map.
-    for cand in merged:
+def _attach_deltas_and_weekly_stats(
+    candidates: list[dict[str, Any]],
+    prev_ranks: dict[str, int],
+    weekly_stats: dict[str, dict[str, Any]],
+) -> None:
+    for cand in candidates:
         prev_rank, rank_delta, delta_label, delta_direction = compute_rank_delta(
             cand["book_id"],
             int(cand["chart_rank"]),
@@ -1382,11 +1861,180 @@ def build_daily_payload(
         cand["delta_direction"] = delta_direction
         cand["weekly_days"] = int((weekly_stats.get(cand["book_id"]) or {}).get("days", 0))
 
+
+def _is_seen_in_history(
+    cand: dict[str, Any],
+    seen_ids: set[str],
+    seen_titles: set[str],
+) -> bool:
+    if str(cand["book_id"]) in seen_ids:
+        return True
+    norm_title = normalize_book_title(str(cand.get("title") or ""))
+    return bool(norm_title and norm_title in seen_titles)
+
+
+def build_daily_payload(
+    *,
+    apple_feeds_data: dict[str, list[dict[str, Any]]] | None = None,
+    open_library_works: list[dict[str, Any]] | None = None,
+    open_library_weekly_works: list[dict[str, Any]] | None = None,
+    open_library_scores: dict[str, dict[str, Any]] | None = None,
+    open_library_subject_works: list[dict[str, Any]] | None = None,
+    weekly_subject: dict[str, str] | None = None,
+    subject_fetcher: OpenLibrarySubjectFn | None = None,
+    history_data: dict[str, Any] | None = None,
+    now: datetime | None = None,
+    mode_arg: str = "auto",
+    source_mode: str = "live",
+    lookup_fn: AppleLookupFn | None = None,
+    ol_work_fn: OpenLibraryWorkFn | None = None,
+    cover_checker: CoverChecker = verify_cover_accessible,
+    llm_localizer: LlmLocalizerFn | None = None,
+    upstream_errors: list[str] | None = None,
+) -> dict[str, Any]:
+    """Aggregate 3-tier book sources, apply 180d dedup/Sunday 4-theme rotation, verify covers, and build JSON."""
+    current_dt = (
+        datetime.now(CHANNEL_TZ)
+        if now is None
+        else (now.replace(tzinfo=CHANNEL_TZ) if now.tzinfo is None else now.astimezone(CHANNEL_TZ))
+    )
+    market_date = current_dt.date().isoformat()
+    weekday_num = current_dt.isoweekday()
+    weekday_zh = f"周{WEEKDAYS_ZH[weekday_num - 1]}"
+    iso_week = get_iso_week(market_date)
+    mode = resolve_mode(market_date, mode_arg)
+    active_subject = (
+        dict(weekly_subject)
+        if isinstance(weekly_subject, dict) and weekly_subject.get("slug")
+        else get_weekly_subject(market_date)
+    )
+    active_subject.setdefault("iso_week", iso_week)
+
+    errors: list[str] = list(upstream_errors or [])
+    malformed_errors: list[str] = []
+    tier1_raw: list[dict[str, Any]] = []
+    tier2_raw: list[dict[str, Any]] = []
+    tier3_raw: list[dict[str, Any]] = []
+    fetched_count = 0
+
+    chart_meta_map = {cfg["key"]: cfg for cfg in APPLE_CHART_FEEDS}
+    apple_feeds_dict = apple_feeds_data or {}
+
+    # Tier 1: Apple Books Top 100 (TW/HK paid & free + US paid supplement)
+    for cfg in APPLE_CHART_FEEDS:
+        key = cfg["key"]
+        entries = apple_feeds_dict.get(key) or []
+        fetched_count += len(entries)
+        for rank, raw in enumerate(entries, start=1):
+            try:
+                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=cfg, chart_rank=rank))
+            except (ValueError, KeyError, TypeError) as exc:
+                malformed_errors.append(f"{key}#{rank}: {exc}")
+
+    # Support any extra custom Apple chart key passed in tests.
+    for extra_key, entries in apple_feeds_dict.items():
+        if extra_key in chart_meta_map:
+            continue
+        fallback_meta = {
+            "key": extra_key,
+            "country": "tw",
+            "chart": "top-free" if "free" in extra_key.lower() else "top-paid",
+            "label_zh": "Apple Books 畅销榜",
+            "short_label": "畅销榜",
+            "is_chinese_chart": True,
+            "tier": 1,
+            "priority_weight": 0.90,
+        }
+        fetched_count += len(entries or [])
+        for rank, raw in enumerate(entries or [], start=1):
+            try:
+                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=fallback_meta, chart_rank=rank))
+            except (ValueError, KeyError, TypeError) as exc:
+                malformed_errors.append(f"{extra_key}#{rank}: {exc}")
+
+    # Tier 2: Open Library trending/daily.json (limit=50) + trending/weekly.json (limit=100)
+    ol_scores = open_library_scores or {}
+    ol_daily_list = open_library_works or []
+    fetched_count += len(ol_daily_list)
+    for rank, raw in enumerate(ol_daily_list, start=1):
+        olid = normalize_ol_work_id(raw.get("key") if isinstance(raw, dict) else "")
+        extra_score = ol_scores.get(f"ol:{olid}") if olid else None
+        try:
+            tier2_raw.append(
+                parse_open_library_work(
+                    raw,
+                    chart_rank=rank,
+                    search_enrichment=extra_score,
+                    source_chart="open_library_daily",
+                    source_label="Open Library 全球热读榜",
+                    source_short_label="全球热读榜",
+                    tier=2,
+                    priority_weight=0.78,
+                )
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            malformed_errors.append(f"open_library_daily#{rank}: {exc}")
+
+    ol_weekly_list = open_library_weekly_works or []
+    fetched_count += len(ol_weekly_list)
+    for rank, raw in enumerate(ol_weekly_list, start=1):
+        olid = normalize_ol_work_id(raw.get("key") if isinstance(raw, dict) else "")
+        extra_score = ol_scores.get(f"ol:{olid}") if olid else None
+        try:
+            tier2_raw.append(
+                parse_open_library_work(
+                    raw,
+                    chart_rank=rank,
+                    search_enrichment=extra_score,
+                    source_chart="open_library_weekly",
+                    source_label="Open Library 全球周热读榜",
+                    source_short_label="全球周热读",
+                    tier=2,
+                    priority_weight=0.74,
+                )
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            malformed_errors.append(f"open_library_weekly#{rank}: {exc}")
+
+    # Tier 3: Open Library Subjects API (16-discipline rotation by ISO week)
+    def _parse_subject_works(
+        works_list: list[dict[str, Any]],
+        subj_meta: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        nonlocal fetched_count
+        parsed_subject: list[dict[str, Any]] = []
+        fetched_count += len(works_list)
+        for rank, raw in enumerate(works_list, start=1):
+            olid = normalize_ol_work_id(raw.get("key") if isinstance(raw, dict) else "")
+            extra_score = ol_scores.get(f"ol:{olid}") if olid else None
+            try:
+                parsed_subject.append(
+                    parse_open_library_subject_work(
+                        raw,
+                        subject_meta=subj_meta,
+                        chart_rank=rank,
+                        search_enrichment=extra_score,
+                    )
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                malformed_errors.append(f"open_library_subject({subj_meta['slug']})#{rank}: {exc}")
+        return parsed_subject
+
+    primary_subject_loaded = open_library_subject_works is not None
+    if open_library_subject_works:
+        tier3_raw.extend(_parse_subject_works(open_library_subject_works, active_subject))
+
+    prev_date, prev_ranks = extract_previous_ranks(history_data, current_date=market_date)
+    weekly_stats = extract_weekly_appearances(history_data, current_date=market_date)
+
+    merged = _merge_candidates(tier1_raw + tier2_raw + tier3_raw)
+    _attach_deltas_and_weekly_stats(merged, prev_ranks, weekly_stats)
+
     snapshot_ranks: dict[str, int] = {
         cand["book_id"]: int(cand["chart_rank"]) for cand in merged
     }
 
-    seen_book_ids = extract_seen_book_ids(
+    seen_book_ids, seen_book_titles = extract_seen_books(
         history_data,
         current_date=market_date,
         now=current_dt.astimezone(timezone.utc),
@@ -1394,42 +2042,236 @@ def build_daily_payload(
     )
 
     dedup_skipped_count = 0
+    selected_books: list[dict[str, Any]] = []
+    skipped_covers: list[dict[str, Any]] = []
+    tier_fallback_reason: str | None = None
+    sunday_theme: dict[str, Any] | None = None
+
     if mode == MODE_DAILY:
-        eligible: list[dict[str, Any]] = []
+        # Strict 3-tier ladder selection:
+        # Tier 1 Chinese -> Tier 1 US supplement -> Tier 2 OL daily/weekly -> Tier 3 OL subject pool.
+        tier1_zh: list[dict[str, Any]] = []
+        tier1_us: list[dict[str, Any]] = []
+        tier2_ol: list[dict[str, Any]] = []
+        tier3_sub: list[dict[str, Any]] = []
+
         for cand in merged:
-            if cand["book_id"] in seen_book_ids:
+            if _is_seen_in_history(cand, seen_book_ids, seen_book_titles):
                 dedup_skipped_count += 1
                 continue
             cand["selection_score"] = _score_daily_candidate(cand)
-            eligible.append(cand)
-        eligible.sort(
-            key=lambda c: (-float(c["selection_score"]), int(c["chart_rank"]), str(c["book_id"]))
-        )
-        selected_books, skipped_covers = _select_verified_books(
-            eligible,
-            target_count=1,
-            lookup_fn=lookup_fn,
-            ol_work_fn=ol_work_fn,
-            cover_checker=cover_checker,
-            errors=errors,
-            prefer_balanced_weekly=False,
-        )
+            tier = int(cand.get("tier") or 1)
+            if tier == 1:
+                if cand.get("is_chinese") or cand.get("is_cjk_title"):
+                    tier1_zh.append(cand)
+                else:
+                    tier1_us.append(cand)
+            elif tier == 2:
+                tier2_ol.append(cand)
+            else:
+                tier3_sub.append(cand)
+
+        sort_key = lambda c: (-float(c["selection_score"]), int(c["chart_rank"]), str(c["book_id"]))
+        tier1_zh.sort(key=sort_key)
+        tier1_us.sort(key=sort_key)
+        tier2_ol.sort(key=sort_key)
+        tier3_sub.sort(key=sort_key)
+
+        ladder_buckets: list[tuple[str | None, list[dict[str, Any]]]] = [
+            (None, tier1_zh),
+            ("tier1_us_supplement", tier1_us),
+            ("tier1_exhausted", tier2_ol),
+            ("tier1_tier2_exhausted", tier3_sub),
+        ]
+        for fallback_tag, bucket in ladder_buckets:
+            if selected_books:
+                break
+            if not bucket:
+                continue
+            chosen, skipped = _select_verified_books(
+                bucket,
+                target_count=1,
+                lookup_fn=lookup_fn,
+                ol_work_fn=ol_work_fn,
+                cover_checker=cover_checker,
+                errors=errors,
+            )
+            skipped_covers.extend(skipped)
+            if chosen:
+                selected_books = chosen
+                tier_fallback_reason = fallback_tag
+
+        # Lazy Tier 3 subject fallback (primary week's subject if not pre-loaded, plus up to 2 backup subjects)
+        if not selected_books and subject_fetcher is not None:
+            start_offset = 1 if primary_subject_loaded else 0
+            tried_offsets = range(start_offset, start_offset + 3)
+            for offset in tried_offsets:
+                subj_meta = active_subject if offset == 0 else get_weekly_subject(market_date, offset=offset)
+                try:
+                    fetched_works = subject_fetcher(subj_meta["slug"]) or []
+                except Exception as exc:
+                    errors.append(f"open_library_subject({subj_meta['slug']}): {exc}")
+                    continue
+                extra_raw = _parse_subject_works(fetched_works, subj_meta)
+                if not extra_raw:
+                    continue
+                extra_merged = _merge_candidates(extra_raw)
+                _attach_deltas_and_weekly_stats(extra_merged, prev_ranks, weekly_stats)
+                for cand in extra_merged:
+                    snapshot_ranks.setdefault(cand["book_id"], int(cand["chart_rank"]))
+                extra_eligible: list[dict[str, Any]] = []
+                for cand in extra_merged:
+                    if _is_seen_in_history(cand, seen_book_ids, seen_book_titles):
+                        dedup_skipped_count += 1
+                        continue
+                    cand["selection_score"] = _score_daily_candidate(cand)
+                    extra_eligible.append(cand)
+                extra_eligible.sort(key=sort_key)
+                merged.extend(extra_merged)
+                chosen, skipped = _select_verified_books(
+                    extra_eligible,
+                    target_count=1,
+                    lookup_fn=lookup_fn,
+                    ol_work_fn=ol_work_fn,
+                    cover_checker=cover_checker,
+                    errors=errors,
+                )
+                skipped_covers.extend(skipped)
+                if chosen:
+                    selected_books = chosen
+                    tier_fallback_reason = "tier1_tier2_exhausted"
+                    active_subject = subj_meta
+                    break
     else:
-        for cand in merged:
+        # Sunday Top 5: 4 rotating themes by (iso_week % 4)
+        sunday_theme = resolve_sunday_theme(market_date, weekly_subject=active_subject)
+        theme_key = sunday_theme["key"]
+
+        # Lazy-fetch Tier 3 subject pool if Sunday Theme 3 wasn't pre-loaded
+        if theme_key == "subject_special_top5" and not tier3_raw and subject_fetcher is not None:
+            try:
+                fetched_works = subject_fetcher(active_subject["slug"]) or []
+                extra_raw = _parse_subject_works(fetched_works, active_subject)
+                if extra_raw:
+                    tier3_raw.extend(extra_raw)
+                    merged = _merge_candidates(tier1_raw + tier2_raw + tier3_raw)
+                    _attach_deltas_and_weekly_stats(merged, prev_ranks, weekly_stats)
+                    snapshot_ranks = {cand["book_id"]: int(cand["chart_rank"]) for cand in merged}
+            except Exception as exc:
+                errors.append(f"open_library_subject({active_subject['slug']}): {exc}")
+
+        if theme_key == "cn_paid_top5":
+            primary_raw = [
+                c for c in tier1_raw if c.get("is_chinese") and c.get("chart_type") == "top-paid"
+            ]
+            fallback_order = [
+                [c for c in tier1_raw if c.get("is_chinese") and c.get("chart_type") == "top-free"],
+                [c for c in tier1_raw if not c.get("is_chinese")],
+                tier2_raw,
+                tier3_raw,
+            ]
+        elif theme_key == "cn_free_top5":
+            primary_raw = [
+                c for c in tier1_raw if c.get("is_chinese") and c.get("chart_type") == "top-free"
+            ]
+            fallback_order = [
+                [c for c in tier1_raw if c.get("is_chinese") and c.get("chart_type") == "top-paid"],
+                [c for c in tier1_raw if not c.get("is_chinese")],
+                tier2_raw,
+                tier3_raw,
+            ]
+        elif theme_key == "global_trending_top5":
+            primary_raw = list(tier2_raw)
+            fallback_order = [
+                [c for c in tier1_raw if not c.get("is_chinese")],
+                tier3_raw,
+                [c for c in tier1_raw if c.get("is_chinese")],
+            ]
+        else:
+            primary_raw = list(tier3_raw)
+            fallback_order = [
+                tier2_raw,
+                [c for c in tier1_raw if not c.get("is_chinese")],
+                [c for c in tier1_raw if c.get("is_chinese")],
+            ]
+
+        weekly_sort_key = lambda c: (-float(c["selection_score"]), int(c["chart_rank"]), str(c["book_id"]))
+
+        primary_pool = _merge_candidates(primary_raw)
+        _attach_deltas_and_weekly_stats(primary_pool, prev_ranks, weekly_stats)
+        for cand in primary_pool:
             cand["selection_score"] = _score_weekly_candidate(cand, weekly_stats)
-        ranked_weekly = sorted(
-            merged,
-            key=lambda c: (-float(c["selection_score"]), int(c["chart_rank"]), str(c["book_id"])),
-        )
-        selected_books, skipped_covers = _select_verified_books(
-            ranked_weekly,
+        primary_pool.sort(key=weekly_sort_key)
+
+        chosen_primary, skipped_primary = _select_verified_books(
+            primary_pool,
             target_count=TOP5_COUNT,
             lookup_fn=lookup_fn,
             ol_work_fn=ol_work_fn,
             cover_checker=cover_checker,
             errors=errors,
-            prefer_balanced_weekly=True,
         )
+        selected_books.extend(chosen_primary)
+        skipped_covers.extend(skipped_primary)
+
+        if len(selected_books) < TOP5_COUNT:
+            selected_ids = {str(b["book_id"]) for b in selected_books}
+            selected_titles = {
+                normalize_book_title(str(b["title"]))
+                for b in selected_books
+                if normalize_book_title(str(b["title"]))
+            }
+            for fb_raw in fallback_order:
+                if len(selected_books) >= TOP5_COUNT:
+                    break
+                if not fb_raw:
+                    continue
+                fb_pool = _merge_candidates(fb_raw)
+                _attach_deltas_and_weekly_stats(fb_pool, prev_ranks, weekly_stats)
+                for cand in fb_pool:
+                    cand["selection_score"] = _score_weekly_candidate(cand, weekly_stats)
+                fb_pool.sort(key=weekly_sort_key)
+                needed = TOP5_COUNT - len(selected_books)
+                chosen_fb, skipped_fb = _select_verified_books(
+                    fb_pool,
+                    target_count=needed,
+                    lookup_fn=lookup_fn,
+                    ol_work_fn=ol_work_fn,
+                    cover_checker=cover_checker,
+                    errors=errors,
+                    already_selected_ids=selected_ids,
+                    already_selected_titles=selected_titles,
+                    existing_count=len(selected_books),
+                )
+                skipped_covers.extend(skipped_fb)
+                for item in chosen_fb:
+                    selected_books.append(item)
+                    selected_ids.add(str(item["book_id"]))
+                    nt = normalize_book_title(str(item["title"]))
+                    if nt:
+                        selected_titles.add(nt)
+
+        for rank, book in enumerate(selected_books, start=1):
+            book["rank"] = rank
+            book["chart_badge"] = _build_chart_badge(book)
+
+    # Optional LLM Chinese localization runs ONLY on final cover-verified books.
+    llm_localized = False
+    if selected_books:
+        if llm_localizer is not None:
+            selected_books, llm_localized = llm_localizer(selected_books)
+        elif source_mode != "demo":
+            selected_books, llm_localized = maybe_localize_summaries_with_llm(
+                selected_books,
+                errors=errors,
+            )
+
+    tier_counts = {
+        "tier1": sum(1 for c in merged if int(c.get("tier") or 1) == 1),
+        "tier2": sum(1 for c in merged if int(c.get("tier") or 1) == 2),
+        "tier3": sum(1 for c in merged if int(c.get("tier") or 1) == 3),
+    }
+    selected_tier = int(selected_books[0].get("tier") or 1) if selected_books else None
 
     quality_gate = validate_quality_gate(
         selected_books,
@@ -1439,16 +2281,28 @@ def build_daily_payload(
         cover_fallback_count=len(skipped_covers),
         skipped_covers=skipped_covers,
         malformed_errors=malformed_errors,
+        tier_counts=tier_counts,
+        selected_tier=selected_tier,
+        tier_fallback_reason=tier_fallback_reason,
     )
 
     featured_book = selected_books[0]
     if mode == MODE_DAILY:
         mode_label = "今日飙升 1 本书"
         board_title = "今日飙升好书推荐"
+        board_subtitle = ""
+        weekly_eyebrow = ""
+        mode_badge = "今日飙升 1 本书"
+        footer_right = f"近 {HISTORY_TTL_DAYS} 天不重样"
         history_record_ids = [featured_book["book_id"]]
     else:
-        mode_label = "本周热门书单 Top 5"
-        board_title = "本周热门书单 TOP 5"
+        assert sunday_theme is not None
+        mode_label = sunday_theme["label"]
+        board_title = sunday_theme["board_title"]
+        board_subtitle = sunday_theme["board_subtitle"]
+        weekly_eyebrow = sunday_theme["eyebrow"]
+        mode_badge = sunday_theme["mode_badge"]
+        footer_right = sunday_theme["footer_right"]
         history_record_ids = []
 
     climbers = [b for b in selected_books if (b.get("rank_delta") or 0) > 0]
@@ -1473,16 +2327,24 @@ def build_daily_payload(
         "channel_name": CHANNEL_NAME,
         "mode": mode,
         "mode_label": mode_label,
+        "mode_badge": mode_badge,
         "board_title": board_title,
+        "board_subtitle": board_subtitle,
+        "weekly_eyebrow": weekly_eyebrow,
+        "footer_right": footer_right,
         "market_date": market_date,
+        "iso_week": iso_week,
         "weekday": weekday_num,
         "weekday_zh": weekday_zh,
+        "weekly_subject": active_subject,
+        "sunday_theme": sunday_theme,
         "previous_snapshot_date": prev_date,
         "has_previous_snapshot": prev_date is not None,
         "dedup_window_days": HISTORY_TTL_DAYS,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_mode": source_mode,
         "source_disclaimer": SOURCE_DISCLAIMER,
+        "llm_localized": llm_localized,
         "featured_book": featured_book,
         "books": selected_books,
         "snapshot_ranks": snapshot_ranks,
@@ -1490,6 +2352,11 @@ def build_daily_payload(
         "summary": {
             "mode": mode,
             "selected_count": len(selected_books),
+            "selected_tier": selected_tier,
+            "tier_counts": tier_counts,
+            "tier_fallback_reason": tier_fallback_reason,
+            "sunday_theme_key": sunday_theme["key"] if sunday_theme else None,
+            "weekly_subject_slug": active_subject["slug"],
             "featured_book_id": featured_book["book_id"],
             "featured_title": featured_book["title"],
             "biggest_mover_id": biggest_mover["book_id"],
@@ -1500,22 +2367,27 @@ def build_daily_payload(
             "dedup_seen_count": len(seen_book_ids),
             "dedup_skipped_count": dedup_skipped_count,
             "cover_fallback_count": len(skipped_covers),
+            "llm_localized": llm_localized,
         },
         "quality_gate": quality_gate,
         "errors": errors,
     }
 
 
-def fetch_live_sources() -> tuple[
-    dict[str, list[dict[str, Any]]],
-    list[dict[str, Any]],
-    dict[str, dict[str, Any]],
-    list[str],
-]:
-    """Fetch live Apple Books RSS charts + Open Library trending feeds (all keyless)."""
+def fetch_live_sources(*, now: datetime | None = None) -> dict[str, Any]:
+    """Fetch all 3 tiers of keyless book feeds (Apple Top 100 + OL daily/weekly + OL rotating subject)."""
+    current_dt = (
+        datetime.now(CHANNEL_TZ)
+        if now is None
+        else (now.replace(tzinfo=CHANNEL_TZ) if now.tzinfo is None else now.astimezone(CHANNEL_TZ))
+    )
+    market_date = current_dt.date().isoformat()
+    weekly_subject = get_weekly_subject(market_date)
+
     apple_feeds: dict[str, list[dict[str, Any]]] = {}
     errors: list[str] = []
 
+    # Tier 1: Apple Books RSS Top 100
     for cfg in APPLE_CHART_FEEDS:
         key = cfg["key"]
         try:
@@ -1524,21 +2396,46 @@ def fetch_live_sources() -> tuple[
             errors.append(f"apple_rss({key}): {exc}")
             apple_feeds[key] = []
 
-    ol_works: list[dict[str, Any]] = []
+    # Tier 2: Open Library trending daily (limit=50) + weekly (limit=100)
+    ol_daily_works: list[dict[str, Any]] = []
     try:
-        ol_works = fetch_open_library_daily(limit=OPEN_LIBRARY_LIMIT)
+        ol_daily_works = fetch_open_library_daily(limit=OPEN_LIBRARY_DAILY_LIMIT)
     except Exception as exc:
         errors.append(f"open_library_daily: {exc}")
 
+    ol_weekly_works: list[dict[str, Any]] = []
+    try:
+        ol_weekly_works = fetch_open_library_weekly(limit=OPEN_LIBRARY_WEEKLY_LIMIT)
+    except Exception as exc:
+        errors.append(f"open_library_weekly: {exc}")
+
     ol_scores: dict[str, dict[str, Any]] = {}
-    if ol_works:
+    if ol_daily_works or ol_weekly_works:
         try:
-            ol_scores = fetch_open_library_trending_scores(limit=OPEN_LIBRARY_LIMIT)
+            ol_scores = fetch_open_library_trending_scores(limit=OPEN_LIBRARY_DAILY_LIMIT)
         except Exception as exc:
             # Optional enrichment: never block publication if Open Library search is busy.
             errors.append(f"open_library_search_optional: {exc}")
 
-    return apple_feeds, ol_works, ol_scores, errors
+    # Tier 3: Open Library Subjects API (current ISO week's curated discipline, limit=50)
+    ol_subject_works: list[dict[str, Any]] = []
+    try:
+        ol_subject_works = fetch_open_library_subject(
+            weekly_subject["slug"],
+            limit=OPEN_LIBRARY_SUBJECT_LIMIT,
+        )
+    except Exception as exc:
+        errors.append(f"open_library_subject({weekly_subject['slug']}): {exc}")
+
+    return {
+        "apple_feeds": apple_feeds,
+        "open_library_daily": ol_daily_works,
+        "open_library_weekly": ol_weekly_works,
+        "open_library_scores": ol_scores,
+        "open_library_subject": ol_subject_works,
+        "weekly_subject": weekly_subject,
+        "errors": errors,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1587,6 +2484,7 @@ def save_history_snapshot(
         "kind": "snapshot",
         "market_date": market_date,
         "mode": mode,
+        "sunday_theme_key": (payload.get("sunday_theme") or {}).get("key"),
         "ranks": dict(payload.get("snapshot_ranks") or {}),
         "selected_ids": [str(b["book_id"]) for b in (payload.get("books") or [])],
     }
@@ -1609,6 +2507,7 @@ def save_history_snapshot(
             "title": str(matched.get("title") or ""),
             "author": str(matched.get("author") or ""),
             "source_chart": str(matched.get("source_chart") or ""),
+            "tier": int(matched.get("tier") or 1),
         }
 
     ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -1700,20 +2599,33 @@ def _demo_book_cover_svg_data_uri(
     return f"data:image/svg+xml;base64,{encoded}"
 
 
-def demo_fixture_data() -> tuple[
-    dict[str, list[dict[str, Any]]],
-    dict[str, dict[str, Any]],
-    list[dict[str, Any]],
-    dict[str, dict[str, Any]],
-]:
-    """Deterministic offline dual-source fixture (Apple Books TW/HK + iTunes Lookup + Open Library)."""
+def demo_fixture_data(market_date: str | None = None) -> dict[str, Any]:
+    """Deterministic offline 3-tier fixture covering all 4 Sunday themes and Tier 1/2/3 pools."""
+    ref_date = market_date or datetime.now(CHANNEL_TZ).date().isoformat()
+    weekly_subject = get_weekly_subject(ref_date)
+    subj_zh = weekly_subject["label_zh"]
+
     covers = {
         "tw_1": _demo_book_cover_svg_data_uri("置身事内", "兰小欢", "#1b3a2f", "#0f221b", "#e3be74", "经典社科 · 畅销"),
         "tw_2": _demo_book_cover_svg_data_uri("长安的荔枝", "马伯庸", "#4c2119", "#24100c", "#e6c37a", "历史小说 · 典藏"),
         "tw_3": _demo_book_cover_svg_data_uri("纳瓦尔宝典", "埃里克·乔根森", "#2b241c", "#16120e", "#d9b061", "财富与幸福指南"),
         "tw_4": _demo_book_cover_svg_data_uri("芯片战争", "克里斯·米勒", "#1a2b38", "#0d161e", "#d8b46c", "全球科技史诗"),
+        "tw_5": _demo_book_cover_svg_data_uri("原则", "瑞·达利欧", "#243028", "#111914", "#e4c278", "商业决策 · 畅销"),
+        "free_1": _demo_book_cover_svg_data_uri("孙子兵法", "孙武", "#3e2216", "#1d0f0a", "#e4be73", "传世兵学 · 免费"),
+        "free_2": _demo_book_cover_svg_data_uri("道德经", "老子", "#1d3531", "#0f1e1b", "#dfc07a", "先秦哲学 · 免费"),
+        "free_3": _demo_book_cover_svg_data_uri("论语译注", "杨伯峻", "#312419", "#17110b", "#e6c57f", "国学经典 · 免费"),
+        "free_4": _demo_book_cover_svg_data_uri("红楼梦", "曹雪芹", "#4a1e24", "#220c10", "#e9c67f", "古典文学 · 免费"),
+        "free_5": _demo_book_cover_svg_data_uri("史记精选", "司马迁", "#232a36", "#11161e", "#d9b86c", "二十四史 · 免费"),
         "ol_1": _demo_book_cover_svg_data_uri("Atomic Habits", "James Clear", "#2c3627", "#141a12", "#e4c278", "GLOBAL TRENDING"),
         "ol_2": _demo_book_cover_svg_data_uri("Psychology of Money", "Morgan Housel", "#3b271c", "#1b120d", "#dfb96e", "GLOBAL TRENDING"),
+        "ol_3": _demo_book_cover_svg_data_uri("Deep Work", "Cal Newport", "#1e2e36", "#0e171c", "#e1be74", "GLOBAL TRENDING"),
+        "ol_4": _demo_book_cover_svg_data_uri("Thinking Fast & Slow", "Daniel Kahneman", "#332638", "#18111b", "#e3c078", "GLOBAL WEEKLY"),
+        "ol_5": _demo_book_cover_svg_data_uri("Sapiens", "Yuval Noah Harari", "#382b18", "#1b140b", "#e5c278", "GLOBAL WEEKLY"),
+        "sub_1": _demo_book_cover_svg_data_uri("Influence", "Robert Cialdini", "#24352d", "#101a15", "#e4be73", f"学科专题 · {subj_zh}"),
+        "sub_2": _demo_book_cover_svg_data_uri("Predictably Irrational", "Dan Ariely", "#3a241c", "#1a100c", "#e6c47a", f"学科专题 · {subj_zh}"),
+        "sub_3": _demo_book_cover_svg_data_uri("Man's Search for Meaning", "Viktor Frankl", "#1f2a38", "#0e141c", "#d8b56c", f"学科专题 · {subj_zh}"),
+        "sub_4": _demo_book_cover_svg_data_uri("Flow", "Mihaly Csikszentmihalyi", "#2c2434", "#14101a", "#e1bd72", f"学科专题 · {subj_zh}"),
+        "sub_5": _demo_book_cover_svg_data_uri("The Selfish Gene", "Richard Dawkins", "#2b321d", "#14180d", "#dfc07a", f"学科专题 · {subj_zh}"),
     }
 
     apple_tw_paid = [
@@ -1749,24 +2661,62 @@ def demo_fixture_data() -> tuple[
             "artworkUrl100": covers["tw_4"],
             "genres": [{"name": "科技史"}, {"name": "書籍"}],
         },
+        {
+            "id": "1601000005",
+            "name": "原则",
+            "artistName": "瑞·达利欧",
+            "releaseDate": "2018-01-01",
+            "artworkUrl100": covers["tw_5"],
+            "genres": [{"name": "商業思維"}, {"name": "書籍"}],
+        },
     ]
 
     apple_hk_paid = [
+        dict(apple_tw_paid[0]),
+        dict(apple_tw_paid[1]),
+        dict(apple_tw_paid[4]),
+    ]
+
+    apple_tw_free = [
         {
-            "id": "1601000001",
-            "name": "置身事内：中国政府与经济发展",
-            "artistName": "兰小欢",
-            "releaseDate": "2021-08-01",
-            "artworkUrl100": covers["tw_1"],
-            "genres": [{"name": "經濟與商業"}],
+            "id": "1602000001",
+            "name": "孙子兵法",
+            "artistName": "孙武",
+            "releaseDate": "2016-05-01",
+            "artworkUrl100": covers["free_1"],
+            "genres": [{"name": "古典名著"}, {"name": "書籍"}],
         },
         {
-            "id": "1601000002",
-            "name": "长安的荔枝",
-            "artistName": "马伯庸",
-            "releaseDate": "2022-10-01",
-            "artworkUrl100": covers["tw_2"],
-            "genres": [{"name": "歷史小說"}],
+            "id": "1602000002",
+            "name": "道德经",
+            "artistName": "老子",
+            "releaseDate": "2017-03-01",
+            "artworkUrl100": covers["free_2"],
+            "genres": [{"name": "哲學思辨"}, {"name": "書籍"}],
+        },
+        {
+            "id": "1602000003",
+            "name": "论语译注",
+            "artistName": "杨伯峻",
+            "releaseDate": "2018-09-01",
+            "artworkUrl100": covers["free_3"],
+            "genres": [{"name": "人文經典"}, {"name": "書籍"}],
+        },
+        {
+            "id": "1602000004",
+            "name": "红楼梦",
+            "artistName": "曹雪芹",
+            "releaseDate": "2015-11-01",
+            "artworkUrl100": covers["free_4"],
+            "genres": [{"name": "古典文學"}, {"name": "書籍"}],
+        },
+        {
+            "id": "1602000005",
+            "name": "史记精选",
+            "artistName": "司马迁",
+            "releaseDate": "2019-01-01",
+            "artworkUrl100": covers["free_5"],
+            "genres": [{"name": "歷史人文"}, {"name": "書籍"}],
         },
     ]
 
@@ -1815,9 +2765,75 @@ def demo_fixture_data() -> tuple[
             "releaseDate": "2023-05-01T00:00:00Z",
             "description": "全景回溯硅谷、台积电与光刻机如何重塑世界格局，揭开决定现代文明命脉的半导体争夺史。",
         },
+        "1601000005": {
+            "trackId": 1601000005,
+            "trackName": "原则",
+            "artistName": "瑞·达利欧",
+            "artworkUrl100": covers["tw_5"],
+            "averageUserRating": 4.6,
+            "userRatingCount": 5120,
+            "genres": ["商业思维", "个人成长", "书籍"],
+            "releaseDate": "2018-01-01T00:00:00Z",
+            "description": "桥水创始人用四十余年投资与管理实践提炼出极度求真、透明决策的系统方法论。",
+        },
+        "1602000001": {
+            "trackId": 1602000001,
+            "trackName": "孙子兵法",
+            "artistName": "孙武",
+            "artworkUrl100": covers["free_1"],
+            "averageUserRating": 4.9,
+            "userRatingCount": 6420,
+            "genres": ["古典名著", "哲学思辨", "书籍"],
+            "releaseDate": "2016-05-01T00:00:00Z",
+            "description": "六千字兵学圣典，用不战而屈人之兵的全局博弈观照见商业竞争与人生进退。",
+        },
+        "1602000002": {
+            "trackId": 1602000002,
+            "trackName": "道德经",
+            "artistName": "老子",
+            "artworkUrl100": covers["free_2"],
+            "averageUserRating": 4.9,
+            "userRatingCount": 5210,
+            "genres": ["哲学思辨", "古典名著", "书籍"],
+            "releaseDate": "2017-03-01T00:00:00Z",
+            "description": "五千言道家经典，以柔克刚与无为而治的东方智慧历久弥新。",
+        },
+        "1602000003": {
+            "trackId": 1602000003,
+            "trackName": "论语译注",
+            "artistName": "杨伯峻",
+            "artworkUrl100": covers["free_3"],
+            "averageUserRating": 4.8,
+            "userRatingCount": 3180,
+            "genres": ["人文经典", "哲学思辨", "书籍"],
+            "releaseDate": "2018-09-01T00:00:00Z",
+            "description": "当代口碑最稳的论语白话注本，逐章拆解孔门对话里的处世分寸与修身尺度。",
+        },
+        "1602000004": {
+            "trackId": 1602000004,
+            "trackName": "红楼梦",
+            "artistName": "曹雪芹",
+            "artworkUrl100": covers["free_4"],
+            "averageUserRating": 4.9,
+            "userRatingCount": 7850,
+            "genres": ["古典文学", "文学小说", "书籍"],
+            "releaseDate": "2015-11-01T00:00:00Z",
+            "description": "大观园盛衰背后的人情世态与命运挽歌，常读常新的中文长篇叙事巅峰。",
+        },
+        "1602000005": {
+            "trackId": 1602000005,
+            "trackName": "史记精选",
+            "artistName": "司马迁",
+            "artworkUrl100": covers["free_5"],
+            "averageUserRating": 4.8,
+            "userRatingCount": 2940,
+            "genres": ["历史人文", "人物传记", "书籍"],
+            "releaseDate": "2019-01-01T00:00:00Z",
+            "description": "以人物列传写尽三千年兴衰气度，呈现历史转折关头的人性微光与抉择。",
+        },
     }
 
-    ol_works = [
+    ol_daily_works = [
         {
             "key": "/works/OL17930368W",
             "title": "Atomic Habits",
@@ -1840,27 +2856,115 @@ def demo_fixture_data() -> tuple[
             "description": "19 个跨越百年的财富故事，揭示决定长期复利成败的往往不是智商，而是面对风险时的行为定力。",
             "_demo_cover_uri": covers["ol_2"],
         },
+        {
+            "key": "/works/OL17352669W",
+            "title": "Deep Work",
+            "author_name": ["Cal Newport"],
+            "cover_i": 8315302,
+            "first_publish_year": 2016,
+            "edition_count": 78,
+            "subject": ["Business", "Psychology"],
+            "_demo_cover_uri": covers["ol_3"],
+        },
+    ]
+
+    ol_weekly_works = [
+        {
+            "key": "/works/OL16058285W",
+            "title": "Thinking, Fast and Slow",
+            "author_name": ["Daniel Kahneman"],
+            "cover_i": 7259822,
+            "first_publish_year": 2011,
+            "edition_count": 125,
+            "subject": ["Psychology", "Economics"],
+            "_demo_cover_uri": covers["ol_4"],
+        },
+        {
+            "key": "/works/OL17075811W",
+            "title": "Sapiens",
+            "author_name": ["Yuval Noah Harari"],
+            "cover_i": 8231996,
+            "first_publish_year": 2014,
+            "edition_count": 168,
+            "subject": ["History", "Science"],
+            "_demo_cover_uri": covers["ol_5"],
+        },
+    ]
+
+    ol_subject_works = [
+        {
+            "key": "/works/OL1968368W",
+            "title": "Influence",
+            "authors": [{"name": "Robert B. Cialdini"}],
+            "cover_id": 6512301,
+            "first_publish_year": 1984,
+            "edition_count": 92,
+            "subject": ["Psychology", "Business"],
+            "_demo_cover_uri": covers["sub_1"],
+        },
+        {
+            "key": "/works/OL8921310W",
+            "title": "Predictably Irrational",
+            "authors": [{"name": "Dan Ariely"}],
+            "cover_id": 6582411,
+            "first_publish_year": 2008,
+            "edition_count": 64,
+            "subject": ["Economics", "Psychology"],
+            "_demo_cover_uri": covers["sub_2"],
+        },
+        {
+            "key": "/works/OL3335245W",
+            "title": "Man's Search for Meaning",
+            "authors": [{"name": "Viktor E. Frankl"}],
+            "cover_id": 8235116,
+            "first_publish_year": 1946,
+            "edition_count": 210,
+            "subject": ["Psychology", "Philosophy"],
+            "_demo_cover_uri": covers["sub_3"],
+        },
+        {
+            "key": "/works/OL2672814W",
+            "title": "Flow",
+            "authors": [{"name": "Mihaly Csikszentmihalyi"}],
+            "cover_id": 7884122,
+            "first_publish_year": 1990,
+            "edition_count": 88,
+            "subject": ["Psychology", "Self-Improvement"],
+            "_demo_cover_uri": covers["sub_4"],
+        },
+        {
+            "key": "/works/OL1966512W",
+            "title": "The Selfish Gene",
+            "authors": [{"name": "Richard Dawkins"}],
+            "cover_id": 8154203,
+            "first_publish_year": 1976,
+            "edition_count": 135,
+            "subject": ["Science", "Biology"],
+            "_demo_cover_uri": covers["sub_5"],
+        },
     ]
 
     ol_scores = {
-        "ol:OL17930368W": {
-            "trending_z_score": 4.6,
-            "ratings_average": 4.4,
-            "ratings_count": 5320,
-        },
-        "ol:OL21640039W": {
-            "trending_z_score": 3.8,
-            "ratings_average": 4.5,
-            "ratings_count": 3180,
-        },
+        "ol:OL17930368W": {"trending_z_score": 4.6, "ratings_average": 4.4, "ratings_count": 5320},
+        "ol:OL21640039W": {"trending_z_score": 3.8, "ratings_average": 4.5, "ratings_count": 3180},
+        "ol:OL17352669W": {"trending_z_score": 3.2, "ratings_average": 4.4, "ratings_count": 2650},
+        "ol:OL16058285W": {"trending_z_score": 3.5, "ratings_average": 4.5, "ratings_count": 4890},
+        "ol:OL17075811W": {"trending_z_score": 3.1, "ratings_average": 4.6, "ratings_count": 6210},
     }
 
-    return (
-        {"apple_tw_paid": apple_tw_paid, "apple_hk_paid": apple_hk_paid},
-        lookup_map,
-        ol_works,
-        ol_scores,
-    )
+    return {
+        "apple_feeds": {
+            "apple_tw_paid": apple_tw_paid,
+            "apple_hk_paid": apple_hk_paid,
+            "apple_tw_free": apple_tw_free,
+        },
+        "lookup_map": lookup_map,
+        "ol_daily_works": ol_daily_works,
+        "ol_weekly_works": ol_weekly_works,
+        "ol_subject_works": ol_subject_works,
+        "ol_scores": ol_scores,
+        "weekly_subject": weekly_subject,
+    }
 
 
 def demo_previous_history(market_date: str) -> dict[str, Any]:
@@ -1882,6 +2986,8 @@ def demo_previous_history(market_date: str) -> dict[str, Any]:
                         "apple:1601000001": 5,  # #5 -> #1 => ▲ +4
                         "apple:1601000002": 3,  # #3 -> #2 => ▲ +1
                         "apple:1601000003": 2,  # #2 -> #3 => ▼ -1
+                        "apple:1602000001": 4,  # #4 -> #1 => ▲ +3
+                        "apple:1602000002": 2,  # #2 -> #2 => —
                         "ol:OL17930368W": 4,    # #4 -> #1 => ▲ +3
                         "ol:OL21640039W": 2,    # #2 -> #2 => —
                     },
@@ -1912,11 +3018,20 @@ def build_demo_payload(
         else (now.replace(tzinfo=CHANNEL_TZ) if now.tzinfo is None else now.astimezone(CHANNEL_TZ))
     )
     market_date = current_dt.date().isoformat()
-    apple_feeds, lookup_map, ol_works, ol_scores = demo_fixture_data()
+    fixture = demo_fixture_data(market_date)
     history_data = demo_previous_history(market_date)
-    ol_demo_cover_map = {
-        f"ol:{normalize_ol_work_id(w['key'])}": w["_demo_cover_uri"] for w in ol_works
-    }
+
+    ol_demo_cover_map: dict[str, str] = {}
+    for w in (
+        fixture["ol_daily_works"]
+        + fixture["ol_weekly_works"]
+        + fixture["ol_subject_works"]
+    ):
+        olid = normalize_ol_work_id(w["key"])
+        if olid and w.get("_demo_cover_uri"):
+            ol_demo_cover_map[f"ol:{olid}"] = w["_demo_cover_uri"]
+
+    lookup_map = fixture["lookup_map"]
 
     def _demo_lookup(book_id: str, _country: str) -> dict[str, Any] | None:
         return lookup_map.get(book_id)
@@ -1926,9 +3041,12 @@ def build_demo_payload(
         return True, "demo_verified"
 
     payload = build_daily_payload(
-        apple_feeds_data=apple_feeds,
-        open_library_works=ol_works,
-        open_library_scores=ol_scores,
+        apple_feeds_data=fixture["apple_feeds"],
+        open_library_works=fixture["ol_daily_works"],
+        open_library_weekly_works=fixture["ol_weekly_works"],
+        open_library_scores=fixture["ol_scores"],
+        open_library_subject_works=fixture["ol_subject_works"],
+        weekly_subject=fixture["weekly_subject"],
         history_data=history_data,
         now=current_dt,
         mode_arg=mode_arg,
@@ -1956,7 +3074,7 @@ def build_demo_payload(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Fetch dual-source trending books and build daily-book (一日一书) JSON."
+        description="Fetch 3-tier trending books and build daily-book (一日一书) JSON."
     )
     parser.add_argument(
         "--output",
@@ -1966,7 +3084,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="Use offline synthetic dual-source book fixture (no network or upload-state writes).",
+        help="Use offline synthetic 3-tier book fixture (no network or upload-state writes).",
     )
     parser.add_argument(
         "--mode",
@@ -2005,11 +3123,15 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_history:
             history_data = load_history(history_file=history_file, now=now_dt)
 
-        apple_feeds, ol_works, ol_scores, upstream_errors = fetch_live_sources()
+        live = fetch_live_sources(now=now_dt)
         payload = build_daily_payload(
-            apple_feeds_data=apple_feeds,
-            open_library_works=ol_works,
-            open_library_scores=ol_scores,
+            apple_feeds_data=live["apple_feeds"],
+            open_library_works=live["open_library_daily"],
+            open_library_weekly_works=live["open_library_weekly"],
+            open_library_scores=live["open_library_scores"],
+            open_library_subject_works=live["open_library_subject"],
+            weekly_subject=live["weekly_subject"],
+            subject_fetcher=lambda slug: fetch_open_library_subject(slug, limit=OPEN_LIBRARY_SUBJECT_LIMIT),
             history_data=history_data,
             now=now_dt,
             mode_arg=args.mode,
@@ -2017,7 +3139,7 @@ def main(argv: list[str] | None = None) -> int:
             lookup_fn=fetch_itunes_lookup,
             ol_work_fn=fetch_open_library_work,
             cover_checker=verify_cover_accessible,
-            upstream_errors=upstream_errors,
+            upstream_errors=live["errors"],
         )
 
         if not args.no_history:
@@ -2031,11 +3153,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     featured = payload["featured_book"]
+    gate = payload["quality_gate"]
+    theme_info = f", theme={payload['sunday_theme']['key']}" if payload.get("sunday_theme") else ""
     print(
-        f"Wrote {output_path} (date={payload['market_date']}, mode={payload['mode']}, "
-        f"books={len(payload['books'])}, lead={featured['title']!r} [{featured['chart_badge']}], "
-        f"dedup_skipped={payload['quality_gate']['dedup_skipped_count']}, "
-        f"cover_fallbacks={payload['quality_gate']['cover_fallback_count']}, gate=pass)"
+        f"Wrote {output_path} (date={payload['market_date']}, mode={payload['mode']}{theme_info}, "
+        f"tier={gate.get('selected_tier')}, books={len(payload['books'])}, "
+        f"lead={featured['title']!r} [{featured['chart_badge']}], "
+        f"dedup_skipped={gate['dedup_skipped_count']}, "
+        f"cover_fallbacks={gate['cover_fallback_count']}, gate=pass)"
     )
     return 0
 

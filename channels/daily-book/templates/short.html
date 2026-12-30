@@ -1032,8 +1032,9 @@ function book3dHtml(book, sizeClass, zoom = true) {
 }
 
 function shell(inner) {
+  const weeklyTickerTitle = D.board_title || '本周热门书单 TOP 5';
   const tickerText = D.mode === 'weekly_top5'
-    ? '✦ 一日一书 · 周日特辑 · 本周热门书单 TOP 5 · APPLE BOOKS × OPEN LIBRARY · '
+    ? `✦ 一日一书 · 周日特辑 · ${weeklyTickerTitle} · APPLE BOOKS × OPEN LIBRARY · `
     : '✦ 一日一书 · 每日飙升 1 本书 · 温暖书房精读档案 · 180 天不重样 · ';
   return `<section class="scene">
     <div class="study-grain"></div>
@@ -1175,16 +1176,18 @@ function dailyScene3() {
 }
 
 // --------------------------------------------------------------------------
-// MODE B: Sunday (本周热门书单 Top 5)
+// MODE B: Sunday (本周热门书单 Top 5 — 4-Theme Rotation)
 // --------------------------------------------------------------------------
 function weeklyScene1() {
   const lead = D.books[0];
   const second = D.books[1];
   const third = D.books[2];
+  const eyebrow = D.weekly_eyebrow || 'SUNDAY SPECIAL · 中文 × 全球热读榜';
+  const heading = D.board_title || '本周热门书单 TOP 5';
   return shell(`
     <div class="w1-title-block up" style="--d:.04s">
-      <div class="w1-eyebrow sans" data-t>SUNDAY SPECIAL · 中文 × 全球热读榜</div>
-      <div class="w1-heading disp" data-t data-fit="940">本周热门书单 TOP 5</div>
+      <div class="w1-eyebrow sans" data-t data-fit="940">${esc(eyebrow)}</div>
+      <div class="w1-heading disp" data-t data-fit="940">${esc(heading)}</div>
     </div>
 
     <div class="w1-lead-card up" style="--d:.12s">
@@ -1232,6 +1235,8 @@ function weeklyScene1() {
 }
 
 function weeklyScene2() {
+  const boardTitle = D.board_title || '本周热门书单 TOP 5';
+  const boardSub = D.board_subtitle || '中文畅销榜 × 全球热读榜 · 排名升降一览';
   const rows = D.books.slice(0, 5).map((book, idx) => {
     const delay = (0.06 + idx * 0.11).toFixed(2);
     const rankStr = String(book.rank).padStart(2, '0');
@@ -1254,8 +1259,8 @@ function weeklyScene2() {
   }).join('');
 
   return shell(`
-    <div class="abs w2-board-title disp up" data-t data-fit="940">本周热门书单 TOP 5</div>
-    <div class="abs w2-board-sub sans up" style="--d:.06s" data-t data-fit="940">中文畅销榜 × 全球热读榜 · 排名升降一览</div>
+    <div class="abs w2-board-title disp up" data-t data-fit="940">${esc(boardTitle)}</div>
+    <div class="abs w2-board-sub sans up" style="--d:.06s" data-t data-fit="940">${esc(boardSub)}</div>
     <div class="w2-list">${rows}</div>
   `);
 }

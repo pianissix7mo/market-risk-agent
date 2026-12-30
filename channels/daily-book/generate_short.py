@@ -332,18 +332,31 @@ def view_model(
         )
 
     dedup_days = int(data.get("dedup_window_days") or 180)
-    mode_badge = "今日飙升 1 本书" if mode == MODE_DAILY else "周日特辑 · 本周热门 TOP 5"
-    footer_right = f"近 {dedup_days} 天不重样" if mode == MODE_DAILY else "周日热门书单 TOP 5"
+    sunday_theme = data.get("sunday_theme") if isinstance(data.get("sunday_theme"), dict) else {}
+    default_mode_badge = "今日飙升 1 本书" if mode == MODE_DAILY else "周日特辑 · 本周热门 TOP 5"
+    default_footer_right = f"近 {dedup_days} 天不重样" if mode == MODE_DAILY else "周日热门书单 TOP 5"
+    default_board_title = "今日飙升好书推荐" if mode == MODE_DAILY else "本周热门书单 TOP 5"
+    default_board_subtitle = "" if mode == MODE_DAILY else "中文畅销榜 × 全球热读榜 · 排名升降一览"
+    default_weekly_eyebrow = "" if mode == MODE_DAILY else "SUNDAY SPECIAL · 中文 × 全球热读榜"
+
+    mode_badge = str(data.get("mode_badge") or sunday_theme.get("mode_badge") or default_mode_badge)
+    board_title = str(data.get("board_title") or sunday_theme.get("board_title") or default_board_title)
+    board_subtitle = str(
+        data.get("board_subtitle") or sunday_theme.get("board_subtitle") or default_board_subtitle
+    )
+    weekly_eyebrow = str(
+        data.get("weekly_eyebrow") or sunday_theme.get("eyebrow") or default_weekly_eyebrow
+    )
+    footer_right = str(data.get("footer_right") or sunday_theme.get("footer_right") or default_footer_right)
 
     return {
         "mode": mode,
         "durations": list(durations),
         "channel_name": str(data.get("channel_name") or "一日一书"),
         "mode_badge": mode_badge,
-        "board_title": str(
-            data.get("board_title")
-            or ("今日飙升好书推荐" if mode == MODE_DAILY else "本周热门书单 TOP 5")
-        ),
+        "board_title": board_title,
+        "board_subtitle": board_subtitle,
+        "weekly_eyebrow": weekly_eyebrow,
         "date_label": date_label(str(data["market_date"])),
         "source_disclaimer": str(
             data.get("source_disclaimer") or "数据来源：Apple Books 畅销榜 · Open Library 全球热读榜"
@@ -429,18 +442,27 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
             "#Shorts #一日一书 #每日好书 #书单推荐 #畅销书榜 #阅读打卡 #AppleBooks #OpenLibrary",
         ]
     else:
-        prefix = "一日一书｜本周热门书单 TOP 5：《"
+        sunday_theme = data.get("sunday_theme") if isinstance(data.get("sunday_theme"), dict) else {}
+        board_title = str(
+            data.get("board_title") or sunday_theme.get("board_title") or "本周热门书单 TOP 5"
+        ).strip()
+        board_subtitle = str(
+            data.get("board_subtitle")
+            or sunday_theme.get("board_subtitle")
+            or "结合 Apple Books 中文畅销榜与 Open Library 全球热读榜，为你盘点本周最受关注的 5 本书"
+        ).strip()
+        prefix = f"一日一书｜{board_title}：《"
         suffix = f"》领衔（{day_short}）#Shorts"
         core = str(lead.get("short_title") or lead["title"]).strip()
         title = _fit_youtube_title(
             prefix,
             core,
             suffix,
-            fallback=f"一日一书｜本周热门书单 TOP 5（{day_short}）#Shorts",
+            fallback=f"一日一书｜{board_title}（{day_short}）#Shorts",
         )
         lines = [
-            f"一日一书 · 周日特辑｜本周热门书单 TOP 5 | {day_full}",
-            "结合 Apple Books 中文畅销榜与 Open Library 全球热读榜，为你盘点本周最受关注的 5 本书：",
+            f"一日一书 · 周日特辑｜{board_title} | {day_full}",
+            f"{board_subtitle}：",
             "",
         ]
         for idx, book in enumerate(books[:5], start=1):
@@ -453,7 +475,7 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
             [
                 "",
                 "本周 Top 5 书单里，你最想翻开哪一本？欢迎在评论区告诉我！",
-                "关注「一日一书」，周一至周六每天 1 本好书，周日汇总本周热门 Top 5。",
+                "关注「一日一书」，周一至周六每天 1 本好书，周日轮换盘点 4 大主题书单 Top 5。",
                 disclaimer,
                 "",
                 "#Shorts #一日一书 #本周书单 #热门书单 #Top5好书 #阅读推荐 #AppleBooks #OpenLibrary",

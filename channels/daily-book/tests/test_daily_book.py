@@ -93,8 +93,9 @@ def _make_ol_work(
     cover_i: int | None = 12539702,
     year: int = 2019,
     edition_count: int = 64,
+    subjects: list[str] | None = None,
 ) -> dict:
-    item = {
+    item: dict = {
         "key": f"/works/{olid}",
         "title": title,
         "author_name": authors,
@@ -103,6 +104,32 @@ def _make_ol_work(
     }
     if cover_i is not None:
         item["cover_i"] = cover_i
+    if subjects is not None:
+        item["subject"] = subjects
+    return item
+
+
+def _make_ol_subject_work(
+    olid: str,
+    title: str,
+    authors: list[str],
+    *,
+    cover_id: int | None = 7259822,
+    year: int = 2011,
+    edition_count: int = 85,
+    subjects: list[str] | None = None,
+) -> dict:
+    """Build a realistic Open Library Subjects API work (``authors`` dicts + ``cover_id``)."""
+    item: dict = {
+        "key": f"/works/{olid}",
+        "title": title,
+        "authors": [{"key": f"/authors/OL{idx}A", "name": name} for idx, name in enumerate(authors, start=1)],
+        "first_publish_year": year,
+        "edition_count": edition_count,
+        "subject": subjects if subjects is not None else ["Psychology", "Decision making"],
+    }
+    if cover_id is not None:
+        item["cover_id"] = cover_id
     return item
 
 
@@ -129,7 +156,79 @@ def _http_response(status_code: int, content: bytes = b"") -> mock.Mock:
     return resp
 
 
-class DualSourceFetchAndParsingTests(unittest.TestCase):
+def _clean_llm_env() -> dict[str, str]:
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "LLM_API_KEY",
+            "OPENAI_API_KEY",
+            "LLM_BASE_URL",
+            "OPENAI_BASE_URL",
+            "LLM_MODEL",
+            "OPENAI_MODEL",
+            "DISABLE_LLM",
+            "DISABLE_LLM_SUMMARIES",
+        }
+    }
+
+
+class ThreeTierFetchAndParsingTests(unittest.TestCase):
+    def test_apple_rss_top100_urls_parse_100_items_dedup_and_prioritize_chinese(self) -> None:
+        # Every Apple RSS feed must be expanded to /100/books.json
+        self.assertEqual(fetch_data.APPLE_RSS_LIMIT, 100)
+        feed_keys = {cfg["key"]: cfg["url"] for cfg in fetch_data.APPLE_CHART_FEEDS}
+        for key in ("apple_tw_paid", "apple_tw_free", "apple_hk_paid", "apple_hk_free", "apple_us_paid"):
+            self.assertIn(key, feed_keys)
+            self.assertIn("/100/books.json", feed_keys[key])
+
+        # Build 100-item TW paid chart + overlapping HK paid + US paid supplement
+        tw_paid_100 = [
+            _make_apple_rss_item(f"500{i:03d}", f"中文畅销书第{i}号", f"作者{i}")
+            for i in range(1, 101)
+        ]
+        # Duplicate by book_id (#1) and duplicate by normalized title with edition tag (#2)
+        hk_paid = [
+            _make_apple_rss_item("500001", "中文畅销书第1号", "作者1"),
+            _make_apple_rss_item("999002", "中文畅销书第2号（电子书）", "作者2"),
+            _make_apple_rss_item("600001", "香港独有好书", "港版作者"),
+        ]
+        us_paid = [
+            _make_apple_rss_item("700001", "English Bestseller #1", "US Author"),
+        ]
+
+        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            payload = fetch_data.build_daily_payload(
+                apple_feeds_data={
+                    "apple_tw_paid": tw_paid_100,
+                    "apple_hk_paid": hk_paid,
+                    "apple_us_paid": us_paid,
+                },
+                history_data=None,
+                now=now,
+                lookup_fn=lambda bid, _cc: _make_itunes_lookup_item(bid, f"书目{bid}", "作者"),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
+
+        # 100 TW + 1 unique HK + 1 unique US = 102 merged Tier 1 candidates (2 duplicates collapsed)
+        self.assertEqual(payload["summary"]["tier_counts"]["tier1"], 102)
+        self.assertEqual(payload["summary"]["selected_tier"], 1)
+        self.assertEqual(payload["featured_book"]["book_id"], "apple:500001")
+        self.assertTrue(payload["featured_book"]["is_chinese"])
+        # Rank differentiation across Top 100 (rank 40 must strictly outscore rank 95)
+        c40 = fetch_data.parse_apple_rss_entry(
+            tw_paid_100[39], chart_meta=fetch_data.APPLE_CHART_FEEDS[0], chart_rank=40
+        )
+        c95 = fetch_data.parse_apple_rss_entry(
+            tw_paid_100[94], chart_meta=fetch_data.APPLE_CHART_FEEDS[0], chart_rank=95
+        )
+        self.assertGreater(
+            fetch_data._score_daily_candidate(c40),
+            fetch_data._score_daily_candidate(c95),
+        )
+
     def test_apple_rss_and_itunes_lookup_upgrade_cover_clean_html_and_filter_explicit(self) -> None:
         rss_payload = {
             "feed": {
@@ -167,6 +266,7 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
 
         def fake_get_json(url: str, **kwargs):
             if "rss.marketingtools.apple.com" in url:
+                self.assertIn("/100/books.json", url)
                 return rss_payload
             if "itunes.apple.com/lookup" in url:
                 self.assertEqual(kwargs["params"], {"id": "1001", "country": "tw"})
@@ -180,7 +280,6 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
         self.assertEqual(len(rss_items), 2)
         self.assertIsNotNone(lookup_info)
 
-        # Explicit item must raise in parse_apple_rss_entry
         with self.assertRaisesRegex(ValueError, "explicit"):
             fetch_data.parse_apple_rss_entry(
                 rss_items[0], chart_meta=fetch_data.APPLE_CHART_FEEDS[0], chart_rank=1
@@ -204,12 +303,22 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
         self.assertNotIn("書籍", enriched["genres"])
         self.assertEqual(enriched["genre_label"], "經濟與商業 · 社會科學")
 
-    def test_open_library_fetch_enforces_default_false_and_filters_bogus_titles(self) -> None:
+    def test_open_library_trending_and_subjects_enforce_default_false_and_structured_zh_summary(self) -> None:
         daily_payload = {
             "works": [
                 _make_ol_work("OL111W", "No, original English-language work", ["Some Author"], cover_i=12345),
                 _make_ol_work("OL222W", "Atomic Habits", ["James Clear"], cover_i=12539702, year=2018),
                 _make_ol_work("OL333W", "No Cover Book", ["Anon"], cover_i=None),
+            ]
+        }
+        weekly_payload = {
+            "works": [
+                _make_ol_work("OL444W", "Thinking, Fast and Slow", ["Daniel Kahneman"], cover_i=7259822, year=2011),
+            ]
+        }
+        subject_payload = {
+            "works": [
+                _make_ol_subject_work("OL555W", "Influence", ["Robert B. Cialdini"], cover_id=6512301, year=1984),
             ]
         }
         search_payload = {
@@ -232,7 +341,14 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
 
         def fake_get_json(url: str, **kwargs):
             if "trending/daily.json" in url:
+                self.assertEqual(kwargs["params"]["limit"], 50)
                 return daily_payload
+            if "trending/weekly.json" in url:
+                self.assertEqual(kwargs["params"]["limit"], 100)
+                return weekly_payload
+            if "/subjects/psychology.json" in url:
+                self.assertEqual(kwargs["params"]["limit"], 50)
+                return subject_payload
             if "search.json" in url:
                 return search_payload
             if "/works/OL222W.json" in url:
@@ -240,15 +356,18 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
             raise AssertionError(f"Unexpected URL: {url}")
 
         with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
-            works = fetch_data.fetch_open_library_daily(limit=25)
-            scores = fetch_data.fetch_open_library_trending_scores(limit=25)
+            works = fetch_data.fetch_open_library_daily()
+            weekly = fetch_data.fetch_open_library_weekly()
+            subject_works = fetch_data.fetch_open_library_subject("psychology")
+            scores = fetch_data.fetch_open_library_trending_scores()
             work_info = fetch_data.fetch_open_library_work("OL222W")
 
         self.assertEqual(len(works), 3)
+        self.assertEqual(len(weekly), 1)
+        self.assertEqual(len(subject_works), 1)
         self.assertIn("ol:OL222W", scores)
         self.assertEqual(scores["ol:OL222W"]["trending_z_score"], 4.25)
 
-        # Bogus title and missing cover_i must be rejected cleanly
         with self.assertRaisesRegex(ValueError, "invalid title"):
             fetch_data.parse_open_library_work(works[0], chart_rank=1)
         with self.assertRaisesRegex(ValueError, "missing cover_i"):
@@ -264,9 +383,32 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
         self.assertEqual(parsed["trending_z_score"], 4.25)
         self.assertEqual(parsed["rating_label"], "★ 4.5 (4.1K)")
 
+        # Zero-LLM enrichment keeps raw English blurb for optional LLM while formatting clean Chinese card summary
         enriched = fetch_data.enrich_open_library_candidate(parsed, ol_work_fn=lambda _id: work_info)
-        self.assertIn("Tiny changes deliver remarkable compounding results", enriched["summary"])
+        self.assertIn("Tiny changes deliver remarkable compounding results", enriched["raw_description"])
+        self.assertTrue(enriched["summary"].startswith("【全球热读 · 个人成长】"))
+        self.assertIn("Atomic Habits", enriched["summary"])
+        self.assertIn("James Clear", enriched["summary"])
+        self.assertIn("飙升指数 +4.2", enriched["summary"])
+        self.assertNotIn("Build systems that last", enriched["summary"])
         self.assertEqual(enriched["genre_label"], "个人成长 · 心理洞察")
+
+        # Tier 3 Subjects API parser handles authors=[{"name": ...}] and cover_id with ?default=false
+        subj_parsed = fetch_data.parse_open_library_subject_work(
+            subject_works[0],
+            subject_meta=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+            chart_rank=1,
+        )
+        self.assertEqual(subj_parsed["tier"], 3)
+        self.assertEqual(subj_parsed["author"], "Robert B. Cialdini")
+        self.assertEqual(
+            subj_parsed["cover_image_url"],
+            "https://covers.openlibrary.org/b/id/6512301-L.jpg?default=false",
+        )
+        subj_enriched = fetch_data.enrich_open_library_candidate(subj_parsed, ol_work_fn=None)
+        self.assertTrue(subj_enriched["summary"].startswith("【全球热读 · 心理学】"))
+        self.assertIn("Influence", subj_enriched["summary"])
+        self.assertIn("Robert B. Cialdini", subj_enriched["summary"])
 
         # Open Library cover URL WITHOUT ?default=false must fail validation
         with self.assertRaisesRegex(ValueError, "default=false"):
@@ -275,32 +417,67 @@ class DualSourceFetchAndParsingTests(unittest.TestCase):
                 source_family="open_library",
             )
 
+    def test_16_tier3_subjects_rotate_across_16_iso_weeks(self) -> None:
+        expected_slugs = (
+            "psychology",
+            "history",
+            "science",
+            "economics",
+            "philosophy",
+            "biography",
+            "sociology",
+            "business",
+            "technology",
+            "astronomy",
+            "medicine",
+            "design",
+            "literature",
+            "mathematics",
+            "art",
+            "earth_sciences",
+        )
+        self.assertEqual(tuple(s["slug"] for s in fetch_data.TIER3_SUBJECTS), expected_slugs)
+
+        # 16 consecutive Mondays in 2026 hit all 16 distinct subjects in order
+        start = datetime(2026, 1, 5, 19, 0, tzinfo=TORONTO_TZ)  # ISO week 2
+        seen_slugs = [
+            fetch_data.get_weekly_subject((start + timedelta(weeks=w)).date().isoformat())["slug"]
+            for w in range(16)
+        ]
+        self.assertEqual(len(set(seen_slugs)), 16)
+
     def test_fetch_live_sources_degrades_gracefully_when_optional_endpoints_fail(self) -> None:
         def fake_get_json(url: str, **kwargs):
-            if "tw/books/top-paid" in url:
+            if "tw/books/top-paid/100/books.json" in url:
                 return {"feed": {"results": []}}
-            if "tw/books/top-free" in url:
+            if "tw/books/top-free/100/books.json" in url:
                 return {"feed": {"results": [_make_apple_rss_item("881082488", "孫子兵法", "孫武")]}}
             if "rss.marketingtools.apple.com" in url:
                 raise requests.ConnectionError("regional feed timeout")
             if "trending/daily.json" in url:
                 return {"works": [_make_ol_work("OL82563W", "Harry Potter", ["J. K. Rowling"], cover_i=15155833)]}
+            if "trending/weekly.json" in url:
+                return {"works": [_make_ol_work("OL82564W", "Dune", ["Frank Herbert"], cover_i=10580435)]}
+            if "/subjects/" in url:
+                return {"works": [_make_ol_subject_work("OL82565W", "Meditations", ["Marcus Aurelius"], cover_id=8231111)]}
             if "search.json" in url:
                 raise requests.HTTPError("503 Service Unavailable")
             raise AssertionError(url)
 
         with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
-            apple_feeds, ol_works, ol_scores, errors = fetch_data.fetch_live_sources()
+            live = fetch_data.fetch_live_sources(now=datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ))
 
-        self.assertEqual(len(apple_feeds["apple_tw_paid"]), 0)
-        self.assertEqual(len(apple_feeds["apple_tw_free"]), 1)
-        self.assertEqual(len(ol_works), 1)
-        self.assertEqual(ol_scores, {})
-        self.assertTrue(any("open_library_search_optional" in err for err in errors))
+        self.assertEqual(len(live["apple_feeds"]["apple_tw_paid"]), 0)
+        self.assertEqual(len(live["apple_feeds"]["apple_tw_free"]), 1)
+        self.assertEqual(len(live["open_library_daily"]), 1)
+        self.assertEqual(len(live["open_library_weekly"]), 1)
+        self.assertEqual(len(live["open_library_subject"]), 1)
+        self.assertEqual(live["open_library_scores"], {})
+        self.assertTrue(any("open_library_search_optional" in err for err in live["errors"]))
 
 
-class DedupModeAndCoverFallbackTests(unittest.TestCase):
-    def _sample_dual_feeds(self) -> tuple[dict, dict, list, dict]:
+class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
+    def _sample_three_tier_feeds(self) -> dict:
         apple_tw_paid = [
             _make_apple_rss_item("2001", "置身事内", "兰小欢"),
             _make_apple_rss_item("2002", "长安的荔枝", "马伯庸"),
@@ -308,33 +485,66 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
             _make_apple_rss_item("2004", "芯片战争", "克里斯·米勒"),
             _make_apple_rss_item("2005", "人类简史", "尤瓦尔·赫拉利"),
         ]
+        apple_tw_free = [
+            _make_apple_rss_item("3001", "孙子兵法", "孙武"),
+            _make_apple_rss_item("3002", "道德经", "老子"),
+            _make_apple_rss_item("3003", "论语译注", "杨伯峻"),
+            _make_apple_rss_item("3004", "红楼梦", "曹雪芹"),
+            _make_apple_rss_item("3005", "史记精选", "司马迁"),
+        ]
         lookup = {
             "2001": _make_itunes_lookup_item("2001", "置身事内", "兰小欢", rating=4.8, rating_count=4000),
             "2002": _make_itunes_lookup_item("2002", "长安的荔枝", "马伯庸", rating=4.7, rating_count=3500),
             "2003": _make_itunes_lookup_item("2003", "纳瓦尔宝典", "埃里克·乔根森", rating=4.6, rating_count=2800),
             "2004": _make_itunes_lookup_item("2004", "芯片战争", "克里斯·米勒", rating=4.7, rating_count=2100),
             "2005": _make_itunes_lookup_item("2005", "人类简史", "尤瓦尔·赫拉利", rating=4.9, rating_count=6200),
+            "3001": _make_itunes_lookup_item("3001", "孙子兵法", "孙武", rating=4.9, rating_count=6000),
+            "3002": _make_itunes_lookup_item("3002", "道德经", "老子", rating=4.9, rating_count=5100),
+            "3003": _make_itunes_lookup_item("3003", "论语译注", "杨伯峻", rating=4.8, rating_count=3000),
+            "3004": _make_itunes_lookup_item("3004", "红楼梦", "曹雪芹", rating=4.9, rating_count=7500),
+            "3005": _make_itunes_lookup_item("3005", "史记精选", "司马迁", rating=4.8, rating_count=2700),
         }
-        ol_works = [
-            _make_ol_work("OL1001W", "Atomic Habits", ["James Clear"], cover_i=12539702),
-            _make_ol_work("OL1002W", "The Psychology of Money", ["Morgan Housel"], cover_i=10389354),
-            _make_ol_work("OL1003W", "Deep Work", ["Cal Newport"], cover_i=8315302),
+        ol_daily = [
+            _make_ol_work("OL1001W", "Atomic Habits", ["James Clear"], cover_i=12539702, subjects=["Self-Improvement"]),
+            _make_ol_work("OL1002W", "The Psychology of Money", ["Morgan Housel"], cover_i=10389354, subjects=["Finance"]),
+            _make_ol_work("OL1003W", "Deep Work", ["Cal Newport"], cover_i=8315302, subjects=["Business"]),
+        ]
+        ol_weekly = [
+            _make_ol_work("OL1004W", "Thinking, Fast and Slow", ["Daniel Kahneman"], cover_i=7259822, subjects=["Psychology"]),
+            _make_ol_work("OL1005W", "Sapiens", ["Yuval Noah Harari"], cover_i=8231996, subjects=["History"]),
+        ]
+        ol_subject = [
+            _make_ol_subject_work("OL2001W", "Influence", ["Robert B. Cialdini"], cover_id=6512301),
+            _make_ol_subject_work("OL2002W", "Predictably Irrational", ["Dan Ariely"], cover_id=6582411),
+            _make_ol_subject_work("OL2003W", "Man's Search for Meaning", ["Viktor E. Frankl"], cover_id=8235116),
+            _make_ol_subject_work("OL2004W", "Flow", ["Mihaly Csikszentmihalyi"], cover_id=7884122),
+            _make_ol_subject_work("OL2005W", "The Selfish Gene", ["Richard Dawkins"], cover_id=8154203),
         ]
         ol_scores = {
             "ol:OL1001W": {"trending_z_score": 4.5, "ratings_average": 4.4, "ratings_count": 5000},
             "ol:OL1002W": {"trending_z_score": 3.6, "ratings_average": 4.5, "ratings_count": 3200},
             "ol:OL1003W": {"trending_z_score": 2.9, "ratings_average": 4.3, "ratings_count": 2100},
+            "ol:OL1004W": {"trending_z_score": 3.4, "ratings_average": 4.5, "ratings_count": 4100},
+            "ol:OL1005W": {"trending_z_score": 3.1, "ratings_average": 4.6, "ratings_count": 6200},
         }
-        return {"apple_tw_paid": apple_tw_paid}, lookup, ol_works, ol_scores
+        return {
+            "apple_feeds": {"apple_tw_paid": apple_tw_paid, "apple_tw_free": apple_tw_free},
+            "lookup": lookup,
+            "ol_daily": ol_daily,
+            "ol_weekly": ol_weekly,
+            "ol_subject": ol_subject,
+            "ol_scores": ol_scores,
+        }
 
     def test_180_day_dedup_skips_recent_books_allows_expired_and_keeps_same_day_idempotent(self) -> None:
-        feeds, lookup, ol_works, ol_scores = self._sample_dual_feeds()
+        sample = self._sample_three_tier_feeds()
+        feeds = {"apple_tw_paid": sample["apple_feeds"]["apple_tw_paid"]}
+        lookup = sample["lookup"]
         now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)  # Wednesday -> daily_book
         utc_now = now.astimezone(timezone.utc)
 
         history = _make_history(
             {
-                # Yesterday's snapshot for delta computation
                 "snapshot:2026-12-29": {
                     "recorded_at": (utc_now - timedelta(days=1)).isoformat(timespec="seconds"),
                     "meta": {
@@ -347,17 +557,14 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
                         },
                     },
                 },
-                # Book #1 recommended 15 days ago -> MUST skip
                 "apple:2001": {
                     "recorded_at": (utc_now - timedelta(days=15)).isoformat(timespec="seconds"),
                     "meta": {"kind": "recommended", "market_date": "2026-12-15"},
                 },
-                # Book #2 recommended 179 days ago -> still inside 180d -> MUST skip
                 "apple:2002": {
                     "recorded_at": (utc_now - timedelta(days=179)).isoformat(timespec="seconds"),
                     "meta": {"kind": "recommended", "market_date": "2026-07-04"},
                 },
-                # Book #3 recommended 181 days ago -> EXPIRED beyond 180d -> ELIGIBLE!
                 "apple:2003": {
                     "recorded_at": (utc_now - timedelta(days=181)).isoformat(timespec="seconds"),
                     "meta": {"kind": "recommended", "market_date": "2026-07-02"},
@@ -365,15 +572,16 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
             }
         )
 
-        payload = fetch_data.build_daily_payload(
-            apple_feeds_data=feeds,
-            open_library_works=ol_works,
-            open_library_scores=ol_scores,
-            history_data=history,
-            now=now,
-            lookup_fn=lambda bid, _cc: lookup.get(bid),
-            cover_checker=lambda _url: (True, "600x600"),
-        )
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            payload = fetch_data.build_daily_payload(
+                apple_feeds_data=feeds,
+                open_library_works=sample["ol_daily"],
+                open_library_scores=sample["ol_scores"],
+                history_data=history,
+                now=now,
+                lookup_fn=lambda bid, _cc: lookup.get(bid),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
 
         self.assertEqual(payload["mode"], "daily_book")
         self.assertEqual(len(payload["books"]), 1)
@@ -386,88 +594,175 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
         # Same-day rerun with apple:2003 already recorded for 2026-12-30 remains idempotent
         history["entries"]["apple:2003"] = {
             "recorded_at": utc_now.isoformat(timespec="seconds"),
-            "meta": {"kind": "recommended", "market_date": "2026-12-30"},
+            "meta": {"kind": "recommended", "market_date": "2026-12-30", "title": "纳瓦尔宝典"},
         }
-        rerun = fetch_data.build_daily_payload(
-            apple_feeds_data=feeds,
-            open_library_works=ol_works,
-            open_library_scores=ol_scores,
-            history_data=history,
-            now=now,
-            lookup_fn=lambda bid, _cc: lookup.get(bid),
-            cover_checker=lambda _url: (True, "600x600"),
-        )
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            rerun = fetch_data.build_daily_payload(
+                apple_feeds_data=feeds,
+                open_library_works=sample["ol_daily"],
+                open_library_scores=sample["ol_scores"],
+                history_data=history,
+                now=now,
+                lookup_fn=lambda bid, _cc: lookup.get(bid),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
         self.assertEqual(rerun["featured_book"]["book_id"], "apple:2003")
 
-    def test_sunday_mode_switches_to_weekly_top5_and_ignores_180d_single_book_exclusion(self) -> None:
-        feeds, lookup, ol_works, ol_scores = self._sample_dual_feeds()
-        # 2027-01-03 is a Sunday; 2027-01-02 is a Saturday
-        sat_now = datetime(2027, 1, 2, 19, 0, tzinfo=TORONTO_TZ)
-        sun_now = datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ)
-        utc_sun = sun_now.astimezone(timezone.utc)
+    def test_tier1_and_tier2_exhausted_by_180d_dedup_automatically_cascades_to_tier3_subject(self) -> None:
+        sample = self._sample_three_tier_feeds()
+        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)  # Wednesday
+        utc_now = now.astimezone(timezone.utc)
+        recent_ts = (utc_now - timedelta(days=10)).isoformat(timespec="seconds")
 
-        history = _make_history(
-            {
-                "snapshot:2027-01-02": {
-                    "recorded_at": (utc_sun - timedelta(days=1)).isoformat(timespec="seconds"),
-                    "meta": {
-                        "kind": "snapshot",
-                        "market_date": "2027-01-02",
-                        "ranks": {
-                            "apple:2001": 4,
-                            "apple:2002": 2,
-                            "apple:2003": 1,
-                            "ol:OL1001W": 3,
-                        },
-                    },
-                },
-                # Even though 2001 & 2002 were recommended earlier this week, Sunday Top 5 includes them!
-                "apple:2001": {
-                    "recorded_at": (utc_sun - timedelta(days=2)).isoformat(timespec="seconds"),
-                    "meta": {"kind": "recommended", "market_date": "2027-01-01"},
-                },
-                "apple:2002": {
-                    "recorded_at": (utc_sun - timedelta(days=3)).isoformat(timespec="seconds"),
-                    "meta": {"kind": "recommended", "market_date": "2026-12-31"},
-                },
+        # Mark ALL Tier 1 Apple books (2001..2005, 3001..3005) as seen -> must cascade to Tier 2
+        tier1_seen_entries = {
+            f"apple:{bid}": {
+                "recorded_at": recent_ts,
+                "meta": {"kind": "recommended", "market_date": "2026-12-20"},
             }
-        )
+            for bid in ("2001", "2002", "2003", "2004", "2005", "3001", "3002", "3003", "3004", "3005")
+        }
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            tier2_payload = fetch_data.build_daily_payload(
+                apple_feeds_data=sample["apple_feeds"],
+                open_library_works=sample["ol_daily"],
+                open_library_weekly_works=sample["ol_weekly"],
+                open_library_scores=sample["ol_scores"],
+                open_library_subject_works=sample["ol_subject"],
+                weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                history_data=_make_history(tier1_seen_entries),
+                now=now,
+                lookup_fn=lambda bid, _cc: sample["lookup"].get(bid),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
 
-        sat_payload = fetch_data.build_daily_payload(
-            apple_feeds_data=feeds,
-            open_library_works=ol_works,
-            open_library_scores=ol_scores,
-            history_data=history,
-            now=sat_now,
-            lookup_fn=lambda bid, _cc: lookup.get(bid),
-            cover_checker=lambda _url: (True, "600x600"),
-        )
-        self.assertEqual(sat_payload["mode"], "daily_book")
-        self.assertEqual(len(sat_payload["books"]), 1)
-        self.assertNotIn(sat_payload["featured_book"]["book_id"], {"apple:2001", "apple:2002"})
+        self.assertEqual(tier2_payload["summary"]["selected_tier"], 2)
+        self.assertEqual(tier2_payload["quality_gate"]["tier_fallback_reason"], "tier1_exhausted")
+        self.assertEqual(tier2_payload["featured_book"]["source_family"], "open_library")
+        self.assertEqual(tier2_payload["featured_book"]["tier"], 2)
+        self.assertTrue(tier2_payload["featured_book"]["summary"].startswith("【全球热读 · "))
 
-        sun_payload = fetch_data.build_daily_payload(
-            apple_feeds_data=feeds,
-            open_library_works=ol_works,
-            open_library_scores=ol_scores,
-            history_data=history,
-            now=sun_now,
-            lookup_fn=lambda bid, _cc: lookup.get(bid),
-            cover_checker=lambda _url: (True, "600x600"),
-        )
-        self.assertEqual(sun_payload["mode"], "weekly_top5")
-        self.assertEqual(sun_payload["mode_label"], "本周热门书单 Top 5")
-        self.assertEqual(len(sun_payload["books"]), 5)
-        self.assertEqual(sun_payload["history_record_ids"], [])
-        # Should include both Chinese Apple Books and Open Library global books
-        families = {b["source_family"] for b in sun_payload["books"]}
-        self.assertEqual(families, {"apple", "open_library"})
-        top5_ids = {b["book_id"] for b in sun_payload["books"]}
-        self.assertIn("apple:2001", top5_ids)
-        self.assertEqual(len(top5_ids), 5)
+        # Now ALSO mark ALL Tier 2 books (OL1001W..OL1005W) as seen -> MUST cascade to Tier 3!
+        tier1_and_tier2_seen = dict(tier1_seen_entries)
+        for olid in ("OL1001W", "OL1002W", "OL1003W", "OL1004W", "OL1005W"):
+            tier1_and_tier2_seen[f"ol:{olid}"] = {
+                "recorded_at": recent_ts,
+                "meta": {"kind": "recommended", "market_date": "2026-12-21"},
+            }
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            tier3_payload = fetch_data.build_daily_payload(
+                apple_feeds_data=sample["apple_feeds"],
+                open_library_works=sample["ol_daily"],
+                open_library_weekly_works=sample["ol_weekly"],
+                open_library_scores=sample["ol_scores"],
+                open_library_subject_works=sample["ol_subject"],
+                weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                history_data=_make_history(tier1_and_tier2_seen),
+                now=now,
+                lookup_fn=lambda bid, _cc: sample["lookup"].get(bid),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
 
-    def test_cover_404_and_1x1_placeholder_fallback_to_next_candidate_and_fail_closed(self) -> None:
-        feeds, lookup, ol_works, ol_scores = self._sample_dual_feeds()
+        self.assertEqual(tier3_payload["summary"]["selected_tier"], 3)
+        self.assertEqual(tier3_payload["quality_gate"]["tier_fallback_reason"], "tier1_tier2_exhausted")
+        self.assertEqual(tier3_payload["featured_book"]["tier"], 3)
+        self.assertEqual(tier3_payload["featured_book"]["subject_slug"], "psychology")
+        self.assertIn("default=false", tier3_payload["featured_book"]["cover_image_url"])
+        self.assertTrue(tier3_payload["featured_book"]["summary"].startswith("【全球热读 · 心理学】"))
+        self.assertEqual(tier3_payload["quality_gate"]["dedup_skipped_count"], 15)
+
+        # Even if primary week's Tier 3 subject is ALSO exhausted, lazy subject_fetcher rotates to next subject
+        all_primary_seen = dict(tier1_and_tier2_seen)
+        for olid in ("OL2001W", "OL2002W", "OL2003W", "OL2004W", "OL2005W"):
+            all_primary_seen[f"ol:{olid}"] = {
+                "recorded_at": recent_ts,
+                "meta": {"kind": "recommended", "market_date": "2026-12-22"},
+            }
+        fetched_backup_slugs: list[str] = []
+
+        def fake_subject_fetcher(slug: str) -> list[dict]:
+            fetched_backup_slugs.append(slug)
+            return [_make_ol_subject_work("OL3001W", "The Guns of August", ["Barbara Tuchman"], cover_id=9112233, year=1962)]
+
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            backup_payload = fetch_data.build_daily_payload(
+                apple_feeds_data=sample["apple_feeds"],
+                open_library_works=sample["ol_daily"],
+                open_library_weekly_works=sample["ol_weekly"],
+                open_library_scores=sample["ol_scores"],
+                open_library_subject_works=sample["ol_subject"],
+                weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                subject_fetcher=fake_subject_fetcher,
+                history_data=_make_history(all_primary_seen),
+                now=now,
+                lookup_fn=lambda bid, _cc: sample["lookup"].get(bid),
+                cover_checker=lambda _url: (True, "600x600"),
+            )
+        self.assertEqual(len(fetched_backup_slugs), 1)
+        self.assertEqual(backup_payload["featured_book"]["book_id"], "ol:OL3001W")
+        self.assertEqual(backup_payload["summary"]["selected_tier"], 3)
+
+    def test_sunday_4_theme_rotation_by_iso_week_mod_4(self) -> None:
+        sample = self._sample_three_tier_feeds()
+        # 4 consecutive Sundays in Jan 2027 cover ISO weeks 1, 2, 3, 4 -> slots 1, 2, 3, 0!
+        # Let's map each Sunday explicitly:
+        # 2027-01-31 -> ISO week 4 (4 % 4 == 0) -> cn_paid_top5
+        # 2027-01-10 -> ISO week 1 (1 % 4 == 1) -> cn_free_top5
+        # 2027-01-17 -> ISO week 2 (2 % 4 == 2) -> global_trending_top5
+        # 2027-01-24 -> ISO week 3 (3 % 4 == 3) -> subject_special_top5
+        cases = [
+            (datetime(2027, 1, 31, 19, 0, tzinfo=TORONTO_TZ), 0, "cn_paid_top5", "中文付费畅销 TOP 5", {"apple:2001", "apple:2002", "apple:2003", "apple:2004", "apple:2005"}),
+            (datetime(2027, 1, 10, 19, 0, tzinfo=TORONTO_TZ), 1, "cn_free_top5", "中文热门免费 TOP 5", {"apple:3001", "apple:3002", "apple:3003", "apple:3004", "apple:3005"}),
+            (datetime(2027, 1, 17, 19, 0, tzinfo=TORONTO_TZ), 2, "global_trending_top5", "全球飙升热读 TOP 5", {"ol:OL1001W", "ol:OL1002W", "ol:OL1003W", "ol:OL1004W", "ol:OL1005W"}),
+            (datetime(2027, 1, 24, 19, 0, tzinfo=TORONTO_TZ), 3, "subject_special_top5", "自然科学专题书单 TOP 5", {"ol:OL2001W", "ol:OL2002W", "ol:OL2003W", "ol:OL2004W", "ol:OL2005W"}),
+        ]
+
+        seen_theme_keys: set[str] = set()
+        for sun_dt, expected_slot, expected_key, expected_board_title, expected_ids in cases:
+            utc_sun = sun_dt.astimezone(timezone.utc)
+            # Even if books were recommended earlier this week, Sunday Top 5 ignores 180d exclusion!
+            history = _make_history(
+                {
+                    "apple:2001": {
+                        "recorded_at": (utc_sun - timedelta(days=2)).isoformat(timespec="seconds"),
+                        "meta": {"kind": "recommended", "market_date": (sun_dt.date() - timedelta(days=2)).isoformat()},
+                    },
+                    "apple:3001": {
+                        "recorded_at": (utc_sun - timedelta(days=3)).isoformat(timespec="seconds"),
+                        "meta": {"kind": "recommended", "market_date": (sun_dt.date() - timedelta(days=3)).isoformat()},
+                    },
+                }
+            )
+            with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+                payload = fetch_data.build_daily_payload(
+                    apple_feeds_data=sample["apple_feeds"],
+                    open_library_works=sample["ol_daily"],
+                    open_library_weekly_works=sample["ol_weekly"],
+                    open_library_scores=sample["ol_scores"],
+                    open_library_subject_works=sample["ol_subject"],
+                    history_data=history,
+                    now=sun_dt,
+                    lookup_fn=lambda bid, _cc: sample["lookup"].get(bid),
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
+
+            self.assertEqual(payload["mode"], "weekly_top5")
+            self.assertEqual(payload["history_record_ids"], [])
+            self.assertEqual(len(payload["books"]), 5)
+            theme = payload["sunday_theme"]
+            self.assertIsNotNone(theme)
+            self.assertEqual(theme["slot"], expected_slot)
+            self.assertEqual(theme["key"], expected_key)
+            self.assertEqual(payload["board_title"], expected_board_title)
+            self.assertEqual({b["book_id"] for b in payload["books"]}, expected_ids)
+            seen_theme_keys.add(theme["key"])
+
+        self.assertEqual(len(seen_theme_keys), 4)
+
+    def test_cover_404_and_1x1_placeholder_fallthrough_across_3_tiers_and_fail_closed(self) -> None:
+        sample = self._sample_three_tier_feeds()
+        feeds = {"apple_tw_paid": sample["apple_feeds"]["apple_tw_paid"]}
+        lookup = sample["lookup"]
         now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
         good_png = _png_bytes(400, 600)
         tiny_placeholder = _png_bytes(1, 1)
@@ -482,20 +777,23 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
                 return _http_response(200, tiny_placeholder)
             return _http_response(200, good_png)
 
-        with mock.patch.object(
-            fetch_data.http_utils.requests, "request", side_effect=fake_requests_request
-        ):
-            payload = fetch_data.build_daily_payload(
-                apple_feeds_data=feeds,
-                open_library_works=ol_works,
-                open_library_scores=ol_scores,
-                history_data=None,
-                now=now,
-                lookup_fn=lambda bid, _cc: lookup.get(bid),
-                cover_checker=fetch_data.verify_cover_accessible,
-            )
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            with mock.patch.object(
+                fetch_data.http_utils.requests, "request", side_effect=fake_requests_request
+            ):
+                payload = fetch_data.build_daily_payload(
+                    apple_feeds_data=feeds,
+                    open_library_works=sample["ol_daily"],
+                    open_library_weekly_works=sample["ol_weekly"],
+                    open_library_scores=sample["ol_scores"],
+                    open_library_subject_works=sample["ol_subject"],
+                    history_data=None,
+                    now=now,
+                    lookup_fn=lambda bid, _cc: lookup.get(bid),
+                    cover_checker=fetch_data.verify_cover_accessible,
+                )
 
-        # Book 2001 (404, never retried by http_utils) and 2002 (1x1 placeholder) must be skipped -> 2003 selected!
+        # Book 2001 (404, never retried by http_utils) and 2002 (1x1) skipped -> 2003 selected!
         self.assertEqual(len(calls_for_404), 1)
         self.assertEqual(payload["featured_book"]["book_id"], "apple:2003")
         self.assertEqual(payload["quality_gate"]["status"], "pass")
@@ -504,43 +802,150 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
         self.assertEqual(reasons["apple:2001"], "http_404")
         self.assertIn("placeholder_too_small", reasons["apple:2002"])
 
-        # Sunday Top 5 must also skip 404 covers and backfill to 5 valid books
-        sun_now = datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ)
-        with mock.patch.object(
-            fetch_data.http_utils.requests, "request", side_effect=fake_requests_request
-        ):
-            sun_payload = fetch_data.build_daily_payload(
-                apple_feeds_data=feeds,
-                open_library_works=ol_works,
-                open_library_scores=ol_scores,
-                history_data=None,
-                now=sun_now,
-                lookup_fn=lambda bid, _cc: lookup.get(bid),
-                cover_checker=fetch_data.verify_cover_accessible,
-            )
-        self.assertEqual(len(sun_payload["books"]), 5)
-        sun_ids = {b["book_id"] for b in sun_payload["books"]}
-        self.assertNotIn("apple:2001", sun_ids)
-        self.assertNotIn("apple:2002", sun_ids)
-        self.assertEqual(sun_payload["quality_gate"]["cover_fallback_count"], 2)
+        # Cross-tier cover 404 fallthrough: if ALL Tier 1 & Tier 2 covers 404, automatically select Tier 3!
+        def only_tier3_cover_ok(method: str, url: str, **kwargs):
+            if "/6512301-L.jpg" in url:
+                return _http_response(200, good_png)
+            return _http_response(404)
 
-        # Fail-closed: if ALL covers 404, must raise RuntimeError
-        with mock.patch.object(
-            fetch_data.http_utils.requests, "request", return_value=_http_response(404)
-        ):
-            with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
-                fetch_data.build_daily_payload(
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            with mock.patch.object(
+                fetch_data.http_utils.requests, "request", side_effect=only_tier3_cover_ok
+            ):
+                cross_tier = fetch_data.build_daily_payload(
                     apple_feeds_data=feeds,
-                    open_library_works=ol_works,
-                    open_library_scores=ol_scores,
+                    open_library_works=sample["ol_daily"],
+                    open_library_weekly_works=sample["ol_weekly"],
+                    open_library_scores=sample["ol_scores"],
+                    open_library_subject_works=sample["ol_subject"],
                     history_data=None,
                     now=now,
                     lookup_fn=lambda bid, _cc: lookup.get(bid),
                     cover_checker=fetch_data.verify_cover_accessible,
                 )
+        self.assertEqual(cross_tier["featured_book"]["book_id"], "ol:OL2001W")
+        self.assertEqual(cross_tier["summary"]["selected_tier"], 3)
+        self.assertEqual(cross_tier["quality_gate"]["cover_fallback_count"], 10)
+
+        # Fail-closed #1: ALL 3 tiers have 404 covers -> raises RuntimeError
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            with mock.patch.object(
+                fetch_data.http_utils.requests, "request", return_value=_http_response(404)
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
+                    fetch_data.build_daily_payload(
+                        apple_feeds_data=feeds,
+                        open_library_works=sample["ol_daily"],
+                        open_library_weekly_works=sample["ol_weekly"],
+                        open_library_subject_works=sample["ol_subject"],
+                        history_data=None,
+                        now=now,
+                        lookup_fn=lambda bid, _cc: lookup.get(bid),
+                        cover_checker=fetch_data.verify_cover_accessible,
+                    )
+
+        # Fail-closed #2: ALL 3 tiers completely empty -> raises RuntimeError
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
+                fetch_data.build_daily_payload(
+                    apple_feeds_data={},
+                    open_library_works=[],
+                    open_library_weekly_works=[],
+                    open_library_subject_works=[],
+                    history_data=None,
+                    now=now,
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
+
+    def test_english_book_llm_optional_localization_and_zero_key_fallback(self) -> None:
+        ol_subject = [
+            _make_ol_subject_work("OL2001W", "Influence", ["Robert B. Cialdini"], cover_id=6512301, year=1984)
+        ]
+        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+
+        # Zero-key mode: must make ZERO post_json LLM calls and format structured Chinese card summary
+        with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+            with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+                zero_key_payload = fetch_data.build_daily_payload(
+                    apple_feeds_data={},
+                    open_library_works=[],
+                    open_library_subject_works=ol_subject,
+                    weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                    now=now,
+                    ol_work_fn=lambda _id: {
+                        "description": "This classic psychology book explains six universal principles of persuasion in lengthy unformatted English prose."
+                    },
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
+        post_mock.assert_not_called()
+        self.assertFalse(zero_key_payload["llm_localized"])
+        self.assertEqual(zero_key_payload["featured_book"]["summary_source"], "structured_zh")
+        self.assertTrue(zero_key_payload["featured_book"]["summary"].startswith("【全球热读 · 心理学】"))
+        self.assertIn("Influence", zero_key_payload["featured_book"]["summary"])
+        self.assertNotIn("lengthy unformatted English prose", zero_key_payload["featured_book"]["summary"])
+
+        # With LLM_API_KEY configured: smoothly generates concise Chinese one-sentence summary
+        fake_llm_resp = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "summaries": {
+                                    "ol:OL2001W": "社会心理学经典之作，用六大说服原则揭开人类在日常决策中不自觉顺从的底层机制。"
+                                }
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        llm_env = _clean_llm_env()
+        llm_env["LLM_API_KEY"] = "sk-test-key"
+        llm_env["LLM_BASE_URL"] = "https://llm.example.test/v1"
+        llm_env["LLM_MODEL"] = "gpt-4o-mini"
+        with mock.patch.dict(os.environ, llm_env, clear=True):
+            with mock.patch.object(
+                fetch_data.http_utils, "post_json", return_value=fake_llm_resp
+            ) as post_ok:
+                llm_payload = fetch_data.build_daily_payload(
+                    apple_feeds_data={},
+                    open_library_works=[],
+                    open_library_subject_works=ol_subject,
+                    weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                    now=now,
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
+        post_ok.assert_called_once()
+        self.assertTrue(llm_payload["llm_localized"])
+        self.assertEqual(llm_payload["featured_book"]["summary_source"], "llm_zh")
+        self.assertIn("六大说服原则", llm_payload["featured_book"]["summary"])
+
+        # If LLM errors out, silently keeps structured Chinese summary
+        with mock.patch.dict(os.environ, llm_env, clear=True):
+            with mock.patch.object(
+                fetch_data.http_utils, "post_json", side_effect=requests.Timeout("llm timeout")
+            ):
+                stderr_buf = io.StringIO()
+                with redirect_stderr(stderr_buf):
+                    fallback_payload = fetch_data.build_daily_payload(
+                        apple_feeds_data={},
+                        open_library_works=[],
+                        open_library_subject_works=ol_subject,
+                        weekly_subject=fetch_data.TIER3_SUBJECT_BY_SLUG["psychology"],
+                        now=now,
+                        cover_checker=lambda _url: (True, "600x600"),
+                    )
+        self.assertFalse(fallback_payload["llm_localized"])
+        self.assertEqual(fallback_payload["featured_book"]["summary_source"], "structured_zh")
+        self.assertTrue(fallback_payload["featured_book"]["summary"].startswith("【全球热读 · 心理学】"))
+        self.assertIn("WARNING", stderr_buf.getvalue())
 
     def test_history_store_roundtrip_on_bare_git_repo_persists_180d_dedup_and_snapshots(self) -> None:
-        feeds, lookup, ol_works, ol_scores = self._sample_dual_feeds()
+        sample = self._sample_three_tier_feeds()
+        feeds = {"apple_tw_paid": sample["apple_feeds"]["apple_tw_paid"]}
+        lookup = sample["lookup"]
         with tempfile.TemporaryDirectory() as tmp:
             bare = Path(tmp) / "remote.git"
             subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
@@ -552,36 +957,36 @@ class DedupModeAndCoverFallbackTests(unittest.TestCase):
             )
             self.assertEqual(store.path, "history/daily-book.json")
 
-            # Day 1 (Wednesday 2026-12-30): picks apple:2001 and saves snapshot + recommendation
             day1 = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
             hist1 = fetch_data.load_history(store=store, now=day1)
-            payload1 = fetch_data.build_daily_payload(
-                apple_feeds_data=feeds,
-                open_library_works=ol_works,
-                open_library_scores=ol_scores,
-                history_data=hist1,
-                now=day1,
-                lookup_fn=lambda bid, _cc: lookup.get(bid),
-                cover_checker=lambda _url: (True, "600x600"),
-            )
+            with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+                payload1 = fetch_data.build_daily_payload(
+                    apple_feeds_data=feeds,
+                    open_library_works=sample["ol_daily"],
+                    open_library_scores=sample["ol_scores"],
+                    history_data=hist1,
+                    now=day1,
+                    lookup_fn=lambda bid, _cc: lookup.get(bid),
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
             self.assertEqual(payload1["featured_book"]["book_id"], "apple:2001")
             fetch_data.save_history_snapshot(payload1, store=store, now=day1)
 
-            # Day 2 (Thursday 2026-12-31): apple:2001 MUST be skipped, picks apple:2002
             day2 = datetime(2026, 12, 31, 19, 0, tzinfo=TORONTO_TZ)
             hist2 = fetch_data.load_history(store=store, now=day2)
             self.assertIn("apple:2001", hist2["entries"])
             self.assertIn("snapshot:2026-12-30", hist2["entries"])
 
-            payload2 = fetch_data.build_daily_payload(
-                apple_feeds_data=feeds,
-                open_library_works=ol_works,
-                open_library_scores=ol_scores,
-                history_data=hist2,
-                now=day2,
-                lookup_fn=lambda bid, _cc: lookup.get(bid),
-                cover_checker=lambda _url: (True, "600x600"),
-            )
+            with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
+                payload2 = fetch_data.build_daily_payload(
+                    apple_feeds_data=feeds,
+                    open_library_works=sample["ol_daily"],
+                    open_library_scores=sample["ol_scores"],
+                    history_data=hist2,
+                    now=day2,
+                    lookup_fn=lambda bid, _cc: lookup.get(bid),
+                    cover_checker=lambda _url: (True, "600x600"),
+                )
             self.assertEqual(payload2["featured_book"]["book_id"], "apple:2002")
             self.assertEqual(payload2["previous_snapshot_date"], "2026-12-30")
             self.assertEqual(payload2["featured_book"]["delta_label"], "—")
@@ -591,8 +996,9 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
     def _demo_daily(self) -> dict:
         return fetch_data.build_demo_payload(now=datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ))
 
-    def _demo_sunday(self) -> dict:
-        return fetch_data.build_demo_payload(now=datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ))
+    def _demo_sunday(self, dt: datetime | None = None) -> dict:
+        target = dt or datetime(2027, 1, 31, 19, 0, tzinfo=TORONTO_TZ)  # ISO week 4 -> cn_paid_top5
+        return fetch_data.build_demo_payload(now=target)
 
     def test_audio_fallback_warns_when_daily_book_bgm_missing_and_prefers_it_when_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -641,7 +1047,7 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
                 generate_short.prepare_cover_data_uri("https://example.com/broken.jpg")
 
-    def test_render_cards_passes_font_cover_and_safe_area_checks_for_both_modes(self) -> None:
+    def test_render_cards_passes_font_cover_and_safe_area_checks_for_daily_and_sunday_themes(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
         self.assertTrue(video_utils.DEFAULT_MUSIC_FILE.is_file())
 
@@ -650,9 +1056,18 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
             generate_short.validate_cards(daily_cards)
             self.assertEqual([c.name for c in daily_cards], list(generate_short.CARD_NAMES))
 
-            sunday_cards = generate_short.render(self._demo_sunday(), Path(tmp) / "sunday")
-            generate_short.validate_cards(sunday_cards)
-            self.assertEqual([c.name for c in sunday_cards], list(generate_short.CARD_NAMES))
+            # Render Sunday Theme 0 (Chinese Paid) and Theme 3 (Tier 3 Subject English books)
+            sun_paid_cards = generate_short.render(
+                self._demo_sunday(datetime(2027, 1, 31, 19, 0, tzinfo=TORONTO_TZ)),
+                Path(tmp) / "sun_paid",
+            )
+            generate_short.validate_cards(sun_paid_cards)
+
+            sun_subject_cards = generate_short.render(
+                self._demo_sunday(datetime(2027, 1, 24, 19, 0, tzinfo=TORONTO_TZ)),
+                Path(tmp) / "sun_subject",
+            )
+            generate_short.validate_cards(sun_subject_cards)
 
     def test_render_rejects_underfilled_sunday_payload(self) -> None:
         broken = self._demo_sunday()
@@ -660,11 +1075,15 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least 5"):
             generate_short.view_model(broken)
 
-    def test_title_description_roundtrips_with_youtube_upload_for_both_modes_and_truncates(self) -> None:
-        for payload, expected_phrase in (
+    def test_title_description_roundtrips_with_youtube_upload_for_daily_and_all_sunday_themes(self) -> None:
+        payloads_and_phrases = [
             (self._demo_daily(), "今日飙升 1 本书"),
-            (self._demo_sunday(), "本周热门书单 TOP 5"),
-        ):
+            (self._demo_sunday(datetime(2027, 1, 31, 19, 0, tzinfo=TORONTO_TZ)), "中文付费畅销 TOP 5"),
+            (self._demo_sunday(datetime(2027, 1, 10, 19, 0, tzinfo=TORONTO_TZ)), "中文热门免费 TOP 5"),
+            (self._demo_sunday(datetime(2027, 1, 17, 19, 0, tzinfo=TORONTO_TZ)), "全球飙升热读 TOP 5"),
+            (self._demo_sunday(datetime(2027, 1, 24, 19, 0, tzinfo=TORONTO_TZ)), "自然科学专题书单 TOP 5"),
+        ]
+        for payload, expected_phrase in payloads_and_phrases:
             title, desc, content = generate_short.build_title_description(payload)
             self.assertLessEqual(len(title), 100)
             self.assertIn("#Shorts", title)
@@ -767,6 +1186,7 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
         self.assertIn("group: daily-book-short", book_wf)
         self.assertIn("UPLOAD_STATE_BRANCH: upload-state", book_wf)
         self.assertIn("demo:", book_wf)
+        self.assertIn("LLM_API_KEY:", book_wf)
         self.assertIn("shared/youtube_upload.py", book_wf)
         self.assertIn("--channel daily-book", book_wf)
         self.assertIn("Daily Book *.mp4", book_wf)
