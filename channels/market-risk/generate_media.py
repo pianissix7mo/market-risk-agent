@@ -46,12 +46,17 @@ def compare_level(level: str, previous: str | None) -> str:
 
 def _indicator(item: dict[str, Any]) -> dict[str, Any]:
     digits, unit = int(item["digits"]), str(item["unit"])
+    raw_value = number(item["value"], digits)
     value, previous = number(item["value"], digits, unit), item.get("previous")
-    if item["key"] == "aaii_sentiment" and item["value"] is not None and item["value"] > 0:
+    if item["key"] == "aaii_sentiment" and raw_value != "--" and float(raw_value) > 0:
         value = "+" + value  # a spread, so the sign matters
     direction, compare = 0, "周更" if item["weekly"] else ""
     if item["value"] is not None and previous is not None:
         before = number(previous, digits, unit)
+        if item["key"] == "aaii_sentiment":
+            raw_prev = number(previous, digits)
+            if raw_prev != "--" and float(raw_prev) > 0:
+                before = "+" + before
         if before == value:
             compare = "持平"
         else:
@@ -63,7 +68,9 @@ def _indicator(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _trend(trend: dict[str, Any]) -> dict[str, Any]:
-    below, crossed = trend["below"], trend["below"] != trend["previous_below"]
+    previous_below = trend.get("previous_below")
+    below = bool(trend["below"])
+    crossed = previous_below is not None and below != bool(previous_below)
     title = ("QQQ跌破200日线" if crossed else "QQQ还在200日线下") if below else ("QQQ重回200日线" if crossed else "QQQ守在200日线上")
     drawdown = float(trend["drawdown_pct"])
     peak = "正处在一年最高点" if drawdown > -0.05 else f"离一年高点 {drawdown:.1f}%"

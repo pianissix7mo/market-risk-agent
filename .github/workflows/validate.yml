@@ -4,28 +4,16 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "daily_risk.py"
-      - "generate_media.py"
-      - "generate_daily_short.py"
-      - "youtube_upload.py"
-      - "requirements.lock"
-      - "templates/**"
-      - "assets/**"
-      - "tests/**"
+      - "shared/**"
+      - "channels/market-risk/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/validate.yml"
   push:
     branches: [main]
     paths:
-      - "daily_risk.py"
-      - "generate_media.py"
-      - "generate_daily_short.py"
-      - "youtube_upload.py"
-      - "requirements.lock"
-      - "templates/**"
-      - "assets/**"
-      - "tests/**"
+      - "shared/**"
+      - "channels/market-risk/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/validate.yml"
@@ -44,24 +32,27 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.lock
+          cache-dependency-path: channels/market-risk/requirements.lock
 
       - name: Install pinned dependencies
-        run: python -m pip install -r requirements.lock
+        run: python -m pip install -r channels/market-risk/requirements.lock
 
       - name: Compile production Python
-        run: python -m py_compile daily_risk.py generate_media.py generate_daily_short.py youtube_upload.py
+        run: python -m py_compile shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
 
       - name: Run offline unit tests
-        run: python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/channels/market-risk
+        run: python -m unittest discover -s channels/market-risk/tests -v
 
       - name: Run lightweight upstream invariants
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/channels/market-risk
         run: |
           python - <<'PY'
-          import generate_media
           import daily_risk
+          import generate_media
 
           assert not hasattr(generate_media, "vol_signal")
           assert not hasattr(generate_media, "risk_signal")
@@ -75,6 +66,7 @@ jobs:
           assert qqq["signal"] in {"偏买", "中立", "偏卖"}
           assert qqq["forward_pe"] is not None
           assert qqq["forward_pe_coverage"] is not None
-          assert any(x["etf"] == "QQQ" for x in valuation["etfs"]), valuation["etfs"]
+          if not qqq.get("suspect"):
+              assert any(x["etf"] == "QQQ" for x in valuation["etfs"]), valuation["etfs"]
           print("Market Risk lightweight validation passed.")
           PY

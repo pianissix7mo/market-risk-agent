@@ -111,35 +111,35 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/market-risk-python-packages
-          key: ${{ runner.os }}-cp312-market-risk-v2-${{ hashFiles('requirements.lock') }}
+          key: ${{ runner.os }}-cp312-market-risk-v3-${{ hashFiles('channels/market-risk/requirements.lock') }}
 
       - name: Install Python dependencies
         if: steps.python-packages-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.cache/market-risk-python-packages"
-          python -m pip install --target "$HOME/.cache/market-risk-python-packages" -r requirements.lock
+          python -m pip install --target "$HOME/.cache/market-risk-python-packages" -r channels/market-risk/requirements.lock
 
-      - name: Add cached Python packages to path
-        run: echo "PYTHONPATH=$HOME/.cache/market-risk-python-packages" >> "$GITHUB_ENV"
+      - name: Add cached Python packages and Monorepo paths to PYTHONPATH
+        run: echo "PYTHONPATH=$HOME/.cache/market-risk-python-packages:$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/market-risk" >> "$GITHUB_ENV"
 
       - name: Validate Python sources
-        run: python -m py_compile daily_risk.py generate_media.py generate_daily_short.py youtube_upload.py
+        run: python -m py_compile shared/video_utils.py shared/youtube_upload.py channels/market-risk/daily_risk.py channels/market-risk/generate_media.py channels/market-risk/generate_daily_short.py
 
       - name: Generate latest market-risk JSON
         env:
           GITHUB_TOKEN: ${{ github.token }}
           QQQ_PE_ATTEMPTS: 10
           QQQ_PE_RETRY_SECONDS: 60
-        run: python -u daily_risk.py
+        run: python -u channels/market-risk/daily_risk.py
 
       - name: Validate JSON
         run: |
-          python -m json.tool output/latest_data.json > /dev/null
+          python -m json.tool channels/market-risk/output/latest_data.json > /dev/null
           python - <<'PY'
           import json
           from pathlib import Path
 
-          data = json.loads(Path("output/latest_data.json").read_text(encoding="utf-8"))
+          data = json.loads(Path("channels/market-risk/output/latest_data.json").read_text(encoding="utf-8"))
           percentile_metrics = {
               "VIX": data["volatility"]["vix"],
               "VXN": data["volatility"]["vxn"],
@@ -168,6 +168,7 @@ jobs:
       - name: Check upload ledger for market_date
         id: upload-check
         env:
+          UPLOAD_STATE_CHANNEL: market-risk
           YOUTUBE_CHANNEL_KEY: finance
           UPLOAD_STATE_BRANCH: upload-state
           GITHUB_TOKEN: ${{ github.token }}
@@ -178,7 +179,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          summary="$(python youtube_upload.py --check-only)"
+          summary="$(python shared/youtube_upload.py --check-only --channel market-risk --data-path channels/market-risk/output/latest_data.json)"
           echo "Upload ledger check: $summary"
           status="$(python - "$summary" <<'PY'
           import json, sys
@@ -215,19 +216,19 @@ jobs:
       - name: Generate four cards, metadata, and 16-second Short
         if: steps.upload-check.outputs.already_delivered != 'true'
         run: |
-          rm -rf output/media
-          mkdir -p output/media
-          python -u generate_daily_short.py \
-            --input output/latest_data.json \
-            --output-dir output/media
-          test -s output/media/title_description.txt
+          rm -rf channels/market-risk/output/media
+          mkdir -p channels/market-risk/output/media
+          python -u channels/market-risk/generate_daily_short.py \
+            --input channels/market-risk/output/latest_data.json \
+            --output-dir channels/market-risk/output/media
+          test -s channels/market-risk/output/media/title_description.txt
 
       - name: Upload failure debug artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: market-risk-failure-debug-${{ github.run_id }}
-          path: output/**
+          path: channels/market-risk/output/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -237,10 +238,10 @@ jobs:
         with:
           name: market-risk-media-${{ github.run_number }}
           path: |
-            output/latest_data.json
-            output/media/*.png
-            output/media/*.mp4
-            output/media/title_description.txt
+            channels/market-risk/output/latest_data.json
+            channels/market-risk/output/media/*.png
+            channels/market-risk/output/media/*.mp4
+            channels/market-risk/output/media/title_description.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -251,6 +252,7 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           YOUTUBE_PRIVACY_STATUS: public
+          UPLOAD_STATE_CHANNEL: market-risk
           YOUTUBE_CHANNEL_KEY: finance
           UPLOAD_STATE_BRANCH: upload-state
           GITHUB_TOKEN: ${{ github.token }}
@@ -258,15 +260,20 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: python -u youtube_upload.py
+        run: |
+          python -u shared/youtube_upload.py \
+            --channel market-risk \
+            --data-path channels/market-risk/output/latest_data.json \
+            --media-dir channels/market-risk/output/media \
+            --receipt-path channels/market-risk/output/upload_receipt.json
 
       - name: Publish latest media to latest-media branch
         if: steps.upload-check.outputs.already_delivered != 'true'
         run: |
           media_tmp=$(mktemp -d)
-          cp output/latest_data.json "$media_tmp/latest_data.json"
-          cp output/upload_receipt.json "$media_tmp/upload_receipt.json"
-          cp -R output/media "$media_tmp/media"
+          cp channels/market-risk/output/latest_data.json "$media_tmp/latest_data.json"
+          cp channels/market-risk/output/upload_receipt.json "$media_tmp/upload_receipt.json"
+          cp -R channels/market-risk/output/media "$media_tmp/media"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -1,94 +1,115 @@
-# Market Risk Agent
+# YouTube Shorts Multi-Channel Monorepo
+
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 2 个频道，架构支持平滑扩展至 4+ 个频道）。
+
+## 仓库结构
+
+```text
+shared/
+  youtube_upload.py              # 公共 YouTube 上传与按频道隔离的防重账本（state/<channel>.json）
+  video_utils.py                 # 公共 FFmpeg 封装、BT.709 色彩转换、faststart 与成片规格校验
+  assets/
+    audio/a_night_alone_16s.mp3  # 共享 16 秒 BGM
+    fonts/SmileySans-Oblique.woff2
+channels/
+  market-risk/                   # 频道 1：美股风险温度（每日 16 秒 Short）
+    daily_risk.py
+    generate_media.py
+    generate_daily_short.py
+    templates/short.html
+    tests/
+    requirements.txt
+    requirements.lock
+  ai-ranking/                    # 频道 2：未来科技 · AI 每日榜（详见 channels/ai-ranking/README.md）
+    boards.py
+    daily.py
+    delivery.py
+    demo.py
+    orbit.cpp
+    recover.py
+    render.py
+    open.txt
+    requirements.txt
+    test_daily.py
+    README.md
+.github/workflows/
+  daily-risk.yml                 # 美股频道主工作流（外部定时触发，文件名禁止改动）
+  daily-risk-morning-recovery.yml # 美股频道次日早间补跑（外部定时触发，文件名禁止改动）
+  ai-ranking.yml                 # AI 频道工作流（多伦多 08:17 定时 + push demo）
+  validate.yml                   # shared 与 market-risk 的 PR/push 离线校验与契约测试
+```
+
+---
+
+## 频道 1：Market Risk（美股风险温度）
 
 每日生成一条 9:16 的“美股风险温度”Short，并上传到 finance YouTube channel（默认 public，上传后直接公开）。
 
-## 当前数据
+### 数据与信号
 
-- VIX / VXN：最新值与过去 1 / 3 / 5 年分位
-- QQQ 收盘价与 200 日均线
-- Equity Put/Call Ratio（Cboe）
-- CNN Fear & Greed
-- AAII Sentiment Survey
-- Gold / Copper Ratio
-- 10Y Treasury Yield
-- QQQ Trailing PE / Forward PE，以及 6 只 ETF 的 Forward PE（来自 `weekly-etf-report` 的 `ETF_PE_history.xlsx`）
+- **数据来源**：VIX / VXN、QQQ 收盘价与 200 日均线、Cboe Equity Put/Call、CNN Fear & Greed、AAII Sentiment Survey、Gold/Copper Ratio、10Y Treasury Yield，以及来自 `weekly-etf-report` (`ETF_PE_history.xlsx`) 的 QQQ Trailing/Forward PE 和 6 只 ETF 远期 PE。
+- **双信号唯一事实来源**：`channels/market-risk/daily_risk.py`；媒体层 `generate_media.py` 只负责措辞与渲染。
+  - **风险（低 / 中 / 高）**：命中项数（QQQ 低于 200 日均线 + VIX 处于过去 3 年 P75 以上）。
+  - **机会（低 / 中 / 高）**：反向情绪与估值投票（VIX/VXN 合并为一票；QQQ Forward PE 满 252 个交易日历史且未触发 12% 异常跳变熔断时计分）。
+- **质量闸门（fail-closed）**：
+  - 5 个必选指标（VIX、VXN、10Y Treasury、QQQ Forward PE、QQQ 200 日均线）必须存在且日期在允许滞后内；
+  - 4 个非必选指标（Equity Put/Call、Fear & Greed、AAII、Gold/Copper）若抓取失败或超过允许滞后天数，会优雅降级为 `None` 并记录在 `errors` 中，不阻断发布；
+  - 最终有效指标数必须 ≥ 6 / 9，且 QQQ Trailing/Forward PE coverage 达标。
+- **交易日与收盘过滤**：工作日 16:00 ET 前自动过滤盘前/盘中未收盘 bar；丢弃 NYSE 法定假日及 `_NyseCalendar.AD_HOC_CLOSURES` 突发休市日；当 Yahoo 当日日线留空时，结合 `marketState` / `currentTradingPeriod` 兼容提前收盘日（13:00 ET）与 `15:59:59` 官方收盘价，并拒绝盘中未收盘报价。
 
-QQQ PE 会先通过带鉴权的 GitHub API 解析上游最新的文件 commit SHA，再按 immutable SHA 下载；如果当天上游还没更新，会有限重试，最终仍未就绪则 fail closed。
+### 触发调度（外部定时触发）
 
-Yahoo Finance 日线会按美东交易时段过滤未收盘/盘前/未来日期 bar（工作日 16:00 ET 前排除当日未收盘数据），确保次日早间补跑或延迟触发时 `market_date` 始终指向最近一个已收盘交易日。NYSE 休市日的 bar 也会被丢弃（Yahoo 在感恩节、劳动节等仍会给出 ^VIX 数据），因此休市日不会重复发布。
+美股频道 **不使用 GitHub 内置 `schedule`**（规避 GitHub Actions 定时漂移与 60 天不活跃停用），而是由外部定时服务（如 `cron-job.org`）直接调用 `workflow_dispatch`：
 
-Yahoo 偶尔在收盘后仍留空 QQQ 当日 bar；此时改用同一交易日 16:00 ET 之后的官方报价，仍没有则 fail closed。
+- **主生产触发**：`.github/workflows/daily-risk.yml`（周一至周五美东收盘后，例如 `17:00 America/Toronto`，传入 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
+- **次日早间补跑**：`.github/workflows/daily-risk-morning-recovery.yml`（周二至周六 `07:43 America/Toronto`，比上游 `weekly-etf-report` 早间补跑晚 30 分钟；若前一交易日已成功交付则直接跳过）
+- **重要**：外部定时服务按文件名调用 API，**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`。
 
-## 双信号：风险与机会
+### 防重账本与产物
 
-`daily_risk.py` 是信号逻辑的唯一事实来源；媒体层只负责措辞和显示。
+- 上传状态保存在 `upload-state` 分支的 `state/market-risk.json`（若新路径尚不存在，会自动回退读取历史根目录 `upload_state.json` 保留已确认记录，防重复上传）。
+- 上传前写 `pending` 锁；若捕获到确定未创建视频的客户端/配额拒绝（`HttpError` 400 / 401 / 403 `quotaExceeded`），会自动回滚 `pending` 允许当天重试；网络超时或 5xx 等结果不确定异常严格保留 `pending`（fail-closed）。
+- 最新生产成片与卡片同步发布到 `latest-media` 分支；`main` 不提交运行时 `output/`。
 
-**风险**（短期会不会大跌）= 命中项数，0 / 1 / 2 对应 低 / 中 / 高：
+---
 
-1. QQQ 收盘低于 200 日均线
-2. VIX 处于过去 3 年 P75 以上
+## 频道 2：Future Tech AI Shorts（未来科技 · AI 每日榜）
 
-按 2002–2026 年回算，之后 60 个交易日内 QQQ 跌超 10% 的概率约为 13% / 21% / 35%。样本窗口高度重叠，2015 年后“中”和“高”的差别不明显，只作参考。
+位于 `channels/ai-ranking/`，使用独立工作流 `.github/workflows/ai-ranking.yml`（每天 `08:17 America/Toronto` 定时运行）、独立依赖文件 `channels/ai-ranking/requirements.txt` 与独立加密状态分支 `ai-ranking-state`（`ai-history.enc`），复用 `shared/assets/audio/a_night_alone_16s.mp3`。详细配置见 [channels/ai-ranking/README.md](channels/ai-ranking/README.md)。
 
-**机会**（恐慌和估值是否给出好价格）= 反向投票，净分 ≥ 2 为高，≤ -2 为低，其余为中：
+---
 
-- VIX 与 VXN 合并为一票（两者约 85% 的日子信号相同）
-- Equity Put/Call、Fear & Greed、AAII、Gold/Copper、10Y Treasury 各一票
-- QQQ Forward PE 按自身历史分位判断，积累满 252 个交易日后才计分；偏离近 5 日中位数 12% 以上视为数据异常，不计分并标“待核实”
+## 如何新增第 3 / 4 个频道
 
-风险和机会可以同时偏高：恐慌时短期更危险，但往往也更便宜。
+1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
+2. **复用公共底座**：
+   - 媒体编码与校验：`from shared import video_utils`（共享 BT.709 编码、`assert_faststart`、`shared/assets/audio/` 与 `shared/assets/fonts/`）。
+   - YouTube 上传与防重：调用 `python -u shared/youtube_upload.py --channel <new-channel> --data-path ... --media-dir ...`，账本自动隔离在 `upload-state` 分支的 `state/<new-channel>.json`，互不冲突。
+3. **新增独立 Workflow**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group`、`paths`（包含 `channels/<new-channel>/**` 与 `shared/**`）以及该频道专属凭据。
+4. **凭据隔离（推荐）**：当扩展到 3–4 个频道时，建议在 GitHub 仓库 Settings → Environments 为每个频道创建独立 Environment（如 `market-risk`、`ai-ranking`、`channel-3`），把各频道的 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` 等 Secrets 放入对应 Environment，避免同名 Secret 混用或跨频道误传。
 
-发布前有质量闸门：
+---
 
-- VIX、VXN、10Y Treasury、QQQ Forward PE、QQQ 200 日均线必须存在，且均线必须是当日数据
-- 至少 6 / 9 个指标有效
-- 数据日期必须与 market date 一致或在允许滞后范围内
-- QQQ Trailing / Forward PE coverage 必须达到最低覆盖率
+## 本地运行与离线测试
 
-质量闸门失败时不会生成并上传当天视频。
-
-## 自动流程与定时调度
-
-GitHub Actions：`Daily Market Risk Short`（`.github/workflows/daily-risk.yml`）与 `Next Morning Recovery`（`.github/workflows/daily-risk-morning-recovery.yml`）
-
-- **精准主触发（推荐）**：通过外部定时服务（如 `cron-job.org`）在周一至周五 `17:00 America/Toronto` 调用 `workflow_dispatch`，传入 `{"ref":"main","inputs":{"skip_if_delivered":true}}`
-- **内置兜底备份**：`23 17 * * 1-5 America/Toronto`（错开整点拥堵）；`preflight-dedup` 会检查本交易日（多伦多 `15:55` 切分）是否已成功交付，已交付则直接跳过，不重复发布
-- **次日早间自动补跑**：`43 7 * * 2-6 America/Toronto`（比上游 `weekly-etf-report` 早间补跑晚 30 分钟，且在 09:30 开盘前完成），若前一交易日未交付则自动补跑
-- **流程步骤**：
-  - 生成 `output/latest_data.json` 并通过质量闸门
-  - 预检查 `upload-state` 账本（自动模式下若 `market_date` 已确认，如美股休市日，直接跳过渲染与覆盖发布）
-  - 用 Chrome（Playwright）渲染 `templates/short.html` 的 480 帧动画和 4 张 1080×1920 卡片，生成 `title_description.txt`，单次 ffmpeg 编码为 16 秒 H.264/AAC Short
-  - 上传 YouTube（带分片重试与状态账本重试）
-  - 将最新生产 artifact 发布到 `latest-media` branch
-
-## 画面
-
-| 时间 | 内容 |
-|---|---|
-| 0–3.5 秒 | 风险等级（底色随等级变：高橙 / 中黄 / 低绿）、机会等级、今日看点 |
-| 3.5–8 秒 | 8 个指标及与前一交易日的对比 |
-| 8–12 秒 | QQQ 与 200 日均线 |
-| 12–16 秒 | ETF 远期 PE 排名；每周最后一个交易日改为“风险灯准不准”回算 |
-
-渲染前会检查文字是否溢出、重叠或缺字体，不通过则不发布。字体为得意黑 Smiley Sans（SIL OFL 1.1，见 `assets/fonts/`）。
-
-每次上传会把当天的风险、机会和 QQQ 收盘价写入 `upload-state` 账本，供日后核对战绩。
-
-`main` 不再保存运行时 `output/`；最新生产结果请看 `latest-media` branch。
-
-## 依赖
-
-- `requirements.txt`：开发/最低版本说明
-- `requirements.lock`：production 直接依赖固定版本
-- Actions cache 以 `requirements.lock` hash 为 key，且缓存目录在工作树外，不会被发布步骤的 `git clean` 删除。
-
-## 手动运行与测试
+### Market Risk 频道
 
 ```bash
-python -m pip install -r requirements.lock
-python -m unittest discover -s tests -v
-python daily_risk.py
-python generate_daily_short.py --input output/latest_data.json --output-dir output/media
+python -m pip install -r channels/market-risk/requirements.lock
+PYTHONPATH=".:channels/market-risk" python -m unittest discover -s channels/market-risk/tests -v
+
+# 本地生成与渲染（需 ffmpeg/ffprobe 与 Chrome，或设置 CHROME_PATH / 安装 playwright chromium）
+PYTHONPATH=".:channels/market-risk" python channels/market-risk/daily_risk.py
+PYTHONPATH=".:channels/market-risk" python channels/market-risk/generate_daily_short.py \
+  --input channels/market-risk/output/latest_data.json \
+  --output-dir channels/market-risk/output/media
 ```
 
-需要 ffmpeg / ffprobe 和 Chrome；找不到时可用 `CHROME_PATH` 指定，或运行 `python -m playwright install chromium`。
+### AI Ranking 频道（离线 Demo）
+
+```bash
+cd channels/ai-ranking
+python -m pip install -r requirements.txt
+python -m unittest -v
+DEMO=true python daily.py
+```

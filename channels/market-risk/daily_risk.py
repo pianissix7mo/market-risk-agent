@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from io import BytesIO
-import html, json, os, re, sys, threading, time
+import html, json, math, os, re, sys, threading, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -104,6 +104,10 @@ def market_now(now=None):
 
 
 class _NyseCalendar(AbstractHolidayCalendar):
+    # One-off NYSE closures (e.g., national days of mourning or emergency closures).
+    AD_HOC_CLOSURES = frozenset({
+        date(2025, 1, 9),  # National Day of Mourning for President Jimmy Carter
+    })
     rules = [
         Holiday("New Year", month=1, day=1, observance=sunday_to_monday),
         USMartinLutherKingJr, USPresidentsDay, GoodFriday, USMemorialDay,
@@ -117,7 +121,8 @@ class _NyseCalendar(AbstractHolidayCalendar):
 @lru_cache(maxsize=None)
 def _nyse_holidays(year):
     days = _NyseCalendar().holidays(f"{year}-01-01", f"{year}-12-31")
-    return frozenset(d.date() for d in days)
+    ad_hoc = {d for d in _NyseCalendar.AD_HOC_CLOSURES if d.year == year}
+    return frozenset(d.date() for d in days) | ad_hoc
 
 
 def is_session(day):
@@ -158,12 +163,19 @@ def filter_completed_bars(series, now=None):
     return series[[d <= cutoff and is_session(d) for d in series.index.date]]
 
 
-def num(value):
+def num(value, *, allow_zero=False):
     try:
         value = float(value)
-        return round(value, 4) if pd.notna(value) and value > 0 else None
+        if not pd.notna(value) or not math.isfinite(value):
+            return None
+        if value > 0 or (allow_zero and value == 0):
+            return round(value, 4)
+        return None
     except (TypeError, ValueError):
         return None
+
+
+CLOSED_MARKET_STATES = frozenset({"POST", "POSTPOST", "CLOSED"})
 
 
 def _closing_quote(ticker, session_day):
@@ -175,7 +187,27 @@ def _closing_quote(ticker, session_day):
     if price is None or not isinstance(stamp, (int, float)):
         return None
     at = datetime.fromtimestamp(stamp, tz=timezone.utc).astimezone(MARKET_TZ)
-    return price if at.date() == session_day and at.hour >= 16 else None
+    if at.date() != session_day:
+        return None
+
+    market_state = str(meta.get("marketState") or "").strip().upper()
+    if market_state == "REGULAR":
+        return None
+
+    # Early-close days (e.g., Black Friday, Christmas Eve) close at 13:00 ET.
+    if market_state in CLOSED_MARKET_STATES and (at.hour, at.minute) >= (12, 59):
+        return price
+
+    regular_end = ((meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("end")
+    if isinstance(regular_end, datetime):
+        regular_end = regular_end.timestamp()
+    if isinstance(regular_end, (int, float)):
+        end_dt = datetime.fromtimestamp(regular_end, tz=timezone.utc).astimezone(MARKET_TZ)
+        if end_dt.date() == session_day and at >= end_dt - timedelta(minutes=1):
+            return price
+
+    # Regular closing auctions occasionally carry a 15:59:59 ET timestamp.
+    return price if (at.hour, at.minute) >= (15, 59) else None
 
 
 def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", session_day=None):
@@ -342,7 +374,7 @@ def fetch_fear_greed(now=None):
     else:
         as_of = market_now(now).date().isoformat()
     value = round(float(item["score"]), 2); signal, explanation = fgi_signal(value)
-    before = num(item.get("previous_close"))
+    before = num(item.get("previous_close"), allow_zero=True)
     previous = None if before is None else {"value": round(before, 2), "signal": fgi_signal(before)[0]}
     return {"previous": previous, "value": value, "rating": str(item.get("rating", "")), "date": as_of, "source": "CNN Fear & Greed", "signal": signal, "explanation": explanation}
 
@@ -498,7 +530,15 @@ def _latest_pe_source():
 
 def _pe_jumped(history):
     recent = history.iloc[-6:-1]
-    return len(recent) >= 3 and abs(float(history.iloc[-1]) / float(recent.median()) - 1) > MAX_PE_JUMP
+    if len(recent) < 3:
+        return False
+    median = float(recent.median())
+    if pd.isna(median) or median <= 0:
+        return False
+    latest = float(history.iloc[-1])
+    if pd.isna(latest):
+        return False
+    return abs(latest / median - 1) > MAX_PE_JUMP
 
 
 def _etf_valuations(df, day):
@@ -506,12 +546,15 @@ def _etf_valuations(df, day):
     items = []
     for etf, name in ETF_NAMES.items():
         rows = df[(df["ETF"] == etf) & (df["Date"] <= day)].dropna(subset=["Forward PE"]).sort_values("Date")
-        if rows.empty or rows.iloc[-1]["Date"] != day or _pe_jumped(rows["Forward PE"]):
+        if rows.empty or rows.iloc[-1]["Date"] != day:
+            continue
+        fpe = num(rows.iloc[-1]["Forward PE"])
+        if fpe is None or _pe_jumped(rows["Forward PE"]):
             continue
         coverage = _coverage(rows.iloc[-1]["Forward PE coverage"])
         if coverage is None or coverage < MIN_QQQ_PE_COVERAGE:
             continue
-        items.append({"etf": etf, "name": name, "forward_pe": num(rows.iloc[-1]["Forward PE"])})
+        items.append({"etf": etf, "name": name, "forward_pe": fpe})
     return sorted(items, key=lambda x: -x["forward_pe"])
 
 
@@ -645,7 +688,37 @@ def _iso_date(value):
         return None
 
 
-def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None):
+OPTIONAL_METRIC_TARGETS = {
+    "Equity Put/Call": ("equity_put_call", "value"),
+    "Fear & Greed": ("fear_greed", "value"),
+    "AAII": ("aaii_sentiment", "bull_bear_spread"),
+    "Gold/Copper": ("gold_copper_ratio", "value"),
+}
+
+
+def _degrade_optional_metric(macro, name):
+    target = OPTIONAL_METRIC_TARGETS.get(name)
+    if not target:
+        return
+    macro_key, field = target
+    item = macro.get(macro_key)
+    if not isinstance(item, dict):
+        return
+    item[field] = None
+    if macro_key == "aaii_sentiment":
+        item["bullish"] = None
+        item["neutral"] = None
+        item["bearish"] = None
+    if "percentile_3y" in item:
+        item["percentile_1y"] = None
+        item["percentile_3y"] = None
+        item["percentile_5y"] = None
+    item["signal"] = "中立"
+    item["previous"] = None
+    item["explanation"] = f"{name}数据陈旧，已降级忽略"
+
+
+def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None, errors=None):
     """Block publication when too much of the market snapshot is missing or stale."""
     market_day = _iso_date(market_date)
     if market_day is None:
@@ -674,9 +747,42 @@ def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None
 
     available = {name: value is not None for name, (value, _date, _lag) in metrics.items()}
     required = ["VIX", "VXN", "10Y Treasury", "QQQ Forward PE", "QQQ 200-day trend"]
+    required_set = set(required)
     missing_required = [name for name in required if not available[name]]
     if missing_required:
         raise RuntimeError("Missing required indicators: " + ", ".join(missing_required))
+
+    source_age_days = {}
+    degraded = []
+    for name, (value, date_text, max_lag) in metrics.items():
+        if value is None:
+            continue
+        source_day = _iso_date(date_text)
+        if source_day is None:
+            message = f"{name} has a value but no valid source date"
+            if name in required_set:
+                raise RuntimeError(message)
+            _degrade_optional_metric(macro, name)
+            available[name] = False
+            degraded.append(name)
+            if errors is not None:
+                errors.append(f"{name} degraded: {message}")
+            continue
+        delta = (market_day - source_day).days
+        if abs(delta) > max_lag:
+            message = (
+                f"{name} is stale/incoherent: source={source_day.isoformat()}, "
+                f"market={market_day.isoformat()}, delta={delta}d, allowed={max_lag}d"
+            )
+            if name in required_set:
+                raise RuntimeError(message)
+            _degrade_optional_metric(macro, name)
+            available[name] = False
+            degraded.append(name)
+            if errors is not None:
+                errors.append(f"{name} degraded: {message}")
+            continue
+        source_age_days[name] = delta
 
     available_count = sum(available.values())
     if available_count < MIN_AVAILABLE_INDICATORS:
@@ -685,21 +791,6 @@ def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None
             f"Only {available_count}/{len(metrics)} indicators are valid; "
             f"minimum is {MIN_AVAILABLE_INDICATORS}. Missing: {', '.join(missing)}"
         )
-
-    source_age_days = {}
-    for name, (value, date_text, max_lag) in metrics.items():
-        if value is None:
-            continue
-        source_day = _iso_date(date_text)
-        if source_day is None:
-            raise RuntimeError(f"{name} has a value but no valid source date")
-        delta = (market_day - source_day).days
-        source_age_days[name] = delta
-        if abs(delta) > max_lag:
-            raise RuntimeError(
-                f"{name} is stale/incoherent: source={source_day.isoformat()}, "
-                f"market={market_day.isoformat()}, delta={delta}d, allowed={max_lag}d"
-            )
 
     pe_coverage = _coverage(qqq.get("pe_coverage"))
     fpe_coverage = _coverage(qqq.get("forward_pe_coverage"))
@@ -714,6 +805,7 @@ def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None
         "total_indicators": len(metrics),
         "minimum_required": MIN_AVAILABLE_INDICATORS,
         "required_indicators": required,
+        "degraded_indicators": degraded,
         "qqq_min_pe_coverage": MIN_QQQ_PE_COVERAGE,
         "source_age_days_vs_market_date": source_age_days,
     }
@@ -878,7 +970,7 @@ def main():
         )
 
     try:
-        quality_gate = validate_publish_quality(market_date, vol, macro, valuation, trend, now=run_now)
+        quality_gate = validate_publish_quality(market_date, vol, macro, valuation, trend, now=run_now, errors=errors)
     except Exception as exc:
         errors.append(f"Publish quality gate: {exc}")
         print("ERROR: publication blocked by data-quality gate.", file=sys.stderr)

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import base64
 import io
 import json
 import math
 import os
 import struct
+import sys
 import tempfile
 import unittest
 from datetime import date, datetime, timezone
@@ -14,11 +16,18 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
+from googleapiclient.errors import HttpError
+
+CHANNEL_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
+for _path in (str(REPO_ROOT), str(CHANNEL_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 import daily_risk
 import generate_daily_short
 import generate_media
-import youtube_upload
+from shared import video_utils, youtube_upload
 
 
 ET = ZoneInfo("America/New_York")
@@ -415,6 +424,147 @@ class DailyRiskTests(unittest.TestCase):
         self.assertEqual([x["level"] for x in record["levels"]], ["低", "中", "高"])
         self.assertTrue(all(0 <= x["drop_probability"] <= 100 for x in record["levels"]))
 
+    def test_etf_valuations_skips_nonpositive_pe_and_pe_jumped_guards_zero_median(self) -> None:
+        self.assertFalse(daily_risk._pe_jumped(pd.Series([0.0, 0.0, 0.0, 0.0, 15.0])))
+        self.assertFalse(daily_risk._pe_jumped(pd.Series([-5.0, -3.0, -1.0, 15.0])))
+
+        day = pd.Timestamp("2026-11-27")
+        df = pd.DataFrame(
+            [
+                {"Date": day, "ETF": "MAGS", "Forward PE": 22.5, "Forward PE coverage": 0.99},
+                {"Date": day, "ETF": "QQQ", "Forward PE": 0.0, "Forward PE coverage": 0.99},
+                {"Date": day, "ETF": "SOXX", "Forward PE": -4.2, "Forward PE coverage": 0.99},
+                {"Date": day, "ETF": "XLK", "Forward PE": 18.1, "Forward PE coverage": 0.99},
+            ]
+        )
+        ranked = daily_risk._etf_valuations(df, day)
+        self.assertEqual([x["etf"] for x in ranked], ["MAGS", "XLK"])
+
+    def test_closing_quote_accepts_early_close_and_155959_and_rejects_intraday(self) -> None:
+        ticker = mock.Mock()
+        early_day = date(2026, 12, 24)
+        early_1300 = datetime(2026, 12, 24, 13, 0, tzinfo=ET).timestamp()
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": early_1300,
+            "regularMarketPrice": 669.19,
+            "marketState": "POST",
+        }
+        self.assertEqual(daily_risk._closing_quote(ticker, early_day), 669.19)
+
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": early_1300,
+            "regularMarketPrice": 669.19,
+            "marketState": "CLOSED",
+        }
+        self.assertEqual(daily_risk._closing_quote(ticker, early_day), 669.19)
+
+        # Early close supported via currentTradingPeriod even without marketState.
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": early_1300,
+            "regularMarketPrice": 669.19,
+            "currentTradingPeriod": {"regular": {"end": early_1300}},
+        }
+        self.assertEqual(daily_risk._closing_quote(ticker, early_day), 669.19)
+
+        # Regular auction timestamp at 15:59:59 ET is accepted once not REGULAR.
+        normal_day = date(2026, 12, 22)
+        at_155959 = datetime(2026, 12, 22, 15, 59, 59, tzinfo=ET).timestamp()
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": at_155959,
+            "regularMarketPrice": 670.5,
+        }
+        self.assertEqual(daily_risk._closing_quote(ticker, normal_day), 670.5)
+
+        # Intraday REGULAR market state must never be treated as an official close.
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": at_155959,
+            "regularMarketPrice": 670.5,
+            "marketState": "REGULAR",
+        }
+        self.assertIsNone(daily_risk._closing_quote(ticker, normal_day))
+
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": early_1300,
+            "regularMarketPrice": 669.19,
+            "marketState": "REGULAR",
+        }
+        self.assertIsNone(daily_risk._closing_quote(ticker, early_day))
+
+    def test_validate_publish_quality_degrades_stale_optional_metrics_and_blocks_under_minimum(self) -> None:
+        now_et = datetime(2026, 12, 1, 7, 43, tzinfo=ET)
+        data = _sample_payload(market_date="2026-11-30")
+        data["macro"]["fear_greed"]["date"] = "2026-11-20"
+        data["macro"]["aaii_sentiment"]["date"] = "2026-11-10"
+        errors: list[str] = []
+
+        gate = daily_risk.validate_publish_quality(
+            "2026-11-30",
+            data["volatility"],
+            data["macro"],
+            data["valuation"],
+            data["trend"],
+            now=now_et,
+            errors=errors,
+        )
+        self.assertEqual(gate["status"], "pass")
+        self.assertEqual(gate["available_count"], 7)
+        self.assertEqual(set(gate["degraded_indicators"]), {"Fear & Greed", "AAII"})
+        self.assertIsNone(data["macro"]["fear_greed"]["value"])
+        self.assertIsNone(data["macro"]["aaii_sentiment"]["bull_bear_spread"])
+        self.assertEqual(len(errors), 2)
+        # Degraded optional indicators remain safe for downstream signal/card builders.
+        _with_signals(data)
+        states = {item["key"]: item["state"] for item in data["indicators"]}
+        self.assertEqual(states["fear_greed"], "缺数据")
+        self.assertEqual(states["aaii_sentiment"], "缺数据")
+
+        # If all 4 optional indicators are stale, remaining valid count is 5 (< 6) -> fail closed.
+        too_few = _sample_payload(market_date="2026-11-30")
+        too_few["macro"]["equity_put_call"]["date"] = "2026-11-20"
+        too_few["macro"]["fear_greed"]["date"] = "2026-11-20"
+        too_few["macro"]["gold_copper_ratio"]["date"] = "2026-11-20"
+        too_few["macro"]["aaii_sentiment"]["date"] = "2026-11-10"
+        with self.assertRaisesRegex(RuntimeError, "Only 5/9 indicators are valid"):
+            daily_risk.validate_publish_quality(
+                "2026-11-30",
+                too_few["volatility"],
+                too_few["macro"],
+                too_few["valuation"],
+                too_few["trend"],
+                now=now_et,
+                errors=[],
+            )
+
+        # Required indicator staleness still fails closed.
+        stale_required = _sample_payload(market_date="2026-11-30")
+        stale_required["macro"]["treasury_10y"]["date"] = "2026-11-20"
+        with self.assertRaisesRegex(RuntimeError, "10Y Treasury is stale"):
+            daily_risk.validate_publish_quality(
+                "2026-11-30",
+                stale_required["volatility"],
+                stale_required["macro"],
+                stale_required["valuation"],
+                stale_required["trend"],
+                now=now_et,
+                errors=[],
+            )
+
+    def test_fetch_fear_greed_accepts_zero_previous_close_and_ad_hoc_closures(self) -> None:
+        resp = mock.Mock()
+        resp.json.return_value = {
+            "fear_and_greed": {
+                "timestamp": "2026-11-27T21:00:00Z",
+                "score": 12.5,
+                "previous_close": 0.0,
+                "rating": "extreme fear",
+            }
+        }
+        with mock.patch.object(daily_risk, "get", return_value=resp):
+            result = daily_risk.fetch_fear_greed()
+        self.assertEqual(result["previous"], {"value": 0.0, "signal": "偏买"})
+        self.assertIn(date(2025, 1, 9), daily_risk._NyseCalendar.AD_HOC_CLOSURES)
+        self.assertFalse(daily_risk.is_session(date(2025, 1, 9)))
+
 
 class MediaAndShortTests(unittest.TestCase):
     def test_number_and_date_wording(self) -> None:
@@ -480,6 +630,73 @@ class MediaAndShortTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "faststart"):
                 generate_daily_short.assert_faststart(bad)
+
+    def test_trend_handles_missing_previous_below_without_false_cross(self) -> None:
+        base = _sample_payload()["trend"]
+        below_case = {**base, "below": True, "previous_below": None}
+        above_case = {**base, "below": False, "previous_below": None}
+        self.assertEqual(generate_media._trend(below_case)["title"], "QQQ还在200日线下")
+        self.assertEqual(generate_media._trend(above_case)["title"], "QQQ守在200日线上")
+
+    def test_indicator_aaii_does_not_emit_plus_zero(self) -> None:
+        tiny_pct = {
+            "key": "aaii_sentiment", "name": "散户多空差", "value": 0.04,
+            "digits": 1, "unit": "%", "state": "中性", "signal": "中立",
+            "previous": None, "weekly": True,
+        }
+        tiny_int = {**tiny_pct, "value": 0.2, "digits": 0, "unit": ""}
+        positive = {**tiny_pct, "value": 12.4, "digits": 0, "unit": ""}
+        self.assertEqual(generate_media._indicator(tiny_pct)["value"], "0.0%")
+        self.assertEqual(generate_media._indicator(tiny_int)["value"], "0")
+        self.assertEqual(generate_media._indicator(positive)["value"], "+12")
+
+    def test_build_title_description_truncates_overlong_title_to_100_chars(self) -> None:
+        data = _sample_payload("2026-11-30")
+        data["highlight"] = {"title": "超长标题" * 20, "detail": "超长详情" * 20}
+        title, _desc, content = generate_daily_short.build_title_description(data)
+        self.assertLessEqual(len(title), 100)
+        self.assertIn("#Shorts", title)
+        self.assertIn("…", title)
+        with tempfile.TemporaryDirectory() as tmp:
+            meta_path = Path(tmp) / "title_description.txt"
+            meta_path.write_text(content, encoding="utf-8")
+            parsed_title, _parsed_desc = youtube_upload.parse_metadata(meta_path)
+        self.assertEqual(parsed_title, title)
+
+    def test_render_template_handles_extreme_bars_and_flat_or_single_point_trend(self) -> None:
+        self.assertFalse(hasattr(generate_media, "vol_signal"))
+        self.assertFalse(hasattr(generate_media, "risk_signal"))
+        self.assertTrue(video_utils.DEFAULT_MUSIC_FILE.is_file())
+        self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
+
+        extreme_bars = _sample_payload()
+        extreme_bars["valuation"]["etfs"] = [
+            {"etf": "MAGS", "name": "科技七巨头", "forward_pe": 100.0},
+            {"etf": "SOXX", "name": "半导体", "forward_pe": 0.2},
+        ]
+        extreme_bars["trend"]["chart"] = {
+            "dates": ["2026-11-27"] * 5,
+            "close": [500.0] * 5,
+            "sma200": [500.0] * 5,
+        }
+
+        zero_bars_single_point = _sample_payload()
+        zero_bars_single_point["risk_record"] = {
+            "since": 2002,
+            "horizon": 60,
+            "drop_pct": -10.0,
+            "levels": [{"level": lv, "sessions": 900, "drop_probability": 0.0} for lv in ("低", "中", "高")],
+        }
+        zero_bars_single_point["trend"]["chart"] = {
+            "dates": ["2026-11-27"],
+            "close": [500.0],
+            "sma200": [500.0],
+        }
+
+        for case in (extreme_bars, zero_bars_single_point):
+            with tempfile.TemporaryDirectory() as tmp:
+                cards = generate_media.render(case, Path(tmp))
+                generate_daily_short.validate_cards(cards)
 
 
 class YouTubeUploadTests(unittest.TestCase):
@@ -560,6 +777,142 @@ class YouTubeUploadTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "pending"):
                     youtube_upload.check_upload_ledger(data_path)
+
+    def test_load_upload_state_falls_back_to_legacy_for_market_risk_only(self) -> None:
+        legacy_payload = {
+            "version": 1,
+            "uploads": {"finance:2026-12-23": {"status": "confirmed", "video_id": "old123"}},
+        }
+        encoded = base64.b64encode(json.dumps(legacy_payload).encode("utf-8")).decode("ascii")
+
+        def fake_api(method, path, **kwargs):
+            if path.startswith("contents/state/market-risk.json"):
+                return None
+            if path.startswith("contents/upload_state.json"):
+                return {"content": encoded, "sha": "legacy-sha"}
+            return None
+
+        with mock.patch.object(youtube_upload, "_ensure_upload_state_branch"):
+            with mock.patch.object(youtube_upload, "_github_api", side_effect=fake_api) as api_mock:
+                state, sha = youtube_upload.load_upload_state("market-risk")
+        self.assertIsNone(sha)
+        self.assertEqual(state["uploads"]["finance:2026-12-23"]["video_id"], "old123")
+        self.assertEqual(api_mock.call_count, 2)
+
+        # A new 3rd channel must not inherit legacy market-risk records.
+        with mock.patch.object(youtube_upload, "_ensure_upload_state_branch"):
+            with mock.patch.object(youtube_upload, "_github_api", return_value=None) as api_mock:
+                other_state, other_sha = youtube_upload.load_upload_state("crypto-pulse")
+        self.assertEqual(other_state, {"version": 1, "uploads": {}})
+        self.assertIsNone(other_sha)
+        self.assertEqual(api_mock.call_count, 1)
+        self.assertIn("state/crypto-pulse.json", api_mock.call_args.args[1])
+
+    def test_check_upload_ledger_matches_legacy_finance_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path = Path(tmp) / "latest_data.json"
+            data_path.write_text(json.dumps({"market_date": "2026-12-23"}), encoding="utf-8")
+            legacy_state = {
+                "version": 1,
+                "uploads": {"finance:2026-12-23": {"status": "confirmed", "video_id": "legacyvid"}},
+            }
+            with mock.patch.object(youtube_upload, "load_upload_state", return_value=(legacy_state, None)):
+                summary = youtube_upload.check_upload_ledger(
+                    data_path, channel="market-risk", channel_key="market-risk"
+                )
+        self.assertEqual(summary["status"], "confirmed")
+        self.assertEqual(summary["video_id"], "legacyvid")
+
+    def test_ensure_upload_state_branch_creates_minimal_orphan_when_missing(self) -> None:
+        calls: list[tuple[str, str, dict | None]] = []
+
+        def fake_api(method, path, *, json_body=None, allow_404=False, **kwargs):
+            calls.append((method, path, json_body))
+            if method == "GET" and path.startswith("git/ref/heads/"):
+                return None
+            if method == "POST" and path == "git/blobs":
+                return {"sha": "blob-sha"}
+            if method == "POST" and path == "git/trees":
+                return {"sha": "tree-sha"}
+            if method == "POST" and path == "git/commits":
+                return {"sha": "commit-sha"}
+            if method == "POST" and path == "git/refs":
+                return {"ref": "refs/heads/upload-state"}
+            raise AssertionError(f"Unexpected call: {method} {path}")
+
+        with mock.patch.object(youtube_upload, "_github_api", side_effect=fake_api):
+            youtube_upload._ensure_upload_state_branch()
+
+        commit_calls = [body for m, p, body in calls if m == "POST" and p == "git/commits"]
+        self.assertEqual(len(commit_calls), 1)
+        self.assertEqual(commit_calls[0]["parents"], [])
+        tree_calls = [body for m, p, body in calls if m == "POST" and p == "git/trees"]
+        self.assertNotIn("base_tree", tree_calls[0])
+        self.assertEqual([item["path"] for item in tree_calls[0]["tree"]], ["README.md"])
+
+    def _run_main_with_upload_error(self, exc: BaseException):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_path = root / "latest_data.json"
+            data_path.write_text(json.dumps(_sample_payload("2026-11-30")), encoding="utf-8")
+            media_dir = root / "media"
+            media_dir.mkdir()
+            (media_dir / "Market Risk Monitor 2026-11-30.mp4").write_bytes(b"fake")
+            (media_dir / "title_description.txt").write_text(
+                "TITLE\nTest Title #Shorts\n\nDESCRIPTION\nBody #Shorts",
+                encoding="utf-8",
+            )
+            saved_states: list[dict] = []
+
+            def fake_save(state, sha, message, *, channel=youtube_upload.DEFAULT_CHANNEL):
+                saved_states.append(json.loads(json.dumps(state)))
+                return f"sha-{len(saved_states)}"
+
+            with mock.patch.object(youtube_upload, "inspect_short_format"):
+                with mock.patch.object(youtube_upload, "build_youtube_client", return_value=mock.Mock()):
+                    with mock.patch.object(
+                        youtube_upload,
+                        "load_upload_state",
+                        return_value=({"version": 1, "uploads": {}}, None),
+                    ):
+                        with mock.patch.object(youtube_upload, "save_upload_state", side_effect=fake_save):
+                            with mock.patch.object(youtube_upload, "upload_video", side_effect=exc):
+                                with self.assertRaises(type(exc)):
+                                    youtube_upload.main(
+                                        [
+                                            "--channel",
+                                            "market-risk",
+                                            "--data-path",
+                                            str(data_path),
+                                            "--media-dir",
+                                            str(media_dir),
+                                        ]
+                                    )
+            return saved_states
+
+    def test_upload_rejection_rolls_back_pending_for_400_and_403_quota_but_keeps_for_5xx_and_timeout(self) -> None:
+        err_400 = HttpError(mock.Mock(status=400, reason="Bad Request"), b'{"error":{"errors":[{"reason":"badRequest"}]}}')
+        states_400 = self._run_main_with_upload_error(err_400)
+        self.assertEqual(len(states_400), 2)
+        self.assertEqual(states_400[0]["uploads"]["finance:2026-11-30"]["status"], "pending")
+        self.assertNotIn("finance:2026-11-30", states_400[1]["uploads"])
+
+        err_403 = HttpError(
+            mock.Mock(status=403, reason="Forbidden"),
+            b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}',
+        )
+        states_403 = self._run_main_with_upload_error(err_403)
+        self.assertEqual(len(states_403), 2)
+        self.assertNotIn("finance:2026-11-30", states_403[1]["uploads"])
+
+        err_503 = HttpError(mock.Mock(status=503, reason="Service Unavailable"), b"{}")
+        states_503 = self._run_main_with_upload_error(err_503)
+        self.assertEqual(len(states_503), 1)
+        self.assertEqual(states_503[0]["uploads"]["finance:2026-11-30"]["status"], "pending")
+
+        states_timeout = self._run_main_with_upload_error(TimeoutError("network timeout"))
+        self.assertEqual(len(states_timeout), 1)
+        self.assertEqual(states_timeout[0]["uploads"]["finance:2026-11-30"]["status"], "pending")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <!-- Filled from window.DATA (generate_media.view_model). seek(t) freezes every animation at second t. -->
 <style>
-@font-face { font-family: Smiley; src: url(../assets/fonts/SmileySans-Oblique.woff2) }
+@font-face { font-family: Smiley; src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2) }
 :root { --ink: #120f0c; --paper: #fff8ea; --orange: #ff4b1f; --yellow: #ffd21f; --green: #0a8f5b; --mint: #2fc27e; --blue: #2438f0; --navy: #1626b8; --sand: #f6f0e2; --tile: #e4dccb }
 * { box-sizing: border-box; margin: 0; padding: 0 }
 html, body { width: 1080px; height: 1920px; overflow: hidden }
@@ -103,14 +103,18 @@ function sceneIndicators() {
 
 function sceneTrend() {
   const t = D.trend, w = 1000, h = 420, all = t.close.concat(t.sma200);
-  const lo = Math.min(...all), hi = Math.max(...all), n = t.close.length;
-  const X = i => i / (n - 1) * w, Y = v => h - (v - lo) / (hi - lo) * h;
+  const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 0, n = t.close.length;
+  const span = hi - lo;
+  const X = i => (n > 1 ? i / (n - 1) * w : w / 2);
+  const Y = v => (span > 0 ? h - (v - lo) / span * h : h / 2);
   const path = a => a.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
-  const line = path(t.close), ex = X(n - 1), ey = Y(t.close[n - 1]);
+  const line = n ? path(t.close) : `M0 ${h / 2}`;
+  const smaLine = t.sma200.length ? path(t.sma200) : `M0 ${h / 2}`;
+  const ex = n ? X(n - 1) : w / 2, ey = n ? Y(t.close[n - 1]) : h / 2;
   const months = t.months.map(([label, i]) => `<text x="${X(i)}" y="478" text-anchor="middle" font-size="38" fill="#fff8ea">${label}</text>`).join('');
   const chart = `<svg class="abs" style="left:0;top:900px" width="1080" height="1020"><g transform="translate(0 40)">
     <path class="wipe" d="${line}L1080 ${ey}L1080 1000L0 1000Z" fill="var(--navy)"/>
-    <path class="wipe" d="${path(t.sma200)}" fill="none" stroke="#fff8ea" stroke-width="7" stroke-dasharray="20 14"/>
+    <path class="wipe" d="${smaLine}" fill="none" stroke="#fff8ea" stroke-width="7" stroke-dasharray="20 14"/>
     <path class="draw" pathLength="1" d="${line}" fill="none" stroke="var(--yellow)" stroke-width="13" stroke-linejoin="round"/>
     <circle class="pop" style="--d:2s;transform-origin:${ex}px ${ey}px" cx="${ex}" cy="${ey}" r="25" fill="#fff8ea" stroke="var(--navy)" stroke-width="7"/>${months}</g></svg>`;
   return frame('var(--blue)', 'var(--paper)', `
@@ -123,10 +127,17 @@ function sceneTrend() {
 }
 
 function sceneBars() {
-  const b = D.bars, max = Math.max(...b.items.map(x => x.value));
-  const rows = b.items.map((x, i) => `<div style="height:${b.row}px;display:flex;align-items:center">
-    <div class="bar grow ${x.accent ? 'top' : ''}" style="--d:${(.1 + i * .09).toFixed(2)}s;width:${(x.value / max * 740).toFixed(1)}px;height:${b.row - 18}px"><span data-t data-fit="${Math.floor(x.value / max * 740 - 84)}" style="white-space:nowrap">${x.label}</span></div>
-    <span class="pop" data-t style="--d:${(.6 + i * .09).toFixed(2)}s;font-size:92px;margin-left:24px">${x.text}${x.note ? `<span style="font-size:48px;margin-left:18px">${x.note}</span>` : ''}</span></div>`).join('');
+  const b = D.bars, values = b.items.map(x => Math.max(0, Number(x.value) || 0));
+  const max = values.length ? Math.max(...values) : 0;
+  const MIN_W = 240, MAX_W = 740;
+  const rows = b.items.map((x, i) => {
+    const ratio = max > 0 ? values[i] / max : 0;
+    const barW = Math.max(MIN_W, ratio * MAX_W);
+    const fit = Math.max(120, Math.floor(barW - 84));
+    return `<div style="height:${b.row}px;display:flex;align-items:center">
+    <div class="bar grow ${x.accent ? 'top' : ''}" style="--d:${(.1 + i * .09).toFixed(2)}s;width:${barW.toFixed(1)}px;height:${b.row - 18}px"><span data-t data-fit="${fit}" style="white-space:nowrap">${x.label}</span></div>
+    <span class="pop" data-t style="--d:${(.6 + i * .09).toFixed(2)}s;font-size:92px;margin-left:24px">${x.text}${x.note ? `<span style="font-size:48px;margin-left:18px">${x.note}</span>` : ''}</span></div>`;
+  }).join('');
   return frame('var(--yellow)', 'var(--ink)', `
     ${text('title slam', '', b.title, 900)}
     ${text('up', 'left:64px;top:410px;font-size:44px;--d:.1s', b.subtitle, 860)}

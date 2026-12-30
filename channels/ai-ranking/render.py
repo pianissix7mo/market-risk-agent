@@ -6,7 +6,7 @@ from PIL import Image,ImageDraw,ImageFont,ImageChops
 from boards import TITLES,METRICS
 
 OUT=Path('out')
-MUSIC=Path(__file__).resolve().parents[1]/'assets/audio/a_night_alone_16s.mp3'
+MUSIC=Path(__file__).resolve().parents[2]/'shared/assets/audio/a_night_alone_16s.mp3'
 FPS=30
 CARD_FRAMES=4*FPS
 DURATION=16
@@ -282,14 +282,16 @@ def render(*args):
     design=Design(*args)
     meta=design.metadata()
     (OUT/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2))
-    sp.run(['g++','-O3','-std=c++17','orbit.cpp','-o','out/orbit'],check=True)
+    orbit_src=str(Path(__file__).resolve().parent/'orbit.cpp')
+    orbit_bin=str(OUT/'orbit')
+    sp.run(['g++','-O3','-std=c++17',orbit_src,'-o',orbit_bin],check=True)
     f=str(OUT/'short.mp4')
     if not MUSIC.is_file():
         raise FileNotFoundError(MUSIC)
     cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','1080x1920','-framerate',str(FPS),'-i','pipe:0',
          '-i',str(MUSIC),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
          '-t',str(DURATION),'-pix_fmt','yuv420p','-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-movflags','+faststart',f]
-    with sp.Popen(cmd,stdin=sp.PIPE) as enc, sp.Popen(['out/orbit',str(CARD_FRAMES)],stdout=sp.PIPE) as scene:
+    with sp.Popen(cmd,stdin=sp.PIPE) as enc, sp.Popen([orbit_bin,str(CARD_FRAMES)],stdout=sp.PIPE) as scene:
         previous=None
         for j in range(4):
             settled=None
