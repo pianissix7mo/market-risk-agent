@@ -90,3 +90,8 @@ class SoundtrackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'silent'): check([video,audio],bytes(256000))
         with self.assertRaisesRegex(ValueError,'silent'): check([video,audio],b'\x00\x05'*112000+bytes(32000))
         check([video,audio],b'\x00\x05'*128000)
+    def test_shared_music_asset_exists(self):
+        import render
+        self.assertTrue(render.MUSIC.is_file(), render.MUSIC)
+        self.assertEqual(render.MUSIC.parts[-3:], ('assets', 'audio', 'a_night_alone_16s.mp3'))
+        self.assertEqual(render.MUSIC.parts[-4], 'shared')
