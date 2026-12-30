@@ -1010,9 +1010,38 @@ def build_cities_dataset(
     }
 
 
+ACTIVE_QUOTAS = {"亚洲": 35, "欧洲": 28, "北美": 24, "南美": 18, "非洲": 23, "中东": 17, "大洋洲": 15}
+ANCHORS = set("""
+上海 北京 广州 台北 香港 成都 哈尔滨 东京 新加坡 新德里 拉合尔 雅库茨克 乌兰巴托 首尔 曼谷
+伦敦 巴黎 罗马 马德里 雷克雅未克 苏黎世 奥斯陆 赫尔辛基 莫斯科
+多伦多 温哥华 纽约 洛杉矶 芝加哥 凤凰城 黄刀镇 费尔班克斯 蒙特利尔 墨西哥城
+里约热内卢 乌斯怀亚 马瑙斯 利马 布宜诺斯艾利斯 圣保罗 波哥大
+开罗 开普敦 喀土穆 内罗毕 拉各斯 约翰内斯堡 迪拜 多哈 利雅得
+悉尼 墨尔本 奥克兰 达尔文 珀斯 爱丽丝泉 惠灵顿
+""".split())
+
+
+def active_pool(source):
+    """Keep key cities, then alternate countries in source population order."""
+    selected = []
+    for region, quota in ACTIVE_QUOTAS.items():
+        pool = [c for c in source["cities"] if c["region"] == region]
+        chosen = [c for c in pool if c["name_zh"] in ANCHORS]
+        remaining = [c for c in pool if c not in chosen]
+        while len(chosen) < quota:
+            counts = [c["country_code"] for c in chosen]
+            city = min(remaining, key=lambda c: counts.count(c["country_code"]))
+            remaining.remove(city)
+            chosen.append(city)
+        selected.extend(chosen)
+    return {**source, "cities": selected, "region_counts": ACTIVE_QUOTAS,
+            "total_cities": len(selected),
+            "distinct_countries": len({c["country_code"] for c in selected})}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build 500-city global-cities/cities.json from GeoNames + Wikidata."
+        description="Build 160 active cities and 500 source cities from GeoNames + Wikidata."
     )
     parser.add_argument(
         "--output",
@@ -1050,6 +1079,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    if args.count == TARGET_CITY_COUNT:
+        out_path.with_name("cities-source.json").write_text(
+            json.dumps(dataset, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        dataset = active_pool(dataset)
     out_path.write_text(
         json.dumps(dataset, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

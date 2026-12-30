@@ -1048,7 +1048,7 @@ function globalAtlasMapSvg(hottest, coldest, cleanest, polluted) {
 }
 
 function shell(inner) {
-  const tickerLine = `◆ 全球城市档案 GLOBAL CITIES ATLAS · 今日全球城市极温 & 空气质量红黑榜 · ${D.data_attribution} · 覆盖五大洲 ${D.total_cities} 城实测 · `.repeat(3);
+  const tickerLine = `◆ 全球城市档案 GLOBAL CITIES ATLAS · ${D.board_title} · ${D.data_attribution} · ${D.total_cities} 城 · 当地日预报 · `.repeat(3);
   return `<section class="scene">
     <div class="atlas-grid"></div>
     ${atlasBackdropSvg()}
@@ -1080,22 +1080,22 @@ function sceneOverview() {
   const badCol = aqiAccentColor(bad1.aqi_code);
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">WORLD CITIES ARCHIVE · 全球 ${esc(D.total_cities)} 城同步地理图鉴</div>
-    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">今日全球极温 &amp; 呼吸红黑榜</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">WORLD CITIES ARCHIVE · ${D.demo ? '模拟数据 · ' : ''}${esc(D.total_cities)} 城 · 当地日预报</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">${esc(D.groups.length ? '全球极值速览' : D.board_title)}</div>
 
     <div class="s1-stack">
       <!-- UPPER PARTITION: THERMAL EXTREMES -->
       <div class="atlas-card accent-hot s1-temp-card up" style="--d:.12s">
         <div class="card-head">
-          <div class="sec-tag"><span class="sec-num hot mono" data-t>上分区</span><span data-t>极温两极 · 今日地球冰火之最</span></div>
-          <span class="chip chip-gold mono" data-t>全球温差 ${esc(T.spread_label)}</span>
+          <div class="sec-tag"><span class="sec-num hot mono" data-t>上分区</span><span data-t>极温两极 · 当地日最高与最低</span></div>
+          <span class="chip chip-gold mono" data-t>两极温差 ${esc(T.spread_label)}</span>
         </div>
 
         <div class="pole-grid">
           <div class="pole-box hot pop" style="--d:.20s">
             <div class="pole-top">
               <span class="pole-kicker" style="color:#fed7aa" data-t>🔥 最热 TOP 1</span>
-              <span class="chip chip-hot" data-t>${esc(hot1.weather_label_zh)}</span>
+              <span class="chip chip-hot" data-t>${esc(hot1.badge || hot1.weather_label_zh)}</span>
             </div>
             <div class="pole-city-row">
               <span class="pole-city disp" data-t data-fit="235">${esc(hot1.name_zh)}</span>
@@ -1103,7 +1103,7 @@ function sceneOverview() {
             </div>
             <div class="pole-metric-row">
               <span class="pole-big-val mono" style="color:#fb923c;text-shadow:0 0 24px rgba(249,115,22,0.58)" data-t>${esc(hot1.temperature_label)}</span>
-              <span class="pole-sub-val mono" style="color:#fed7aa" data-t>烈焰极值</span>
+              <span class="pole-sub-val mono" style="color:#fed7aa" data-t>日最高</span>
             </div>
             <div class="bar-track">
               <div class="bar-fill grow-x" style="--d:.28s;width:${hotBarPct(hot1.temperature_c)}%;background:linear-gradient(90deg,#fbbf24,#f97316,#ef4444)"></div>
@@ -1113,7 +1113,7 @@ function sceneOverview() {
           <div class="pole-box cold pop" style="--d:.24s">
             <div class="pole-top">
               <span class="pole-kicker" style="color:#bae6fd" data-t>❄ 最冷 TOP 1</span>
-              <span class="chip chip-cold" data-t>${esc(cold1.weather_label_zh)}</span>
+              <span class="chip chip-cold" data-t>${esc(cold1.badge || cold1.weather_label_zh)}</span>
             </div>
             <div class="pole-city-row">
               <span class="pole-city disp" data-t data-fit="235">${esc(cold1.name_zh)}</span>
@@ -1139,7 +1139,7 @@ function sceneOverview() {
       <!-- MIDDLE ATLAS MAP -->
       <div class="atlas-card s1-map-card up" style="--d:.22s">
         <div class="card-head">
-          <div class="sec-tag"><span class="sec-num mono" data-t>图鉴</span><span data-t>昼夜经纬坐标 · 全球 12 极值城市定位</span></div>
+          <div class="sec-tag"><span class="sec-num mono" data-t>图鉴</span><span data-t>昼夜经纬坐标 · 极值城市定位</span></div>
           <div class="map-legend">
             <span style="color:#fb923c" data-t>● 最热</span>
             <span style="color:#7dd3fc" data-t>● 最冷</span>
@@ -1163,7 +1163,7 @@ function sceneOverview() {
           <div class="pole-box clean pop" style="--d:.36s">
             <div class="pole-top">
               <span class="pole-kicker" style="color:#a7f3d0"><span class="aqi-led clean"></span><span data-t>呼吸红榜 · 最净 TOP 1</span></span>
-              <span class="chip chip-clean" data-t>${esc(clean1.aqi_level)}</span>
+              <span class="chip chip-clean" data-t>${esc(clean1.badge || clean1.aqi_level)}</span>
             </div>
             <div class="pole-city-row">
               <span class="pole-city disp" data-t data-fit="235">${esc(clean1.name_zh)}</span>
@@ -1181,7 +1181,7 @@ function sceneOverview() {
           <div class="pole-box polluted pop" style="--d:.40s">
             <div class="pole-top">
               <span class="pole-kicker" style="color:#f3e8ff"><span class="aqi-led polluted"></span><span data-t>呼吸黑榜 · 最差 TOP 1</span></span>
-              <span class="chip ${aqiChipClass(bad1.aqi_code)}" data-t>${esc(bad1.aqi_level)}</span>
+              <span class="chip ${aqiChipClass(bad1.aqi_code)}" data-t>${esc(bad1.badge || bad1.aqi_level)}</span>
             </div>
             <div class="pole-city-row">
               <span class="pole-city disp" data-t data-fit="235">${esc(bad1.name_zh)}</span>
@@ -1198,7 +1198,7 @@ function sceneOverview() {
         </div>
 
         <div class="aqi-summary-strip">
-          <span data-t data-fit="560">全球 ${esc(D.total_cities)} 城均温 ${esc(T.mean_label)} · 平均 US AQI ${esc(A.mean_us_aqi)}</span>
+          <span data-t data-fit="560">${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)} · 平均 US AQI ${esc(A.mean_us_aqi)}</span>
           <span class="mono" style="color:#7dd3fc" data-t data-fit="320">${esc(D.rule_badge || 'TOP 3 同国限 1 城')}</span>
         </div>
       </div>
@@ -1218,7 +1218,7 @@ function sceneThermalTop3() {
         <div class="row-title-line">
           <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
           <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
-          <span class="chip chip-hot" data-t>${esc(c.weather_label_zh)}</span>
+          <span class="chip chip-hot" data-t>${esc(c.badge || c.weather_label_zh)}</span>
         </div>
         <div class="row-bar-track">
           <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${hotBarPct(c.temperature_c)}%;background:linear-gradient(90deg,#fbbf24 0%,#f97316 58%,#ef4444 100%)"></div>
@@ -1240,7 +1240,7 @@ function sceneThermalTop3() {
         <div class="row-title-line">
           <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
           <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
-          <span class="chip chip-cold" data-t>${esc(c.weather_label_zh)}</span>
+          <span class="chip chip-cold" data-t>${esc(c.badge || c.weather_label_zh)}</span>
         </div>
         <div class="row-bar-track">
           <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${coldBarPct(c.temperature_c)}%;background:linear-gradient(90deg,#e0f2fe 0%,#38bdf8 55%,#2563eb 100%)"></div>
@@ -1254,7 +1254,7 @@ function sceneThermalTop3() {
   }).join('');
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">THERMAL EXTREMES ATLAS · 全球城市实时极温榜 (°C)</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">THERMAL EXTREMES ATLAS · 各地日最高与最低 (°C)</div>
     <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">极温两极 TOP 3 · 烈焰 vs 极寒</div>
 
     <div class="s2-stack">
@@ -1268,10 +1268,10 @@ function sceneThermalTop3() {
 
       <div class="atlas-card s2-divider-card pop" style="--d:.26s">
         <div class="s2-span-left">
-          <span class="s2-span-k" data-t>今日全球最大温差</span>
+          <span class="s2-span-k" data-t>两极温差</span>
           <span class="s2-span-v mono" data-t>${esc(T.spread_label)}</span>
         </div>
-        <span class="s2-span-right mono" data-t>全球 ${esc(T.valid_cities)} 城均温 ${esc(T.mean_label)}</span>
+        <span class="s2-span-right mono" data-t>${esc(T.valid_cities)} 城平均最高温 ${esc(T.mean_label)}</span>
       </div>
 
       <div class="atlas-card accent-cold s2-half-card up" style="--d:.22s">
@@ -1300,7 +1300,7 @@ function sceneAirQualityAndCta() {
         <div class="row-title-line">
           <span class="row-city disp" data-t data-fit="255">${esc(c.name_zh)}</span>
           <span class="row-meta" data-t data-fit="170">${esc(c.country_zh)} · ${esc(c.region)}</span>
-          <span class="chip chip-clean" data-t>${esc(c.aqi_level)}</span>
+          <span class="chip chip-clean" data-t>${esc(c.badge || c.aqi_level)}</span>
         </div>
         <div class="row-bar-track">
           <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${cleanBarPct(c.us_aqi)}%;background:linear-gradient(90deg,#10b981 0%,#34d399 65%,#6ee7b7 100%)"></div>
@@ -1326,7 +1326,7 @@ function sceneAirQualityAndCta() {
         <div class="row-title-line">
           <span class="row-city disp" data-t data-fit="230">${esc(c.name_zh)}</span>
           <span class="row-meta" data-t data-fit="160">${esc(c.country_zh)} · ${esc(c.region)}</span>
-          <span class="chip ${aqiChipClass(c.aqi_code)}" data-t>${esc(c.aqi_level)}</span>
+          <span class="chip ${aqiChipClass(c.aqi_code)}" data-t>${esc(c.badge || c.aqi_level)}</span>
         </div>
         <div class="row-bar-track">
           <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${pollutedBarPct(c.us_aqi)}%;background:linear-gradient(90deg,#f97316 0%,#ef4444 45%,#a855f7 100%)"></div>
@@ -1340,7 +1340,7 @@ function sceneAirQualityAndCta() {
   }).join('');
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">AIR QUALITY INDEX · 全球城市呼吸红黑榜 (US AQI / PM2.5)</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">AIR QUALITY INDEX · 城市呼吸红黑榜 (US AQI / PM2.5)</div>
     <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">呼吸红黑榜 TOP 3 · 净土 vs 雾霾</div>
 
     <div class="s3-stack">
@@ -1369,7 +1369,54 @@ function sceneAirQualityAndCta() {
   `);
 }
 
-document.body.innerHTML = sceneOverview() + sceneThermalTop3() + sceneAirQualityAndCta();
+const notes = {
+  tue: '当地日最高温  ·  昨日 → 今日',
+  thu: '同一城市  ·  日最高温 − 日最低温',
+  sat: '当地日预报  ·  最大风速与累计降水',
+  sun: '最高温 18–26°C  ·  US AQI ≤ 35  ·  近 14 天入选者跳过',
+};
+
+function topicScene(groups, title, note) {
+  const cards = groups.map((g, i) => {
+    const height = groups.length === 2 ? 538 : 1092;
+    const items = g.rows.map((r, j) => `
+      <div class="up" style="--d:${.16+j*.09}s;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #80baff44;padding:20px 8px">
+        <span class="mono" data-t style="font-size:40px;color:${g.color}">0${j+1}</span>
+        <div style="width:420px">
+          <div class="disp" data-t data-fit="410" style="font-size:56px">${esc(r.city)}</div>
+          <div data-t data-fit="405" style="color:#adc9e8;font-size:24px">${esc(r.country)} · ${esc(r.coords)}</div>
+        </div>
+        <div style="text-align:right;width:330px">
+          <div class="mono" data-t data-fit="326" style="color:${g.color};font-size:58px">${esc(r.value)}</div>
+          <div data-t data-fit="320" style="font-size:29px">${esc(r.detail)}</div>
+        </div>
+      </div>`).join('');
+    return `<div class="atlas-card up" style="height:${height}px;border-color:${g.color}88;--d:${.06+i*.1}s">
+      <div class="card-head">
+        <span class="disp" data-t style="font-size:39px;color:${g.color}">${esc(g.label)}</span>
+        <span class="chip chip-gold mono" data-t>${g.rows.length ? 'TOP '+g.rows.length : '今日空榜'}</span>
+      </div>
+      ${items || '<div class="disp" data-t style="font-size:46px;margin:auto">今日暂无符合条件的城市</div>'}
+    </div>`;
+  }).join('');
+  return shell(`<div class="abs eyebrow mono slam" data-t data-fit="940">CITY ATLAS · ${D.demo ? '模拟数据 · ' : ''}${esc(note)}</div>
+    <div class="abs scene-title disp slam" data-t data-fit="955">${esc(title)}</div>
+    <div class="s1-stack">${cards}</div>`);
+}
+
+function edition() {
+  if (!D.groups.length) return sceneOverview() + sceneThermalTop3() + sceneAirQualityAndCta();
+  const topic = topicScene(D.groups, D.board_title, notes[D.slot]);
+  if (D.slot === 'sun' || D.slot === 'tue') return topic + sceneOverview() + sceneAirQualityAndCta();
+  const clean = D.slot === 'sat';
+  const cities = clean ? D.air_quality_board.cleanest_top3 : D.air_quality_board.polluted_top3;
+  const group = {label: clean ? '空气最纯净' : '空气最差', color: clean ? '#34d399' : '#c084fc',
+    rows: cities.map(c => ({city:c.name_zh, country:c.country_zh, coords:c.coords_label,
+      value:'AQI '+c.us_aqi, detail:'PM2.5 '+c.pm2_5_label}))};
+  return topic + sceneOverview() + topicScene([group], clean ? '全球清新空气榜' : '全球空气质量预警', '当前 US AQI 与 PM2.5');
+}
+document.body.innerHTML = edition();
+
 const scenes = [...document.querySelectorAll('.scene')];
 
 window.seek = t => {

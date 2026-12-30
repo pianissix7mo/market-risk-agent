@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stdout, redirect_stderr
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import io
 import json
 import math
@@ -61,10 +61,13 @@ def _make_batch_fixtures(
         w_entry: dict = {
             "latitude": city["latitude"],
             "longitude": city["longitude"],
-            "current": {
-                "time": "2026-12-30T14:00",
-                "temperature_2m": temps[idx],
-                "weather_code": w_code,
+            "daily": {
+                "time": ["2026-12-29", "2026-12-30"],
+                "temperature_2m_max": [20, temps[idx]],
+                "temperature_2m_min": [0, temps[idx]],
+                "weather_code": [0, w_code],
+                "wind_speed_10m_max": [1, idx],
+                "precipitation_sum": [1, idx],
             },
         }
         a_entry: dict = {
@@ -85,12 +88,12 @@ def _make_batch_fixtures(
 
 
 class CityPoolAndBuilderTests(unittest.TestCase):
-    def test_cities_json_has_500_geonames_cities_clean_zh_and_global_breadth(self) -> None:
+    def test_cities_json_has_160_geonames_cities_clean_zh_and_global_breadth(self) -> None:
         raw_doc = json.loads(fetch_data.DEFAULT_CITIES_PATH.read_text(encoding="utf-8"))
         self.assertIn("GeoNames", str(raw_doc.get("source") or ""))
 
         cities = fetch_data.load_cities()
-        self.assertEqual(len(cities), 500)
+        self.assertEqual(len(cities), 160)
 
         ids = [c["id"] for c in cities]
         self.assertEqual(len(ids), len(set(ids)), "Duplicate city IDs found")
@@ -100,7 +103,7 @@ class CityPoolAndBuilderTests(unittest.TestCase):
         self.assertEqual(len(gids), len(set(gids)), "Duplicate GeoNames IDs found")
 
         distinct_countries = {c["country_code"] for c in cities}
-        self.assertGreaterEqual(len(distinct_countries), 150)
+        self.assertGreaterEqual(len(distinct_countries), 130)
 
         continents = {c["continent"] for c in cities}
         for required_continent in ("亚洲", "欧洲", "北美洲", "南美洲", "非洲", "大洋洲"):
@@ -155,129 +158,101 @@ class CityPoolAndBuilderTests(unittest.TestCase):
         self.assertEqual(build_cities.classify_continent_and_region("AE", "AS", 55.31), ("亚洲", "中东"))
 
 
-class PostBatchingAndRateLimitTests(unittest.TestCase):
-    def test_collect_live_payload_uses_chunked_post_json_and_sleeps_under_600_per_min(self) -> None:
+class WeeklyTests(unittest.TestCase):
+    def test_batches_and_failed_chunk(self):
         cities = fetch_data.load_cities()
-        self.assertEqual(len(cities), 500)
-        fixtures = fetch_data.demo_raw_sources(cities, now=FIXED_NOW)
-
-        # Map (lat, lon) -> fixture entry for validating chunk alignment
-        w_by_idx = fixtures["weather_raw"]
-        a_by_idx = fixtures["air_quality_raw"]
-
-        calls: list[dict] = []
-        sleeps: list[float] = []
-        weather_cursor = 0
-        aqi_cursor = 0
-
-        def fake_poster(url: str, *, json_body=None, **kwargs):
-            nonlocal weather_cursor, aqi_cursor
-            calls.append({"url": url, "json_body": json_body, **kwargs})
-            n = len(json_body["latitude"])
+        self.assertEqual(build_cities.active_pool(json.loads(
+            (CHANNEL_DIR / "cities-source.json").read_text()))["cities"],
+            json.loads(fetch_data.DEFAULT_CITIES_PATH.read_text())["cities"])
+        calls = []
+        def getter(url, params, **kw):
+            self.assertEqual(kw["max_attempts"], 1)
+            start = len(calls) % 2 * 80
+            batch = cities[start:start + 80]
+            for k in ("latitude", "longitude"):
+                self.assertEqual(list(map(float, params[k].split(","))), [c[k] for c in batch])
+            calls.append(url)
+            fixture = fetch_data.demo_raw_sources(batch, now=FIXED_NOW)
             if url == fetch_data.OPEN_METEO_FORECAST_URL:
-                chunk = copy.deepcopy(w_by_idx[weather_cursor : weather_cursor + n])
-                for i, entry in enumerate(chunk):
-                    if i == 0:
-                        entry.pop("location_id", None)
-                    else:
-                        entry["location_id"] = i
-                weather_cursor += n
-                return chunk
-            if url == fetch_data.OPEN_METEO_AIR_QUALITY_URL:
-                chunk = copy.deepcopy(a_by_idx[aqi_cursor : aqi_cursor + n])
-                for i, entry in enumerate(chunk):
-                    if i == 0:
-                        entry.pop("location_id", None)
-                    else:
-                        entry["location_id"] = i
-                aqi_cursor += n
-                return chunk
-            raise AssertionError(f"Unexpected URL: {url}")
+                self.assertEqual(params["daily"], "temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_sum,weather_code")
+                self.assertNotIn("current", params)
+                self.assertEqual((params["timezone"], params["forecast_days"], params["past_days"]), ("auto", 1, 1))
+                return fixture["weather_raw"]
+            self.assertEqual(params["current"], "us_aqi,pm2_5")
+            return fixture["air_quality_raw"]
 
-        payload = fetch_data.collect_live_payload(
-            now=FIXED_NOW,
-            batch_size=125,
-            batch_sleep_seconds=16.0,
-            poster=fake_poster,
-            sleep_fn=sleeps.append,
-        )
-
-        # 500 cities / 125 per batch = 4 weather POST + 4 AQI POST = 8 POST calls total
-        self.assertEqual(len(calls), 8)
-        self.assertEqual(len(sleeps), 7)
-        self.assertTrue(all(s == 16.0 for s in sleeps))
-
-        # Verify Open-Meteo 600 calls/min quota safety invariant across any rolling 60s window
-        timestamps = [idx * 16.0 for idx in range(len(calls))]
-        for start_t in timestamps:
-            in_window_locations = sum(
-                len(calls[i]["json_body"]["latitude"])
-                for i, t in enumerate(timestamps)
-                if start_t <= t < start_t + 60.0
-            )
-            self.assertLessEqual(
-                in_window_locations,
-                fetch_data.OPEN_METEO_PER_MINUTE_QUOTA,
-                f"Rolling 60s locations {in_window_locations} exceeded 600/min quota",
-            )
-
-        # Verify POST JSON array schema (no HTTP 414 query string!)
-        weather_calls = calls[:4]
-        aqi_calls = calls[4:]
-        for wc in weather_calls:
-            self.assertEqual(wc["url"], "https://api.open-meteo.com/v1/forecast")
-            body = wc["json_body"]
-            self.assertIsInstance(body["latitude"], list)
-            self.assertIsInstance(body["longitude"], list)
-            self.assertEqual(len(body["latitude"]), 125)
-            self.assertEqual(len(body["longitude"]), 125)
-            self.assertEqual(body["current"], ["temperature_2m", "weather_code"])
-            self.assertEqual(body["timezone"], ["UTC"])
-            self.assertIn("GlobalCitiesAtlas", wc["user_agent"])
-
-        for ac in aqi_calls:
-            self.assertEqual(ac["url"], "https://air-quality-api.open-meteo.com/v1/air-quality")
-            body = ac["json_body"]
-            self.assertEqual(len(body["latitude"]), 125)
-            self.assertEqual(body["current"], ["us_aqi", "pm2_5"])
-            self.assertEqual(body["timezone"], ["UTC"])
-
-        self.assertEqual(payload["quality_gate"]["status"], "pass")
-        self.assertEqual(payload["quality_gate"]["valid_both_count"], 500)
-        self.assertEqual(payload["city_pool"]["request_method"], "POST")
-        self.assertEqual(payload["city_pool"]["batch_requests"], 8)
-        self.assertEqual(payload["city_pool"]["weather_batches"], 4)
-        self.assertEqual(payload["city_pool"]["air_quality_batches"], 4)
-
-    def test_single_failed_chunk_drops_coverage_to_75_percent_and_fails_closed(self) -> None:
-        cities = fetch_data.load_cities()
-        fixtures = fetch_data.demo_raw_sources(cities, now=FIXED_NOW)
-        call_idx = 0
-
-        def flaky_poster(url: str, *, json_body=None, **kwargs):
-            nonlocal call_idx
-            call_idx += 1
-            if call_idx == 2:
-                raise RuntimeError("HTTP 503 Open-Meteo batch 2 failed")
-            n = len(json_body["latitude"])
-            src = fixtures["weather_raw"] if "forecast" in url else fixtures["air_quality_raw"]
-            chunk = copy.deepcopy(src[:n])
-            for i, entry in enumerate(chunk):
-                if i == 0:
-                    entry.pop("location_id", None)
-                else:
-                    entry["location_id"] = i
-            return chunk
-
-        # 1 failed 125-city chunk out of 500 -> 375/500 = 75% < 80% -> MUST fail closed
+        payload = fetch_data.collect_live_payload(getter=getter, now=FIXED_NOW)
+        self.assertEqual(calls, [fetch_data.OPEN_METEO_FORECAST_URL]*2 + [fetch_data.OPEN_METEO_AIR_QUALITY_URL]*2)
+        self.assertEqual(payload["quality_gate"]["valid_both_count"], 160)
+        with self.assertRaises(ValueError):
+            fetch_data.chunk_cities(cities, batch_size=81)
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
-            fetch_data.collect_live_payload(
-                now=FIXED_NOW,
-                batch_size=125,
-                batch_sleep_seconds=0.0,
-                poster=flaky_poster,
-                sleep_fn=lambda _: None,
-            )
+            fetch_data.collect_live_payload(getter=mock.Mock(side_effect=TimeoutError()))
+
+    def test_local_daily_and_toronto_boundary(self):
+        cities = _distinct_country_cities()
+        w, a = _make_batch_fixtures(cities, temps=list(range(10, 20)), aqis=[30]*10)
+        w[2]["daily"].update(time=["2026-12-30", "2026-12-31"],
+                             temperature_2m_max=[2, 12], temperature_2m_min=[0, -14])
+        w[1]["current"] = {"temperature_2m": 50}
+        data = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
+                                             now=FIXED_NOW.replace(hour=2))
+        self.assertEqual(data["slot"], "tue")
+        self.assertEqual(data["temperature_extremes"]["coldest_top3"][0]["temperature_c"], -14)
+        self.assertEqual(data["temperature_extremes"]["hottest_top3"][0]["temperature_c"], 19)
+        self.assertEqual(data["features"]["warming"][0]["delta_c"], 10)
+        self.assertEqual(data["features"]["cooling"][0]["delta_c"], -10)
+        self.assertEqual(data["features"]["warming"][0]["range_c"], 26)
+
+    def test_comfort_dates_and_no_backfill(self):
+        cities = _distinct_country_cities()
+        w, a = _make_batch_fixtures(cities, temps=[22, 22, 22, 18, 26, 17.9, 26.1, 21, 22, 22],
+                                    aqis=[35]*7+[36, 10, 11])
+        history = {"entries": {(FIXED_NOW.date()-timedelta(days=age)).isoformat():
+                               {"meta": {"comfort": [cities[i]["id"]]}}
+                               for i, age in enumerate([1, 14, 15])}}
+        payload = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
+                                                 now=FIXED_NOW, slot="sun", history=history)
+        self.assertEqual(set(payload["snapshot"]["comfort"]), {cities[i]["id"] for i in [2,3,4,8,9]})
+        history["entries"]["2026-12-29"]["meta"]["comfort"].extend(c["id"] for c in cities)
+        payload = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
+                                                 now=FIXED_NOW, slot="sun", history=history)
+        self.assertEqual(payload["features"]["comfort"], [])
+
+    def test_global_streak_and_confirmed_only(self):
+        fixtures = fetch_data.demo_raw_sources()
+        prior = fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW-timedelta(days=1), slot="wed")
+        history = {"entries": {prior["market_date"]: {"meta": prior["snapshot"]}}}
+        data = fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW, slot="mon", history=history)
+        self.assertEqual(data["temperature_extremes"]["hottest_top3"][0]["badge"], "连霸 2 天")
+        store = mock.Mock()
+        store.contains.return_value = False
+        receipt = dict(state_channel="global-cities", video_id="v", market_date=data["market_date"], status="confirmed")
+        with self.assertRaises(ValueError):
+            fetch_data.record_confirmed(store, dict(data, source_mode="demo"), receipt)
+        fetch_data.record_confirmed(store, data, receipt)
+        store.record.assert_called_once_with(data["market_date"], meta=data["snapshot"])
+
+    def test_seven_cli_editions_and_actual_layout(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            target = Path(tmp) / "data.json"
+            for slot in "mon tue wed thu fri sat sun".split():
+                with self.subTest(slot=slot):
+                    fetch_data.main(["--demo", "--slot", slot, "--output", str(target)])
+                    data = json.loads(target.read_text())
+                    self.assertEqual(data["slot"], slot)
+                    self.assertEqual(sum(generate_short.SCENE_SECONDS), 16)
+                    if slot in fetch_data.REGIONS:
+                        self.assertEqual(set(data["city_pool"]["regions"]), fetch_data.REGIONS[slot])
+                    for k, rows in data["features"].items():
+                        self.assertEqual(len(rows), 5 if k in ("range", "comfort") else 3)
+                        field = {"range":"range_c", "wind":"wind_kmh", "rain":"rain_mm",
+                                 "cooling":"delta_c", "warming":"delta_c"}.get(k)
+                        if field:
+                            values = [r[field] for r in rows]
+                            self.assertEqual(values, sorted(values, reverse=k != "cooling"))
+                    self.assertIn(data["board_title"], generate_short.build_title_description(data)[0])
+                    generate_short.validate_cards(generate_short.render(data, Path(tmp)))
 
 
 class AntiDominationAndSortingTests(unittest.TestCase):
@@ -307,7 +282,7 @@ class AntiDominationAndSortingTests(unittest.TestCase):
             cities=cities,
             weather_raw=w_raw,
             air_quality_raw=a_raw,
-            now=FIXED_NOW,
+            now=FIXED_NOW, slot="mon",
         )
 
         # Hottest Top 3: AU #1 (44.0), then skips AU #2/#3 -> BR (38.0), SD (36.0)
@@ -344,7 +319,7 @@ class AntiDominationAndSortingTests(unittest.TestCase):
             cities=cities,
             weather_raw=w_raw,
             air_quality_raw=a_raw,
-            now=FIXED_NOW,
+            now=FIXED_NOW, slot="mon",
             source_mode="live",
         )
 
@@ -396,7 +371,7 @@ class PartialMissingToleranceAndFailClosedTests(unittest.TestCase):
             cities=cities,
             weather_raw=w_raw,
             air_quality_raw=a_raw,
-            now=FIXED_NOW,
+            now=FIXED_NOW, slot="mon",
             source_mode="live",
         )
         gate = payload["quality_gate"]
@@ -471,30 +446,30 @@ class PartialMissingToleranceAndFailClosedTests(unittest.TestCase):
                 now=FIXED_NOW,
             )
 
-    def test_full_500_city_pool_boundary_400_pass_399_fail(self) -> None:
+    def test_full_160_city_pool_boundary_128_pass_127_fail(self) -> None:
         cities = fetch_data.load_cities()
-        self.assertEqual(len(cities), 500)
+        self.assertEqual(len(cities), 160)
         base = fetch_data.demo_raw_sources(cities, now=FIXED_NOW)
 
-        # Drop 100 cities -> 400/500 = 80.0% -> PASS
+        # Drop 32 cities -> 128/160 = 80.0% -> PASS
         w_pass = copy.deepcopy(base["weather_raw"])
         a_pass = copy.deepcopy(base["air_quality_raw"])
-        for i in range(100):
-            w_pass[i]["current"]["temperature_2m"] = None
+        for i in range(32):
+            w_pass[i]["daily"]["temperature_2m_max"][1] = None
             a_pass[i]["current"]["us_aqi"] = None
         passed = fetch_data.build_daily_payload(
-            cities=cities, weather_raw=w_pass, air_quality_raw=a_pass, now=FIXED_NOW
+            cities=cities, weather_raw=w_pass, air_quality_raw=a_pass, now=FIXED_NOW, slot="mon"
         )
         self.assertEqual(passed["quality_gate"]["status"], "pass")
-        self.assertEqual(passed["quality_gate"]["valid_both_count"], 400)
+        self.assertEqual(passed["quality_gate"]["valid_both_count"], 128)
         self.assertEqual(passed["quality_gate"]["both_coverage"], 0.8)
 
-        # Drop 101 cities -> 399/500 = 79.8% < 80% -> FAIL CLOSED
-        w_pass[100]["current"]["temperature_2m"] = None
-        a_pass[100]["current"]["us_aqi"] = None
+        # Drop 33 cities -> 127/160 = 79.375% < 80% -> FAIL CLOSED
+        w_pass[32]["daily"]["temperature_2m_max"][1] = None
+        a_pass[32]["current"]["us_aqi"] = None
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
             fetch_data.build_daily_payload(
-                cities=cities, weather_raw=w_pass, air_quality_raw=a_pass, now=FIXED_NOW
+                cities=cities, weather_raw=w_pass, air_quality_raw=a_pass, now=FIXED_NOW, slot="mon"
             )
 
 
@@ -502,12 +477,12 @@ class RendererAttributionAndContractTests(unittest.TestCase):
     def _demo_payload(self) -> dict:
         cities = fetch_data.load_cities()
         fixtures = fetch_data.demo_raw_sources(cities, now=FIXED_NOW)
-        return fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW, source_mode="demo")
+        return fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW, slot="mon", source_mode="demo")
 
-    def test_demo_payload_500_cities_enforces_distinct_countries_in_every_top3(self) -> None:
+    def test_demo_payload_160_cities_enforces_distinct_countries_in_every_top3(self) -> None:
         payload = self._demo_payload()
-        self.assertEqual(payload["city_pool"]["total_cities"], 500)
-        self.assertGreaterEqual(payload["city_pool"]["distinct_countries"], 150)
+        self.assertEqual(payload["city_pool"]["total_cities"], 160)
+        self.assertGreaterEqual(payload["city_pool"]["distinct_countries"], 130)
 
         for board_name, board in (
             ("hottest_top3", payload["temperature_extremes"]["hottest_top3"]),
@@ -555,7 +530,7 @@ class RendererAttributionAndContractTests(unittest.TestCase):
         vm = generate_short.view_model(payload)
         self.assertIn("Data: Open-Meteo (CC BY 4.0)", vm["data_attribution"])
         self.assertIn("Data: Open-Meteo (CC BY 4.0)", vm["footer_left"])
-        self.assertIn("500", vm["footer_left"])
+        self.assertIn("160", vm["footer_left"])
         self.assertIn("同国限 1 城", vm["rule_badge"])
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -579,7 +554,7 @@ class RendererAttributionAndContractTests(unittest.TestCase):
         self.assertLessEqual(len(title), 100)
         self.assertIn("#Shorts", title)
         self.assertIn("全球城市档案", desc)
-        self.assertIn("500 座代表城市", desc)
+        self.assertIn("160 座代表城市", desc)
         self.assertIn("同国最多上榜 1 城", desc)
         self.assertIn("Data: Open-Meteo (CC BY 4.0)", desc)
         self.assertIn("PM2.5", desc)

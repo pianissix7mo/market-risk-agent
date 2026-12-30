@@ -61,7 +61,7 @@ channels/
     templates/short.html
     tests/
     requirements.txt
-  global-cities/                 # 频道 7：全球城市档案 · 今日全球城市极温 & 空气质量红黑榜（500 城 POST JSON 分批限流 16 秒 Short）
+  global-cities/                 # 频道 7：全球城市档案 · 今日全球城市极温 & 空气质量红黑榜（160 城分批 16 秒 Short）
     build_cities.py
     cities.json
     fetch_data.py
@@ -194,16 +194,11 @@ channels/
 
 ## 频道 7：全球城市档案（Global Cities · 今日全球城市极温 & 空气质量红黑榜）
 
-位于 `channels/global-cities/`，通过可复现脚本 `build_cities.py` 从开源 **GeoNames (`cities15000`) + Wikidata (`zh-CN`)** 筛选生成覆盖全球 **186 个国家/地区、7 大区域（亚洲/欧洲/北美/非洲/南美/中东/大洋洲）的 500 座代表城市**（`cities.json`，空间去重 ≥ 45km），每日通过 **Open-Meteo POST JSON 分批限流查询**，生成 16 秒现代杂志地理图鉴风（昼夜深蓝渐变 + 冰蓝/烈焰橙极温条 + 翠绿/警报紫 AQI 指示灯）9:16 中文 Short：
+每日按 America/Toronto 选题。周一全球极温与空气连霸榜，周二日最高温升降，周三亚洲（含中东）与大洋洲，周四昼夜温差，周五欧洲与美洲，周六最大风速及降水，周日宜居榜。可用 `fetch_data.py --demo --slot tue` 离线预览指定日期类型。
 
-- **POST JSON 分批 + 限流防超配额（彻底规避 HTTP 414 与 600/min 限流）**：
-  - 默认每批 `125` 城（500 城共 4 批气象 + 4 批空气质量 = 8 次 `POST` JSON 请求），请求体传入数组型 `latitude` / `longitude` / `current` / `timezone: ["UTC"]`；
-  - 批次之间自动间隔 `16s` 休眠，保证任意 60 秒滑动窗口内不超过 `500` 个坐标点调用（严格低于 Open-Meteo 免费版 `600 calls/min` 上限）。
-- **双分区榜单 + Top 3 同国防霸榜**：
-  - **极温两极榜**：今日最热 Top 3 城市 vs 今日最冷 Top 3 城市（°C 与全球最大温差）；
-  - **呼吸红黑榜**：今日空气最纯净 Top 3（US AQI 最低）vs 空气最差 Top 3（US AQI 最高 + PM2.5）；
-  - **防霸榜规则**：每个 Top 3 榜单中同一国家最多上榜 1 座城市，最大化「全球感」。
-- **质量闸门（fail-closed）**：至少 80% 城市（≥ 400/500）同时返回有效温度与有效 US AQI 数据才允许发布；部分城市缺失时自动跳过并记录 `errors`。
+- `build_cities.py` 保留 GeoNames 与 Wikidata 的 500 城母库 `cities-source.json`，按七区配额选取 160 城写入 `cities.json`。
+- Open-Meteo 每批 80 城，气象和空气各两次 GET。气象按当地日历的今日预报和昨日数据计算，空气采用当前 US AQI 和 PM2.5。全球和当日分区均须至少 80% 双源有效，全球至少 128 城。
+- 上传确认后在 upload-state 的 `history/global-cities.json` 记录每日全球四项冠军、连续天数和宜居名单。宜居榜要求最高温 18–26°C、US AQI ≤ 35，跳过前 14 个多伦多日历日已入选城市，按接近 22°C、低 AQI 排序，最多 5 城。demo 不读写历史。
 - **CC BY 4.0 合规与音频回退**：画面底部与视频简介均明确标注 `Data: Open-Meteo (CC BY 4.0)`；`.github/workflows/global-cities.yml` 绑定 GitHub Environment `global-cities` 与独立 `concurrency.group`（`global-cities-short`），由 `publish-all.yml` 每日派发；音频优先加载 `shared/assets/audio/global_cities_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
 
 ---
@@ -337,10 +332,10 @@ PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/generate
 python -m pip install -r channels/global-cities/requirements.txt
 PYTHONPATH=".:channels/global-cities" python -m unittest discover -s channels/global-cities/tests -v
 
-# （可选）从开源 GeoNames cities15000 + Wikidata 重新生成 500 城 cities.json
+# （可选）从开源 GeoNames cities15000 + Wikidata 重新生成 500 城母库及 160 城 cities.json
 PYTHONPATH=".:channels/global-cities" python channels/global-cities/build_cities.py
 
-# 离线 Demo 或真实 Open-Meteo 500 城 POST JSON 分批限流抓取并渲染 16 秒 Short
+# 离线 Demo 或真实 Open-Meteo 160 城分批抓取并渲染 16 秒 Short
 PYTHONPATH=".:channels/global-cities" python channels/global-cities/fetch_data.py --demo
 PYTHONPATH=".:channels/global-cities" python channels/global-cities/generate_short.py \
   --input channels/global-cities/output/latest_data.json \
