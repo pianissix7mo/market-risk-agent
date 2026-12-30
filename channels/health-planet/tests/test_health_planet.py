@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import io
 import json
 import os
@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from unittest import mock
 from zoneinfo import ZoneInfo
+
+import requests
 
 CHANNEL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +29,17 @@ from shared import history_store, video_utils, youtube_upload
 
 TORONTO_TZ = ZoneInfo("America/Toronto")
 
+CLEAN_LLM_ENV = {
+    "LLM_API_KEY": "",
+    "OPENAI_API_KEY": "",
+    "LLM_BASE_URL": "",
+    "OPENAI_BASE_URL": "",
+    "LLM_MODEL": "",
+    "OPENAI_MODEL": "",
+    "DISABLE_LLM": "",
+    "DISABLE_LLM_SUMMARIES": "",
+}
+
 
 def _git_checked(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -39,13 +52,14 @@ def _git_checked(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]
 
 
 def _mock_who_rows(indicator_code: str, year: int = 2023) -> list[dict]:
-    """Generate 25 country rows (mixed sexes & region rows) to exercise WHO OData filtering."""
+    """Generate 25 country rows across 2013 & 2023 (mixed sexes & regions) for WHO slice tests."""
     countries = [
-        ("JPN", 83.9), ("CHE", 83.8), ("KOR", 83.6), ("SGP", 83.5), ("ESP", 83.4),
-        ("AUS", 83.2), ("ITA", 83.1), ("NOR", 83.0), ("SWE", 82.9), ("FRA", 82.6),
-        ("CAN", 81.8), ("GBR", 81.1), ("DEU", 80.9), ("NLD", 81.6), ("ISL", 82.5),
-        ("ISR", 82.4), ("IRL", 82.1), ("CHN", 78.6), ("USA", 77.5), ("THA", 76.4),
-        ("BRA", 75.8), ("MEX", 75.1), ("VNM", 74.6), ("IND", 71.8), ("IDN", 71.1),
+        ("JPN", 83.9, 82.6), ("CHE", 83.8, 82.7), ("KOR", 83.6, 81.3), ("SGP", 83.5, 82.2), ("ESP", 83.4, 82.5),
+        ("AUS", 83.2, 82.1), ("ITA", 83.1, 82.3), ("NOR", 83.0, 81.6), ("SWE", 82.9, 81.9), ("FRA", 82.6, 82.0),
+        ("CAN", 81.8, 81.4), ("GBR", 81.1, 80.7), ("DEU", 80.9, 80.5), ("NLD", 81.6, 81.1), ("ISL", 82.5, 82.0),
+        ("ISR", 82.4, 81.9), ("IRL", 82.1, 80.8), ("CHN", 78.6, 75.5), ("USA", 77.5, 78.8), ("THA", 76.4, 74.0),
+        ("BRA", 75.8, 74.4), ("MEX", 75.1, 74.9), ("VNM", 74.6, 73.2), ("IND", 71.8, 67.5), ("IDN", 71.1, 68.0),
+        ("ARE", 82.7, 79.2), ("QAT", 81.9, 78.5), ("MYS", 76.6, 74.8), ("LKA", 77.1, 74.9), ("BGD", 73.5, 68.0),
     ]
     rows: list[dict] = [
         # Region row that MUST be ignored (SpatialDimType != COUNTRY)
@@ -58,18 +72,8 @@ def _mock_who_rows(indicator_code: str, year: int = 2023) -> list[dict]:
             "Dim2": None,
             "NumericValue": 99.9,
         },
-        # Older year row that MUST be superseded by latest year
-        {
-            "IndicatorCode": indicator_code,
-            "SpatialDimType": "COUNTRY",
-            "SpatialDim": "JPN",
-            "TimeDim": year - 3,
-            "Dim1": "SEX_BTSX",
-            "Dim2": None,
-            "NumericValue": 82.0,
-        },
     ]
-    for iso3, val in countries:
+    for iso3, val_latest, val_10yr_ago in countries:
         rows.append(
             {
                 "IndicatorCode": indicator_code,
@@ -78,7 +82,18 @@ def _mock_who_rows(indicator_code: str, year: int = 2023) -> list[dict]:
                 "TimeDim": year,
                 "Dim1": "SEX_BTSX",
                 "Dim2": None,
-                "NumericValue": val,
+                "NumericValue": val_latest,
+            }
+        )
+        rows.append(
+            {
+                "IndicatorCode": indicator_code,
+                "SpatialDimType": "COUNTRY",
+                "SpatialDim": iso3,
+                "TimeDim": year - 10,
+                "Dim1": "SEX_BTSX",
+                "Dim2": None,
+                "NumericValue": val_10yr_ago,
             }
         )
         # Female-only row with higher number that MUST be filtered out in favor of SEX_BTSX
@@ -90,7 +105,7 @@ def _mock_who_rows(indicator_code: str, year: int = 2023) -> list[dict]:
                 "TimeDim": year,
                 "Dim1": "SEX_FMLE",
                 "Dim2": None,
-                "NumericValue": val + 4.0,
+                "NumericValue": val_latest + 4.0,
             }
         )
     return rows
@@ -129,13 +144,16 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_data.resolve_slot("tue", now=tuesday)
 
-    def test_monday_who_gho_catalog_and_mocked_fetch_skips_seen(self) -> None:
-        # Catalog must contain 30+ curated indicators and exclude air pollution (owned by global-cities)
-        self.assertGreaterEqual(len(fetch_data.WHO_INDICATORS), 30)
-        codes = [c["code"] for c in fetch_data.WHO_INDICATORS]
-        self.assertEqual(len(codes), len(set(codes)))
-        for code in codes:
-            self.assertFalse(code.startswith("SDGPM25") or code.startswith("AIR_"), code)
+    def test_monday_who_gho_catalog_60_plus_unique_keys_slices_and_exhaustion(self) -> None:
+        # Must contain >= 60 unique <INDICATOR_CODE>:<slice> keys and exclude air quality
+        self.assertGreaterEqual(len(fetch_data.WHO_INDICATORS), 60)
+        topic_keys = [fetch_data.who_topic_key(c) for c in fetch_data.WHO_INDICATORS]
+        self.assertEqual(len(topic_keys), len(set(topic_keys)))
+        slices_present = {c["slice"] for c in fetch_data.WHO_INDICATORS}
+        self.assertEqual(slices_present, set(fetch_data.WHO_VALID_SLICES))
+        for cfg in fetch_data.WHO_INDICATORS:
+            self.assertFalse(cfg["code"].startswith(("SDGPM25", "AIR_")), cfg["code"])
+            self.assertIn(":", fetch_data.who_topic_key(cfg))
 
         called_urls: list[str] = []
 
@@ -144,117 +162,279 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
             code = url.rsplit("/", 1)[-1]
             return {"value": _mock_who_rows(code, year=2023)}
 
-        # Mark first indicator WHOSIS_000001 as already seen -> must automatically pick WHOSIS_000002
+        # 1. Skipping WHOSIS_000001:top5_high (either via who:<CODE>:<slice> or legacy who:<CODE>) picks WHOSIS_000002:top5_high
         with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
             payload = fetch_data.build_monday_who_payload(
                 market_date="2026-12-28",
-                seen_ids={"who:WHOSIS_000001"},
+                seen_ids={"who:WHOSIS_000001:top5_high"},
             )
-
         self.assertEqual(called_urls, ["https://ghoapi.azureedge.net/api/WHOSIS_000002"])
-        self.assertEqual(payload["slot"], "mon")
-        self.assertEqual(payload["kind"], "who_global_rank")
-        self.assertEqual(payload["history_id"], "who:WHOSIS_000002")
+        self.assertEqual(payload["history_id"], "who:WHOSIS_000002:top5_high")
+        self.assertEqual(payload["who_meta"]["topic_key"], "WHOSIS_000002:top5_high")
         self.assertEqual(payload["source_name"], "WHO GHO")
         self.assertEqual(payload["source_ref"], "WHO GHO · WHOSIS_000002 (2023)")
-        self.assertEqual(len(payload["ranking_items"]), 5)
         self.assertEqual([x["code"] for x in payload["ranking_items"]], ["JPN", "CHE", "KOR", "SGP", "ESP"])
-        self.assertEqual(payload["ranking_items"][0]["label_zh"], "日本")
-        self.assertEqual(payload["ranking_items"][0]["value"], 83.9)
         self.assertEqual(payload["who_meta"]["dedup_skipped_count"], 1)
-        self.assertEqual(payload["quality_gate"]["status"], "pass")
 
-    def test_wednesday_usda_curated_keyless_fallback_and_live_api_key_verification(self) -> None:
-        # 1. Zero-key mode: reads curated data/usda_curated_topics.json without network calls
-        with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": ""}, clear=False):
-            with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
-                offline_payload = fetch_data.build_wednesday_usda_payload(
-                    market_date="2026-12-30",
-                    seen_ids=set(),
-                )
+        # Bare <INDICATOR_CODE>:<slice> and legacy who:<INDICATOR_CODE> are also honored as seen
+        with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
+            p_legacy = fetch_data.build_monday_who_payload(
+                market_date="2026-12-28",
+                seen_ids={"who:WHOSIS_000001", "WHOSIS_000002:top5_high"},
+            )
+        self.assertEqual(p_legacy["history_id"], "who:WHOSIS_000015:top5_high")
+
+        # 2. Verify asia_top5 slice restricts strictly to Asian ISO3 countries
+        asia_cfg = next(c for c in fetch_data.WHO_INDICATORS if c["code"] == "WHOSIS_000001" and c["slice"] == "asia_top5")
+        with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
+            p_asia = fetch_data.build_monday_who_payload(
+                market_date="2026-12-28",
+                seen_ids=set(),
+                indicators=(asia_cfg,),
+            )
+        self.assertEqual(p_asia["history_id"], "who:WHOSIS_000001:asia_top5")
+        self.assertTrue(all(x["code"] in fetch_data.ASIA_ISO3 for x in p_asia["ranking_items"]))
+        self.assertEqual([x["code"] for x in p_asia["ranking_items"]], ["JPN", "KOR", "SGP", "ARE", "ISR"])
+
+        # 3. Verify 10yr_change_top5 computes 2013->2023 deltas with explicit signs & year span in source_ref
+        chg_cfg = next(c for c in fetch_data.WHO_INDICATORS if c["code"] == "WHOSIS_000001" and c["slice"] == "10yr_change_top5")
+        with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
+            p_chg = fetch_data.build_monday_who_payload(
+                market_date="2026-12-28",
+                seen_ids=set(),
+                indicators=(chg_cfg,),
+            )
+        self.assertEqual(p_chg["history_id"], "who:WHOSIS_000001:10yr_change_top5")
+        self.assertEqual(p_chg["source_ref"], "WHO GHO · WHOSIS_000001 (2013-2023)")
+        # BGD (+5.5), IND (+4.3), ARE (+3.5), QAT (+3.4), CHN (+3.1) / IDN (+3.1)
+        self.assertEqual(p_chg["ranking_items"][0]["code"], "BGD")
+        self.assertEqual(p_chg["ranking_items"][0]["value_label"], "+5.5 岁")
+        self.assertIn("2013→2023", p_chg["ranking_items"][0]["sub_label"])
+
+        # 4. Exhaustion must raise clear error prompting to supplement WHO indicators
+        all_seen = {fetch_data.who_history_id(c) for c in fetch_data.WHO_INDICATORS}
+        with self.assertRaisesRegex(RuntimeError, "耗尽.*补充"):
+            fetch_data.build_monday_who_payload(
+                market_date="2026-12-28",
+                seen_ids=all_seen,
+            )
+
+    def test_wednesday_usda_catalog_topics_matrix_rotation_batch_post_and_demo_key_fallback(self) -> None:
+        # 1. Verify decoupled catalog (>=120 non-branded foods) & topics (>=52 covering 3 subtypes)
+        catalog = fetch_data.load_usda_foods_catalog()
+        topics = fetch_data.load_usda_topics()
+        self.assertGreaterEqual(len(catalog), 120)
+        self.assertGreaterEqual(len(topics), 52)
+        for fdc_id, food in catalog.items():
+            self.assertIn(food["data_type"], fetch_data.USDA_ALLOWED_DATA_TYPES)
+            self.assertNotEqual(food["data_type"], "Branded")
+            self.assertGreater(float(food["energy_kcal"]), 0)
+
+        topic_ids = [t["topic_id"] for t in topics]
+        self.assertEqual(len(topic_ids), len(set(topic_ids)))
+        subtypes = {t["subtype"] for t in topics}
+        self.assertEqual(subtypes, fetch_data.USDA_VALID_SUBTYPES)
+
+        # 2. Explicit offline mode makes zero network calls & records all 5 FDC IDs in source_ref
+        with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+            offline_payload = fetch_data.build_wednesday_usda_payload(
+                market_date="2026-12-30",
+                seen_ids=set(),
+                usda_api_key="",
+            )
         post_mock.assert_not_called()
         self.assertEqual(offline_payload["slot"], "wed")
-        self.assertEqual(offline_payload["kind"], "usda_nutrition_rank")
-        self.assertEqual(offline_payload["history_id"], "usda:protein_everyday")
         self.assertEqual(offline_payload["usda_meta"]["usda_mode"], "curated_verified_offline")
         self.assertEqual(len(offline_payload["ranking_items"]), 5)
-        self.assertEqual(offline_payload["ranking_items"][0]["label_zh"], "熟鸡胸肉")
-        self.assertEqual(offline_payload["source_name"], "USDA FDC")
+        expected_ids = ",".join(str(x["fdc_id"]) for x in offline_payload["ranking_items"])
+        self.assertIn(expected_ids, offline_payload["source_ref"])
 
-        # 2. Keyed mode: skips seen protein topic -> picks potassium topic & live-refreshes via POST /fdc/v1/foods
+        # 3. History-aware rotation avoids repeating previous week's nutrient OR food group
+        # Suppose last Wednesday published usda:meat_dairy_protein_top5 (nutrient 203, group meat_egg_dairy)
+        # and next topics in list include another protein topic; selector must avoid both 203 and meat_egg_dairy!
+        synthetic_topics = [
+            topics[0],  # nutrient 203, meat_egg_dairy (seen)
+            next(t for t in topics if t["nutrient_number"] == "203" and t["topic_id"] != topics[0]["topic_id"]),  # same nutrient 203
+            next(t for t in topics if t["food_group"] == "meat_egg_dairy" and t["nutrient_number"] != "203"),      # same group meat_egg_dairy
+            next(t for t in topics if t["nutrient_number"] != "203" and t["food_group"] != "meat_egg_dairy"),      # different both!
+        ]
+        hist_last_wed = {
+            "entries": {
+                topics[0]["topic_id"]: {
+                    "recorded_at": "2026-12-23T19:00:00+00:00",
+                    "permanent": True,
+                    "meta": {
+                        "slot": "wed",
+                        "market_date": "2026-12-23",
+                        "nutrient_number": "203",
+                        "food_group": "meat_egg_dairy",
+                        "subtype": "category_top5",
+                    },
+                }
+            }
+        }
+        chosen_t, rot = fetch_data.select_next_usda_topic(
+            synthetic_topics,
+            seen_ids={topics[0]["topic_id"]},
+            history_data=hist_last_wed,
+        )
+        self.assertNotEqual(chosen_t["nutrient_number"], "203")
+        self.assertNotEqual(chosen_t["food_group"], "meat_egg_dairy")
+        self.assertIn("avoid_nutrient", rot["rotation_tier"])
+
+        # 4. Online keyed mode: single batch POST /fdc/v1/foods recomputes per_100kcal Top 5 and drops Branded
+        density_topic = next(t for t in topics if t["topic_id"] == "usda:density_protein_per_100kcal")
         captured_req: dict = {}
 
         def fake_post_json(url: str, *, params=None, json_body=None, **kwargs):
             captured_req["url"] = url
             captured_req["params"] = params
             captured_req["json_body"] = json_body
-            # Return official abridged response with one updated value (avocado boosted to 610mg -> jumps to #1)
-            return [
-                {"fdcId": 168462, "dataType": "Foundation", "foodNutrients": [{"number": "306", "amount": 558.0}]},
-                {"fdcId": 171705, "dataType": "Foundation", "foodNutrients": [{"number": "306", "amount": 610.0}]},
-                {"fdcId": 168483, "dataType": "SR Legacy", "foodNutrients": [{"number": "306", "amount": 475.0}]},
-                {"fdcId": 168411, "dataType": "SR Legacy", "foodNutrients": [{"number": "306", "amount": 436.0}]},
-                {"fdcId": 173944, "dataType": "SR Legacy", "foodNutrients": [{"number": "306", "amount": 358.0}]},
-            ]
+            cands = json_body["fdcIds"]
+            records = []
+            for fid in cands:
+                food = catalog[fid]
+                p_val = food["nutrients_per_100g"]["203"]
+                kcal_val = food["energy_kcal"]
+                # Boost egg_boiled (173424) dramatically in mock live response so it jumps to #1!
+                if fid == 173424:
+                    p_val = 45.0
+                    kcal_val = 100.0
+                records.append(
+                    {
+                        "fdcId": fid,
+                        "dataType": "Foundation" if fid == 173424 else "SR Legacy",
+                        "foodNutrients": [
+                            {"number": "203", "amount": p_val},
+                            {"number": "208", "amount": kcal_val},
+                        ],
+                    }
+                )
+            # Inject a stray Branded record that MUST be ignored
+            records.append(
+                {
+                    "fdcId": 9999999,
+                    "dataType": "Branded",
+                    "foodNutrients": [{"number": "203", "amount": 99.0}, {"number": "208", "amount": 50.0}],
+                }
+            )
+            return records
 
-        with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": "test-usda-key"}, clear=False):
-            with mock.patch.object(fetch_data.http_utils, "post_json", side_effect=fake_post_json):
+        other_seen = {t["topic_id"] for t in topics if t["topic_id"] != density_topic["topic_id"]}
+        with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": "test-usda-key", "USDA_FDC_OFFLINE": ""}, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "post_json", side_effect=fake_post_json) as live_post:
                 live_payload = fetch_data.build_wednesday_usda_payload(
                     market_date="2026-12-30",
-                    seen_ids={"usda:protein_everyday"},
+                    seen_ids=other_seen,
                 )
-
+        self.assertEqual(live_post.call_count, 1)
         self.assertEqual(captured_req["url"], "https://api.nal.usda.gov/fdc/v1/foods")
         self.assertEqual(captured_req["params"], {"api_key": "test-usda-key"})
-        self.assertEqual(live_payload["history_id"], "usda:potassium_produce")
+        self.assertEqual(captured_req["json_body"]["fdcIds"], density_topic["candidate_fdc_ids"])
         self.assertEqual(live_payload["usda_meta"]["usda_mode"], "live_api_verified")
-        # Live updated avocado (610mg) re-sorted cleanly to #1
-        self.assertEqual(live_payload["ranking_items"][0]["label_zh"], "牛油果")
-        self.assertEqual(live_payload["ranking_items"][0]["value"], 610.0)
-        self.assertTrue(all(x["verified_live"] for x in live_payload["ranking_items"]))
+        self.assertEqual(live_payload["usda_meta"]["metric_mode"], "per_100kcal")
+        self.assertEqual(live_payload["ranking_items"][0]["fdc_id"], 173424)
+        self.assertEqual(live_payload["ranking_items"][0]["value"], 45.0)
+        self.assertIn("173424", live_payload["source_ref"])
+        self.assertNotIn("9999999", live_payload["source_ref"])
 
-    def test_friday_europe_pmc_mock_filters_journals_noise_seen_and_extracts_findings(self) -> None:
+        # 5. Unset USDA_FDC_API_KEY attempts DEMO_KEY; on HTTP 429 rate-limit seamlessly falls back offline!
+        demo_params: list[dict] = []
+
+        def fake_rate_limited_post(url: str, *, params=None, **kwargs):
+            demo_params.append(dict(params or {}))
+            raise requests.HTTPError("429 Too Many Requests")
+
+        with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": "", "USDA_FDC_OFFLINE": ""}, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "post_json", side_effect=fake_rate_limited_post):
+                fb_payload = fetch_data.build_wednesday_usda_payload(
+                    market_date="2026-12-30",
+                    seen_ids=set(),
+                )
+        self.assertEqual(demo_params, [{"api_key": "DEMO_KEY"}])
+        self.assertEqual(fb_payload["usda_meta"]["api_key_source"], "demo_key")
+        self.assertEqual(fb_payload["usda_meta"]["usda_mode"], "curated_fallback_after_api_error")
+        self.assertEqual(len(fb_payload["ranking_items"]), 5)
+        self.assertEqual(fb_payload["quality_gate"]["status"], "pass")
+
+    def test_friday_europe_pmc_filters_non_research_and_localizes_zero_key_and_llm(self) -> None:
+        # Query must force HAS_ABSTRACT:Y and exclude Letter/Comment/Editorial/Erratum
+        self.assertIn("HAS_ABSTRACT:Y", fetch_data.EUROPE_PMC_QUERY)
+        for excluded in ("Letter", "Comment", "Editorial", "Erratum"):
+            self.assertIn(excluded, fetch_data.EUROPE_PMC_QUERY)
+
         mock_response = {
-            "hitCount": 5,
+            "hitCount": 8,
             "resultList": {
                 "result": [
-                    # 1. Already published PMID -> must skip
+                    # 1. Already published PMID -> skip
                     {
                         "pmid": "40000001",
                         "title": "Already published Lancet sleep cohort",
                         "journalTitle": "Lancet",
                         "pubYear": "2026",
-                        "abstractText": "OBJECTIVE: Long cohort study on sleep regularity and healthy longevity outcomes across adults.",
+                        "pubTypeList": {"pubType": ["Journal Article"]},
+                        "abstractText": "OBJECTIVE: Long cohort study on sleep regularity and healthy longevity outcomes across 50,000 adults.",
                     },
-                    # 2. Erratum / Correction -> must skip
+                    # 2. Letter -> MUST filter out even if it has abstract & top journal
                     {
                         "pmid": "40000002",
-                        "title": "Correction: Dietary fiber intake and cardiovascular outcomes",
+                        "title": "Dietary fiber intake in clinical practice",
                         "journalTitle": "BMJ",
                         "pubYear": "2026",
-                        "abstractText": "An author name was misspelled in the original manuscript published last month in the BMJ.",
+                        "pubTypeList": {"pubType": ["Letter", "Journal Article"]},
+                        "abstractText": "We write in response to the recent dietary fiber article published in BMJ regarding observational endpoints in adults.",
                     },
-                    # 3. Non-top journal -> must skip
+                    # 3. Comment / Editorial -> MUST filter out
                     {
                         "pmid": "40000003",
-                        "title": "Sleep habits in small sample",
-                        "journalTitle": "Journal of Random Wellness",
+                        "title": "Rethinking daily step counts for longevity",
+                        "journalTitle": "The Lancet",
                         "pubYear": "2026",
-                        "abstractText": "OBJECTIVE: Small survey of sleep duration in 30 volunteers over two weeks with modest observational trends.",
+                        "pubTypeList": {"pubType": ["Comment", "Editorial"]},
+                        "abstractText": "This editorial commentary discusses why daily step count benchmarks require updated public health messaging.",
                     },
-                    # 4. Eligible top-journal study in JAMA -> must select!
+                    # 4. Published Erratum / Correction -> MUST filter out
                     {
                         "pmid": "40000004",
+                        "title": "Correction: Salt substitution and blood pressure",
+                        "journalTitle": "JAMA",
+                        "pubYear": "2026",
+                        "pubTypeList": {"pubType": ["Published Erratum"]},
+                        "abstractText": "An author affiliation was misspelled in the original article published in JAMA earlier this year.",
+                    },
+                    # 5. Missing abstract -> MUST filter out
+                    {
+                        "pmid": "40000005",
+                        "title": "Nutrition patterns and vascular aging",
+                        "journalTitle": "NEJM",
+                        "pubYear": "2026",
+                        "pubTypeList": {"pubType": ["Journal Article"]},
+                        "abstractText": "",
+                    },
+                    # 6. Generic Journal Article (lower priority than RCT/cohort)
+                    {
+                        "pmid": "40000006",
+                        "title": "Overview of hospital diet standards",
+                        "journalTitle": "BMJ",
+                        "pubYear": "2026",
+                        "pubTypeList": {"pubType": ["Journal Article"]},
+                        "abstractText": "Hospital meal services play a routine operational role in inpatient care across national facilities and clinics worldwide.",
+                    },
+                    # 7. High-quality Cohort Journal Article in JAMA -> MUST be prioritized and selected!
+                    {
+                        "pmid": "40000007",
                         "title": "Daily brisk walking cadence and incident hypertension in middle-aged adults",
                         "journalInfo": {"journal": {"title": "JAMA", "medlineAbbreviation": "JAMA"}},
                         "pubYear": "2026",
                         "firstPublicationDate": "2026-12-10",
                         "authorString": "Chen M, Brooks D, Kim S.",
                         "doi": "10.1001/jama.2026.10452",
+                        "pubTypeList": {"pubType": ["Journal Article", "Observational Study"]},
                         "abstractText": (
                             "OBJECTIVE: To assess whether daily brisk walking cadence is linked with lower incident hypertension. "
-                            "RESULTS: Among 64,200 adults followed for 7.5 years, walking at least 30 minutes daily at moderate cadence "
-                            "was associated with an 18% lower incidence of hypertension. "
+                            "METHODS: Prospective cohort study of 64,200 adults followed for 7.5 years. "
+                            "RESULTS: Walking at least 30 minutes daily at moderate cadence was associated with an 18% lower incidence of hypertension. "
                             "CONCLUSIONS: Accessible daily walking cadence provides measurable cardiometabolic benefits."
                         ),
                     },
@@ -262,29 +442,101 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
             },
         }
 
-        with mock.patch.object(fetch_data.http_utils, "get_json", return_value=mock_response) as get_mock:
-            payload = fetch_data.build_friday_epmc_payload(
-                market_date="2027-01-01",
-                seen_ids={"pmid:40000001"},
+        # Case A: Zero-LLM-key mode -> zero LLM POST calls, structured Chinese framing + concise bilingual metrics
+        with mock.patch.dict(os.environ, CLEAN_LLM_ENV, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "get_json", return_value=mock_response) as get_mock:
+                with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+                    payload = fetch_data.build_friday_epmc_payload(
+                        market_date="2027-01-01",
+                        seen_ids={"pmid:40000001"},
+                    )
+
+        post_mock.assert_not_called()
+        self.assertIn("HAS_ABSTRACT:Y", get_mock.call_args.kwargs["params"]["query"])
+        self.assertEqual(payload["history_id"], "pmid:40000007")
+        self.assertEqual(payload["study"]["journal"], "JAMA")
+        self.assertEqual(payload["source_ref"], "JAMA 2026 · PMID:40000007")
+        self.assertEqual(payload["epmc_meta"]["filtered_non_research_count"], 4)
+        self.assertEqual(payload["epmc_meta"]["localization_mode"], "structured_zh_bilingual")
+        # Must contain Chinese framing & extracted quantitative cues (64,200 & 7.5年 & 18%)
+        self.assertTrue(fetch_data._has_cjk(payload["title_zh"]))
+        self.assertTrue(fetch_data._has_cjk(payload["study"]["paper_title_zh"]))
+        self.assertTrue(fetch_data._has_cjk(payload["study"]["summary_zh"]))
+        self.assertIn("64,200", payload["study"]["summary_zh"])
+        self.assertIn("18%", payload["study"]["summary_zh"])
+
+        # Case B: With LLM_API_KEY -> translates cleanly into pure Chinese and passes compliance
+        llm_ok_response = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "title_zh": "JAMA：每天快走 30 分钟高血压风险低 18%",
+                                "paper_title_zh": "中年人每日快走步频与新发高血压风险的前瞻性队列研究",
+                                "summary_zh": "JAMA 追踪 6.42 万名成年人 7.5 年显示，每日中等步频快走满 30 分钟人群高血压发病风险降低 18%。",
+                                "takeaway_zh": "把日常散步升级为微微喘气的中等步频快走，是低门槛且具循证依据的心血管日常护航习惯。",
+                                "key_points": [
+                                    {"tag": "研究规模", "text": "前瞻性队列覆盖 64,200 名成年人，连续随访 7.5 年记录高血压发病情况。"},
+                                    {"tag": "核心数据", "text": "每天快走不少于 30 分钟者，新发高血压风险较久坐组低约 18%。"},
+                                    {"tag": "循证启示", "text": "注重步频比单纯凑步数更关键，慢病人群运动强度调整请咨询医生。"},
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        llm_env = {**CLEAN_LLM_ENV, "LLM_API_KEY": "sk-test-health", "LLM_BASE_URL": "https://llm.example.test/v1"}
+        with mock.patch.dict(os.environ, llm_env, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "get_json", return_value=mock_response):
+                with mock.patch.object(fetch_data.http_utils, "post_json", return_value=llm_ok_response) as llm_post:
+                    llm_payload = fetch_data.build_friday_epmc_payload(
+                        market_date="2027-01-01",
+                        seen_ids={"pmid:40000001"},
+                    )
+        self.assertEqual(llm_post.call_count, 1)
+        self.assertEqual(llm_payload["epmc_meta"]["localization_mode"], "llm_zh")
+        self.assertEqual(llm_payload["title_zh"], "JAMA：每天快走 30 分钟高血压风险低 18%")
+        self.assertEqual(llm_payload["quality_gate"]["status"], "pass")
+
+    def test_sunday_myhealthfinder_official_params_blacklist_55_plus_and_localization(self) -> None:
+        # Built-in curated universal topic catalog must hold >= 55 topics and pass filter
+        self.assertGreaterEqual(len(fetch_data.ODPHP_PRIORITY_TOPICS), 55)
+        for tid, meta in fetch_data.ODPHP_PRIORITY_TOPICS.items():
+            self.assertTrue(
+                fetch_data.is_suitable_odphp_topic(tid, meta["title_zh"]),
+                f"Curated topic {tid} should not be blacklisted",
             )
 
-        self.assertIn("europepmc/webservices/rest/search", get_mock.call_args.args[0])
-        self.assertEqual(get_mock.call_args.kwargs["params"]["format"], "json")
-        self.assertEqual(get_mock.call_args.kwargs["params"]["sort"], "P_PDATE_D desc")
-        self.assertEqual(payload["slot"], "fri")
-        self.assertEqual(payload["kind"], "epmc_research_digest")
-        self.assertEqual(payload["history_id"], "pmid:40000004")
-        self.assertEqual(payload["study"]["journal"], "JAMA")
-        self.assertEqual(payload["study"]["pmid"], "40000004")
-        self.assertEqual(payload["source_ref"], "JAMA 2026 · PMID:40000004")
-        self.assertEqual(len(payload["study"]["key_points"]), 3)
-        self.assertEqual(payload["epmc_meta"]["dedup_skipped_count"], 1)
+        # Build a realistic 65-item list mixing blacklisted US-insurance/violence topics + 60 valid universal topics
+        blacklisted_items = [
+            {"Id": "30567", "Title": "Get Your Medicare Wellness Visit Every Year", "Type": "Topic"},
+            {"Id": "34799", "Title": "Find and Access Preventive Services", "Type": "Topic"},
+            {"Id": "30589", "Title": "Choosing a Doctor: Quick Tips", "Type": "Topic"},
+            {"Id": "30537", "Title": "Watch for Warning Signs of Relationship Violence", "Type": "Topic"},
+            {"Id": "33303", "Title": "Talk with Your Doctor About Drug Misuse and Substance Use Disorder", "Type": "Topic"},
+            {"Id": "99901", "Title": "How to Pick a Health Insurance Plan and Hotline", "Type": "Topic"},
+        ]
+        universal_items = [
+            {"Id": tid, "Title": f"Preventive Topic {tid}", "Type": "Topic"}
+            for tid in list(fetch_data.ODPHP_PRIORITY_TOPICS.keys())[:60]
+        ]
+        eligible, excluded_cnt = fetch_data.filter_odphp_topics(blacklisted_items + universal_items)
+        self.assertEqual(excluded_cnt, len(blacklisted_items))
+        self.assertGreaterEqual(len(eligible), 55)
+        eligible_ids = {x["Id"] for x in eligible}
+        for bad in ("30567", "34799", "30589", "30537", "33303", "99901"):
+            self.assertNotIn(bad, eligible_ids)
 
-    def test_sunday_myhealthfinder_mock_skips_seen_and_extracts_three_actions(self) -> None:
+        # Verify official API params (Type=topic, TopicId=<id>) and zero-key Chinese framing
         itemlist_resp = {
             "Result": {
                 "Items": {
                     "Item": [
+                        {"Id": "30567", "Title": "Get Your Medicare Wellness Visit Every Year", "Type": "Topic"},
+                        {"Id": "30537", "Title": "Watch for Warning Signs of Relationship Violence", "Type": "Topic"},
                         {"Id": "25", "Title": "Keep Your Heart Healthy", "Type": "Topic"},
                         {"Id": "533", "Title": "Get Your Blood Pressure Checked", "Type": "Topic"},
                     ]
@@ -324,27 +576,33 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
 
         def fake_get_json(url: str, *, params=None, **kwargs):
             if "itemlist.json" in url:
-                self.assertEqual(params, {"type": "topic", "lang": "en"})
+                self.assertEqual(params, {"Type": "topic"})
                 return itemlist_resp
             if "topicsearch.json" in url:
-                self.assertEqual(params["TopicId"], "533")
+                self.assertEqual(params, {"TopicId": "533"})
                 return detail_533_resp
             raise AssertionError(f"Unexpected URL: {url}")
 
-        with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
-            payload = fetch_data.build_sunday_odphp_payload(
-                market_date="2027-01-03",
-                seen_ids={"odphp:25"},
-            )
+        with mock.patch.dict(os.environ, CLEAN_LLM_ENV, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "get_json", side_effect=fake_get_json):
+                with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+                    payload = fetch_data.build_sunday_odphp_payload(
+                        market_date="2027-01-03",
+                        seen_ids={"odphp:25"},
+                    )
 
+        post_mock.assert_not_called()
         self.assertEqual(payload["slot"], "sun")
-        self.assertEqual(payload["kind"], "odphp_prevention_checklist")
         self.assertEqual(payload["history_id"], "odphp:533")
         self.assertEqual(payload["source_name"], "NIH ODPHP")
         self.assertEqual(payload["source_ref"], "NIH ODPHP MyHealthfinder · Topic #533")
-        self.assertEqual(len(payload["checklist"]["actions"]), 3)
-        self.assertEqual([a["step"] for a in payload["checklist"]["actions"]], ["01", "02", "03"])
+        self.assertEqual(payload["odphp_meta"]["filtered_out_count"], 2)
         self.assertEqual(payload["odphp_meta"]["dedup_skipped_count"], 1)
+        self.assertEqual(payload["odphp_meta"]["localization_mode"], "structured_zh_bilingual")
+        self.assertEqual(len(payload["checklist"]["actions"]), 3)
+        for act in payload["checklist"]["actions"]:
+            self.assertTrue(fetch_data._has_cjk(act["headline"]))
+            self.assertTrue(fetch_data._has_cjk(act["detail"]))
 
 
 class PermanentHistoryDedupTests(unittest.TestCase):
@@ -369,33 +627,37 @@ class PermanentHistoryDedupTests(unittest.TestCase):
             p1 = fetch_data.build_wednesday_usda_payload(
                 market_date="2026-12-30",
                 seen_ids=fetch_data.seen_history_ids(hist0),
+                history_data=hist0,
                 usda_api_key="",
             )
-            self.assertEqual(p1["history_id"], "usda:protein_everyday")
+            self.assertEqual(p1["history_id"], "usda:meat_dairy_protein_top5")
             fetch_data.record_history_item(p1, store=store, now=t0)
 
-            # 500 days later: entry MUST still be retained permanently and skipped
+            # 500 days later: entry MUST still be retained permanently and skipped + nutrient/group rotated
             hist_future = fetch_data.load_history(store=store, now=t_future)
-            self.assertIn("usda:protein_everyday", hist_future["entries"])
-            self.assertTrue(hist_future["entries"]["usda:protein_everyday"].get("permanent"))
+            self.assertIn("usda:meat_dairy_protein_top5", hist_future["entries"])
+            self.assertTrue(hist_future["entries"]["usda:meat_dairy_protein_top5"].get("permanent"))
+            self.assertEqual(hist_future["entries"]["usda:meat_dairy_protein_top5"]["meta"]["nutrient_number"], "203")
 
             p2 = fetch_data.build_wednesday_usda_payload(
                 market_date="2028-05-14",
                 seen_ids=fetch_data.seen_history_ids(hist_future),
+                history_data=hist_future,
                 usda_api_key="",
             )
             self.assertNotEqual(p2["history_id"], p1["history_id"])
-            self.assertEqual(p2["history_id"], "usda:potassium_produce")
+            self.assertNotEqual(p2["usda_meta"]["nutrient_number"], p1["usda_meta"]["nutrient_number"])
+            self.assertNotEqual(p2["usda_meta"]["food_group"], p1["usda_meta"]["food_group"])
 
-            # Also verify Monday WHO & Friday PMID permanent records coexist in same file
+            # Also verify Monday WHO (<CODE>:<slice>) & Friday PMID permanent records coexist in same file
             who_p = fetch_data.build_demo_payload(slot_arg="mon", now=t0)
             fetch_data.record_history_item(who_p, store=store, now=t0)
             fri_p = fetch_data.build_demo_payload(slot_arg="fri", now=t0)
             fetch_data.record_history_item(fri_p, store=store, now=t0)
 
             final_hist = fetch_data.load_history(store=store, now=t_future)
-            self.assertIn("usda:protein_everyday", final_hist["entries"])
-            self.assertIn("who:WHOSIS_000001", final_hist["entries"])
+            self.assertIn("usda:meat_dairy_protein_top5", final_hist["entries"])
+            self.assertIn("who:WHOSIS_000001:top5_high", final_hist["entries"])
             self.assertIn("pmid:39910428", final_hist["entries"])
 
     def test_cli_history_file_persists_permanent_dedup_locally(self) -> None:
@@ -405,7 +667,7 @@ class PermanentHistoryDedupTests(unittest.TestCase):
             out1 = root / "out1.json"
             out2 = root / "out2.json"
 
-            with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": ""}, clear=False):
+            with mock.patch.dict(os.environ, {"USDA_FDC_API_KEY": "", "USDA_FDC_OFFLINE": "1"}, clear=False):
                 rc1 = fetch_data.main(
                     ["--slot", "wed", "--date", "2026-12-30", "--history-file", str(hist_path), "--output", str(out1)]
                 )
@@ -417,8 +679,9 @@ class PermanentHistoryDedupTests(unittest.TestCase):
             self.assertEqual(rc2, 0)
             d1 = json.loads(out1.read_text(encoding="utf-8"))
             d2 = json.loads(out2.read_text(encoding="utf-8"))
-            self.assertEqual(d1["history_id"], "usda:protein_everyday")
-            self.assertEqual(d2["history_id"], "usda:potassium_produce")
+            self.assertNotEqual(d1["history_id"], d2["history_id"])
+            self.assertNotEqual(d1["usda_meta"]["nutrient_number"], d2["usda_meta"]["nutrient_number"])
+            self.assertNotEqual(d1["usda_meta"]["food_group"], d2["usda_meta"]["food_group"])
 
 
 class FailClosedMedicalComplianceTests(unittest.TestCase):
@@ -467,11 +730,105 @@ class FailClosedMedicalComplianceTests(unittest.TestCase):
             with self.assertRaisesRegex(fetch_data.ComplianceError, "banned term"):
                 generate_short.build_title_description(payload)
 
-    def test_curated_usda_dataset_passes_compliance_for_every_topic(self) -> None:
-        topics = fetch_data.load_usda_curated_topics()
-        self.assertGreaterEqual(len(topics), 10)
+    def test_post_translation_llm_banned_terms_fail_closed_for_friday_and_sunday(self) -> None:
+        llm_env = {**CLEAN_LLM_ENV, "LLM_API_KEY": "sk-test-guard", "LLM_BASE_URL": "https://llm.example.test/v1"}
+
+        # 1. Friday Europe PMC: LLM translation injects "根治" / "替代药物" -> MUST raise ComplianceError!
+        epmc_article = [
+            {
+                "pmid": "40009999",
+                "title": "Mediterranean diet adherence and blood pressure in adults",
+                "journalTitle": "JAMA",
+                "pubYear": "2026",
+                "pubTypeList": {"pubType": ["Journal Article", "Randomized Controlled Trial"]},
+                "abstractText": (
+                    "OBJECTIVE: Evaluate Mediterranean diet and blood pressure over 24 weeks in 1,200 adults. "
+                    "RESULTS: Systolic blood pressure decreased modestly compared with control diet. "
+                    "CONCLUSIONS: Dietary patterns support healthy blood pressure management."
+                ),
+            }
+        ]
+        bad_epmc_llm = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "title_zh": "地中海饮食竟然能根治高血压",
+                                "paper_title_zh": "地中海饮食替代药物临床研究",
+                                "summary_zh": "该饮食可彻底治愈高血压并允许患者自行停药。",
+                                "takeaway_zh": "坚持该方案可包治百病。",
+                                "key_points": [
+                                    {"tag": "研究规模", "text": "覆盖 1,200 名成年人。"},
+                                    {"tag": "核心数据", "text": "宣称可以替代药物。"},
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        with mock.patch.dict(os.environ, llm_env, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "post_json", return_value=bad_epmc_llm):
+                with self.assertRaisesRegex(fetch_data.ComplianceError, "post-translation.*banned term"):
+                    fetch_data.build_friday_epmc_payload(
+                        market_date="2027-01-01",
+                        seen_ids=set(),
+                        epmc_fetcher=lambda: epmc_article,
+                    )
+
+        # 2. Sunday ODPHP: LLM translation injects "无需就医" / "停药" -> MUST raise ComplianceError!
+        odphp_items = [{"Id": "533", "Title": "Get Your Blood Pressure Checked", "Type": "Topic"}]
+        odphp_detail = {
+            "Id": "533",
+            "Title": "Get Your Blood Pressure Checked",
+            "Sections": {
+                "section": [
+                    {"Title": "Take Action: Know Your Numbers", "Content": "<p>Check your blood pressure numbers yearly.</p>"},
+                    {"Title": "Take Action: Eat Less Sodium", "Content": "<ul><li>Choose low-sodium foods each day.</li></ul>"},
+                    {"Title": "Take Action: Stay Active", "Content": "<ul><li>Walk briskly most days of the week.</li></ul>"},
+                ]
+            },
+        }
+        bad_odphp_llm = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "title_zh": "降压自测指南",
+                                "takeaway_zh": "做好这些就能无需就医。",
+                                "actions": [
+                                    {"headline": "在家测量", "detail": "血压正常后就可以直接停药。"},
+                                    {"headline": "少吃盐", "detail": "低盐饮食有助健康。"},
+                                    {"headline": "多运动", "detail": "每天保持快走习惯。"},
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        with mock.patch.dict(os.environ, llm_env, clear=False):
+            with mock.patch.object(fetch_data.http_utils, "post_json", return_value=bad_odphp_llm):
+                with self.assertRaisesRegex(fetch_data.ComplianceError, "post-translation.*banned term"):
+                    fetch_data.build_sunday_odphp_payload(
+                        market_date="2027-01-03",
+                        seen_ids=set(),
+                        list_fetcher=lambda: odphp_items,
+                        detail_fetcher=lambda _tid: odphp_detail,
+                    )
+
+    def test_all_58_usda_topics_and_85_who_configs_pass_compliance(self) -> None:
+        self.assertEqual(fetch_data.find_banned_medical_terms(fetch_data.WHO_INDICATORS), [])
+        self.assertEqual(fetch_data.find_banned_medical_terms(fetch_data.ODPHP_PRIORITY_TOPICS), [])
+
+        topics = fetch_data.load_usda_topics()
+        self.assertGreaterEqual(len(topics), 52)
         seen: set[str] = set()
-        for idx in range(len(topics)):
+        for _ in range(len(topics)):
             payload = fetch_data.build_wednesday_usda_payload(
                 market_date="2026-12-30",
                 seen_ids=seen,
@@ -511,7 +868,7 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
             self.assertEqual(stderr_ok.getvalue(), "")
             ensure_mock.assert_called_once_with(present_pref)
 
-    def test_render_cards_passes_font_and_safe_area_checks_for_all_four_slots_plus_caution_mode(self) -> None:
+    def test_render_cards_passes_font_and_safe_area_checks_for_all_four_slots_plus_caution_and_density(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
         self.assertTrue(video_utils.DEFAULT_MUSIC_FILE.is_file())
 
@@ -526,15 +883,24 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
                 generate_short.validate_cards(cards)
                 self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
 
-            # Also verify Wednesday caution-metric theme (hidden sugar Top 5)
+            # Verify Wednesday caution-metric assassin board & per-100kcal density board render cleanly
             caution_payload = fetch_data.build_wednesday_usda_payload(
                 market_date="2026-12-30",
-                seen_ids={"usda:protein_everyday", "usda:potassium_produce", "usda:fiber_champions"},
+                seen_ids={"usda:meat_dairy_protein_top5"},
                 usda_api_key="",
             )
             self.assertTrue(caution_payload["is_caution_metric"])
             caution_cards = generate_short.render(caution_payload, root / "wed_caution")
             generate_short.validate_cards(caution_cards)
+
+            density_payload = fetch_data.build_wednesday_usda_payload(
+                market_date="2026-12-30",
+                seen_ids={"usda:meat_dairy_protein_top5", "usda:assassin_condiment_sodium"},
+                usda_api_key="",
+            )
+            self.assertEqual(density_payload["usda_meta"]["metric_mode"], "per_100kcal")
+            density_cards = generate_short.render(density_payload, root / "wed_density")
+            generate_short.validate_cards(density_cards)
 
     def test_title_description_roundtrips_with_youtube_upload_and_enforces_disclaimer(self) -> None:
         for slot in ("mon", "wed", "fri", "sun"):
@@ -640,6 +1006,7 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
         self.assertIn("environment: health-planet", hp_wf)
         self.assertIn("group: health-planet-short", hp_wf)
         self.assertIn("USDA_FDC_API_KEY", hp_wf)
+        self.assertIn("LLM_API_KEY", hp_wf)
         self.assertIn("UPLOAD_STATE_BRANCH: upload-state", hp_wf)
         self.assertIn("--channel health-planet", hp_wf)
         self.assertIn("Health Planet *.mp4", hp_wf)

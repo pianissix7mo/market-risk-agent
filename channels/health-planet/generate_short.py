@@ -228,10 +228,16 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
         )
     elif kind == "epmc_research_digest":
         st = data["study"]
+        paper_zh_line = (
+            [f"中文提炼：{st['paper_title_zh']}"]
+            if st.get("paper_title_zh") and st.get("paper_title_zh") != st.get("paper_title")
+            else []
+        )
         lines.extend(
             [
                 f"期刊与编号：{st['journal']} ({st['pub_year']}) · PMID:{st['pmid']}",
-                f"论文标题：{st['paper_title']}",
+                *paper_zh_line,
+                f"原题引用：{st['paper_title']}",
                 f"核心摘要：{st['summary_zh']}",
                 "",
                 "关键拆解：",
@@ -244,7 +250,7 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
         cl = data["checklist"]
         lines.extend(
             [
-                f"官方主题：{cl['title_en']}（Topic #{cl['topic_id']}）",
+                f"中文主题：{cl.get('title_zh') or data['title_zh']}（{cl['title_en']} · Topic #{cl['topic_id']}）",
                 "",
                 "3 条循证行动要点：",
             ]

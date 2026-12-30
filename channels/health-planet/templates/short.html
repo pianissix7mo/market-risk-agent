@@ -194,6 +194,8 @@ body {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 0.4px;
+  white-space: nowrap;
+  flex: none;
 }
 .source-corner .src-dot {
   width: 8px;
@@ -271,6 +273,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   margin-bottom: 20px;
 }
 .cat-pill {
@@ -283,6 +286,8 @@ body {
   font-size: 24px;
   font-weight: 700;
   letter-spacing: 1px;
+  white-space: nowrap;
+  flex: none;
 }
 .cat-pill.caution {
   background: var(--caution-light);
@@ -940,7 +945,7 @@ function shell(inner) {
 }
 
 function sourceCorner(label) {
-  return `<div class="source-corner sans" data-t data-fit="540"><span class="src-dot"></span>来源：${esc(label)}</div>`;
+  return `<div class="source-corner sans" data-t data-fit="610"><span class="src-dot"></span>来源：${esc(label)}</div>`;
 }
 
 /* =========================================================================
@@ -1088,7 +1093,7 @@ function researchScene1() {
         <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="440">${esc(st.journal)} · ${esc(st.pub_year)}</div>
         <div class="pmid-chip mono" data-t data-fit="320">PMID:${esc(st.pmid)}</div>
       </div>
-      <div class="paper-en-title sans" data-t data-fit-height="250">${esc(st.paper_title)}</div>
+      <div class="paper-en-title sans" data-t data-fit-height="250">${esc(st.paper_title_zh || st.paper_title)}</div>
       <div class="paper-authors sans" data-t data-fit="880">作者：${esc(st.authors)} · 发表：${esc(st.pub_date)}</div>
     </div>
 
@@ -1183,7 +1188,7 @@ function checklistScene1() {
       ${sourceCorner(D.source_ref)}
     </div>
     <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
-    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(cl.title_en)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh || cl.title_en)}</div>
 
     <div class="paper-cover-card up" style="--d:.18s">
       <div class="hero-card-bar"></div>

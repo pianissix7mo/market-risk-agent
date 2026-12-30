@@ -76,7 +76,8 @@ channels/
     tests/
     requirements.txt
   health-planet/                 # 频道 9：健康星球 · 循证健康数据科普（每周 4 更：周一 WHO / 周三 USDA / 周五 Europe PMC / 周日 ODPHP，永久去重 + 医疗合规闸门）
-    data/usda_curated_topics.json
+    data/usda_foods_catalog.json
+    data/usda_topics.json
     fetch_data.py
     generate_short.py
     templates/short.html
@@ -226,10 +227,10 @@ channels/
 位于 `channels/health-planet/`，采用清新医疗科普风（浅白/奶油底 + 治愈薄荷绿/森林绿数据条 + 清晰来源角标），与深色系频道形成鲜明视觉反差；专注纯数据/循证权威健康榜单，**每周 4 更（周一 / 周三 / 周五 / 周日）**：
 
 - **四大权威子栏目（按星期自动路由，支持 `--slot mon|wed|fri|sun`）**：
-  - **周一（全球健康数据榜 — WHO GHO OData API，免 Key）**：内置 36 个精选 WHO 指标（预期寿命、HALE、身体活动不足率、高血压、肥胖率、吸烟率、医护密度、UHC 指数、疫苗接种率等；空气质量已并入 `global-cities`），拉取最新年份全球 Top 5；
-  - **周三（食物营养成分 Top 5 / PK — USDA FoodData Central）**：内置经 USDA FDC SR Legacy 官方数值核验的本地精选营养题库 `data/usda_curated_topics.json`（每 100g 蛋白质/钾/膳食纤维/隐形含糖量/维 C/钙/镁/铁/隐形钠等），免 Key 稳定跑通，配置 `USDA_FDC_API_KEY` 后实时调 `api.nal.usda.gov/fdc/v1/foods` 校验更新；
-  - **周五（顶刊健康新研究速递 — Europe PMC API，完全免 Key）**：限定顶刊（Lancet / BMJ / JAMA / NEJM / Nature Medicine）与日常健康主题（sleep / diet / exercise / nutrition / longevity），按发表时间倒序提取最新未发论文的标题、期刊名、年份、PMID 与关键发现摘要；
-  - **周日（循证体检与预防清单 — 美国卫生部 MyHealthfinder API v4，免 Key）**：拉取循证预防主题并提取 3 条核心行动要点。
+  - **周一（全球健康数据榜 — WHO GHO OData API，免 Key）**：内置 **85 个唯一出题键**（51 个精选 WHO 官方指标 × `top5_high` / `top5_low` / `asia_top5` / `10yr_change_top5` 多维切片，支持 1.6 年+ 不重复，去重键 `who:<INDICATOR_CODE>:<slice>`；空气质量已并入 `global-cities`），耗尽时明确报错提示补充指标；
+  - **周三（食物营养成分 Top 5 / PK — USDA FoodData Central）**：拆分为 `data/usda_foods_catalog.json`（**165 种**日常食材，严格限定 `SR Legacy` / `Foundation` / `Survey (FNDDS)`，排除 `Branded` 商业包装噪声）与 `data/usda_topics.json`（**58 组**不重复选题，轮换细分品类 Top 5 / 营养刺客榜 / 反常识 PK 与每 100 kcal 营养密度榜），选题器自动避开上周同营养素或同食材大类；在线模式优先 `USDA_FDC_API_KEY`、回退 `DEMO_KEY`，统一用单次批量 `POST /fdc/v1/foods` 实时重算 Top 5 并在 `source_ref` 精确记录 FDC IDs，限流或离线时无缝回退本地核验数值；
+  - **周五（顶刊健康新研究速递 — Europe PMC API，完全免 Key）**：强制 `HAS_ABSTRACT:Y` 并过滤 `Letter`/`Comment`/`Editorial`/`Erratum`/`Correction` 等非原创短评，优先保留顶刊（Lancet / BMJ / JAMA / NEJM / Nature Medicine）`Journal Article` 临床/队列/荟萃研究；支持可选 `LLM_API_KEY`/`OPENAI_API_KEY` 中文化提炼，无 Key 时输出结构化中文主题框 + 精炼双语数据，译后文案强制再过医疗违禁词 fail-closed 闸门；
+  - **周日（循证体检与预防清单 — 美国卫生部 MyHealthfinder API v4，免 Key）**：规范调用 `itemlist.json?Type=topic` 与 `topicsearch.json?TopicId=<id>`，内置黑名单/白名单过滤强美式医保与求助热线等不适配主题（过滤后仍保留 ≥ 55 个普适预防/体检/生活方式主题），并接入与周五一致的中文呈现与译后违禁词复检机制。
 - **永久去重与医疗合规 Fail-Closed 闸门**：
   - 通过 `shared/history_store.py` 永久写入 `history/health-planet.json`，绝不重复发布同一指标/题库/PMID/主题；
   - 严格强制非空 `source_name` 与 `source_ref`、内置医疗违禁词（“根治”“包治百病”“替代药物”“停药”“抗癌神药”等）全字段递归拦截、画面底栏与视频简介固定附带 `仅供健康科普参考，不构成医疗诊断或治疗建议`。
