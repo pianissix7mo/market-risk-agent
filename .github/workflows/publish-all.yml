@@ -25,6 +25,11 @@ on:
         type: boolean
         required: false
         default: false
+      space_archive_demo:
+        description: "Run Space Archive Short in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -46,6 +51,7 @@ jobs:
           AI_DEMO: ${{ inputs.ai_demo }}
           TECH_POL_ODDS_DEMO: ${{ inputs.tech_pol_odds_demo }}
           ANIME_ATLAS_DEMO: ${{ inputs.anime_atlas_demo }}
+          SPACE_ARCHIVE_DEMO: ${{ inputs.space_archive_demo }}
           DISPATCH_STAGGER_SECONDS: "10"
         shell: bash
         run: |
@@ -55,6 +61,7 @@ jobs:
           ai_demo="${AI_DEMO:-false}"
           tech_pol_odds_demo="${TECH_POL_ODDS_DEMO:-false}"
           anime_atlas_demo="${ANIME_ATLAS_DEMO:-false}"
+          space_archive_demo="${SPACE_ARCHIVE_DEMO:-false}"
           stagger="${DISPATCH_STAGGER_SECONDS:-10}"
 
           dispatched=0
@@ -100,7 +107,13 @@ jobs:
             -f "inputs[demo]=${anime_atlas_demo}" \
             -f "inputs[skip_if_delivered]=${skip}"
 
-          # Future channels (5..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
+          # 5. Space Archive / 宇宙档案 (daily, Mon-Sun; upload-state deduplicates per Toronto date)
+          echo "Queueing space-archive.yml (demo=${space_archive_demo}, skip_if_delivered=${skip})..."
+          dispatch_workflow "space-archive.yml" \
+            -f "inputs[demo]=${space_archive_demo}" \
+            -f "inputs[skip_if_delivered]=${skip}"
+
+          # Future channels (6..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
           # Each dispatch after the first automatically staggers by DISPATCH_STAGGER_SECONDS (10s).
 
           exit "$failed"

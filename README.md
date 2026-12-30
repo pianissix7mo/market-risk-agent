@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 4 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 5 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -49,6 +49,12 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  space-archive/                 # 频道 5：宇宙档案 · 今日宇宙态势雷达（深空星图/轨道雷达 HUD 每日 16 秒 Short）
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -56,7 +62,8 @@ channels/
   ai-ranking.yml                 # AI 频道工作流（由 publish-all.yml 触发 + push demo）
   tech-pol-odds.yml              # 科技政经概率榜工作流（仓库级前缀 Secrets/Variables，由 publish-all.yml 每日触发）
   anime-atlas.yml                # Anime Lore Atlas Studio 工作流（独立 Environment anime-atlas，由 publish-all.yml 每日触发）
-  validate.yml                   # shared、market-risk、tech-pol-odds 与 anime-atlas 的 PR/push 离线校验与契约测试
+  space-archive.yml              # 宇宙档案工作流（独立 Environment space-archive，由 publish-all.yml 每日触发）
+  validate.yml                   # shared、market-risk、tech-pol-odds、anime-atlas 与 space-archive 的 PR/push 离线校验与契约测试
 ```
 
 ---
@@ -70,9 +77,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）与 `anime-atlas.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml` 与 `anime-atlas.yml`；
-  - 各频道独立运行、互不影响；未来接入第 5–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）与 `space-archive.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml` 与 `space-archive.yml`；
+  - 各频道独立运行、互不影响；未来接入第 6–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -127,7 +134,20 @@ channels/
 
 ---
 
-## 如何新增第 5–9 个频道与一键绑定 YouTube
+## 频道 5：宇宙档案（Space Archive · 今日宇宙态势雷达）
+
+位于 `channels/space-archive/`，每日聚合三大官方免费免 Key 数据源，生成 16 秒深空星图 + 轨道雷达扫描 + 冰蓝/青色科幻 HUD 仪表盘风格 9:16 中文 Short：
+
+- **三大官方数据源（全免 Key）**：
+  - **NOAA SWPC**：实时行星 Kp 指数与太阳风速（支持尾部 `null` 向前回溯最近有效值），自动映射 `G0 平静` 至 `G5 极强` 地磁暴等级及极光活跃度中文评语；
+  - **Launch Library 2 v2.3.0**：带礼貌自定义 `User-Agent` 拉取全球近期轨道发射窗口，筛选最近 1–2 次任务与倒计时（如 `T-14h 20m`）；
+  - **NASA/JPL SBDB Close Approach API**：直连 `ssd-api.jpl.nasa.gov/cad.api`（完全免 Key，不使用 `api.nasa.gov` `DEMO_KEY`），将 AU 换算为月球距离（`1 AU ≈ 389.17 LD`），提取最近飞掠近地小行星编号、距离与相对速度。
+- **质量闸门（fail-closed）**：3 大模块中至少 2 个有效且 NOAA Kp 必选成功；缺失的非必选模块优雅降级并记录 `errors`。
+- **独立 Environment 与音频回退**：`.github/workflows/space-archive.yml` 绑定 GitHub Environment `space-archive` 与独立 `concurrency.group`（`space-archive-short`），由 `publish-all.yml` 每日派发；音频优先加载 `shared/assets/audio/space_archive_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
+
+---
+
+## 如何新增第 6–9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
@@ -192,4 +212,17 @@ PYTHONPATH=".:channels/anime-atlas" python channels/anime-atlas/fetch_data.py --
 PYTHONPATH=".:channels/anime-atlas" python channels/anime-atlas/generate_short.py \
   --input channels/anime-atlas/output/latest_data.json \
   --output-dir channels/anime-atlas/output/media
+```
+
+### 宇宙档案（Space Archive）频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/space-archive/requirements.txt
+PYTHONPATH=".:channels/space-archive" python -m unittest discover -s channels/space-archive/tests -v
+
+# 离线 Demo 或真实三大数据源抓取并渲染 16 秒 Short
+PYTHONPATH=".:channels/space-archive" python channels/space-archive/fetch_data.py --demo
+PYTHONPATH=".:channels/space-archive" python channels/space-archive/generate_short.py \
+  --input channels/space-archive/output/latest_data.json \
+  --output-dir channels/space-archive/output/media
 ```
