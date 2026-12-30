@@ -273,6 +273,24 @@ body {
   border-color: var(--new-bd);
   box-shadow: 0 0 22px rgba(34, 211, 238, 0.34);
 }
+.delta.countdown {
+  color: #67e8f9;
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(99, 102, 241, 0.22));
+  border-color: rgba(34, 211, 238, 0.72);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.34);
+}
+.delta.score {
+  color: #fde68a;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.24), rgba(244, 63, 151, 0.18));
+  border-color: rgba(251, 191, 36, 0.68);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.28);
+}
+.delta.gem {
+  color: #d8b4fe;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(34, 211, 238, 0.16));
+  border-color: rgba(192, 132, 252, 0.72);
+  box-shadow: 0 0 22px rgba(168, 85, 247, 0.32);
+}
 
 /* Cover Thumbnail Framing */
 .cover-frame {
@@ -823,26 +841,24 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[ch]));
 
-const deltaColor = dir => ({
+const badgeColor = tone => ({
   up: 'var(--up)',
   down: 'var(--down)',
   new: 'var(--new)',
   flat: 'var(--flat)',
-}[dir] || 'var(--flat)');
+  countdown: '#67e8f9',
+  score: 'var(--gold)',
+  gem: '#d8b4fe',
+}[tone] || 'var(--flat)');
 
-function heatPct(trending, maxTrending) {
-  const ratio = maxTrending > 0 ? (Number(trending) / Number(maxTrending)) * 100 : 50;
+function metricPct(value, maxValue) {
+  const ratio = maxValue > 0 ? (Number(value) / Number(maxValue)) * 100 : 50;
   return Math.max(18, Math.min(100, ratio)).toFixed(1);
 }
 
-function moverTagLabel(item) {
-  if (item.delta_direction === 'up') return 'BIGGEST 24H CLIMBER';
-  if (item.delta_direction === 'new') return 'HOTTEST NEW ENTRY';
-  return '24H RANK RADAR';
-}
-
 function shell(inner) {
-  const tickerLine = '★ TODAY\'S TOP 5 TRENDING ANIME · ANILIST LIVE CHART · ANIME LORE ATLAS STUDIO · '.repeat(4);
+  const baseTicker = D.ticker_text || `★ ${D.board_title.toUpperCase()} · ANILIST CHART · ANIME LORE ATLAS STUDIO · `;
+  const tickerLine = baseTicker.repeat(4);
   return `<section class="scene">
     <div class="cyber-bg"></div>
     <div class="neon-orb-a"></div>
@@ -850,15 +866,15 @@ function shell(inner) {
     <div class="top-stripe"></div>
     <div class="abs head">
       <div class="brand-row">
-        <span class="live-pill" data-t><span class="live-dot"></span>ANILIST LIVE</span>
-        <span class="brand-name disp" data-t data-fit="440">${esc(D.brand_short)}</span>
+        <span class="live-pill"><span class="live-dot"></span><span data-t data-fit="275">${esc(D.slot_badge)}</span></span>
+        <span class="brand-name disp" data-t data-fit="325">${esc(D.brand_short)}</span>
       </div>
-      <span class="date-pill" data-t>${esc(D.date_label)}</span>
+      <span class="date-pill" data-t data-fit="215">${esc(D.date_label)}</span>
     </div>
     ${inner}
     <div class="abs foot-bar">
-      <span data-t data-fit="650">${esc(D.source_disclaimer)}</span>
-      <span class="foot-accent" data-t>TOP ${D.anime.length} AIRING</span>
+      <span data-t data-fit="620">${esc(D.source_disclaimer)}</span>
+      <span class="foot-accent" data-t data-fit="300">${esc(D.footer_tag)}</span>
     </div>
     <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
   </section>`;
@@ -877,20 +893,20 @@ function compactTitle(s, maxLen = 28) {
 
 function sceneSpotlight() {
   const lead = D.lead;
-  const mover = D.biggest_mover;
-  const rated = D.highest_rated;
+  const card1 = D.featured_card1 || D.biggest_mover;
+  const card2 = D.featured_card2 || D.highest_rated;
   const scorePct = lead.average_score ? Math.max(15, Math.min(100, lead.average_score)) : 75;
   return shell(`
-    <div class="abs eyebrow slam" data-t data-fit="940">DAILY ANIME CHART · CURRENTLY AIRING</div>
-    <div class="abs hero-title disp slam" style="--d:.08s" data-t data-fit="950">TODAY'S TOP 5 TRENDING ANIME</div>
+    <div class="abs eyebrow slam" data-t data-fit="940">${esc(D.slot_eyebrow)}</div>
+    <div class="abs hero-title disp slam" style="--d:.08s" data-t data-fit="950">${esc(D.board_title.toUpperCase())}</div>
 
     <div class="hero-card up" style="--d:.16s">
       <div class="hero-top-row">
         <div class="brand-row">
-          <span class="crown-pill" data-t>#1 TRENDING TODAY</span>
-          <span class="ep-pill" data-t>${esc(lead.episode_label)}</span>
+          <span class="crown-pill" data-t data-fit="310">${esc(D.spotlight_pill)}</span>
+          <span class="ep-pill" data-t data-fit="205">${esc(lead.episode_label)}</span>
         </div>
-        <span class="delta ${esc(lead.delta_direction)} hero-delta-pill pop" style="--d:.26s" data-t>24H ${esc(lead.delta_label)}</span>
+        <span class="delta ${esc(D.hero_badge_tone)} hero-delta-pill pop" style="--d:.26s" data-t data-fit="215">${esc(D.hero_badge_label)}</span>
       </div>
 
       <div class="hero-split">
@@ -900,7 +916,7 @@ function sceneSpotlight() {
         <div class="hero-info">
           <div class="hero-rank-row">
             <span class="hero-rank-glow disp pop" style="--d:.24s" data-t>#01</span>
-            <span class="hero-rank-sub" data-t>AIRING SPOTLIGHT</span>
+            <span class="hero-rank-sub" data-t data-fit="330">${esc(D.spotlight_sub)}</span>
           </div>
           <div class="hero-anime-name" data-t data-fit="540">${esc(lead.short_title)}</div>
           <div class="hero-meta-pills">
@@ -908,12 +924,12 @@ function sceneSpotlight() {
           </div>
           <div class="hero-stat-grid">
             <div class="hero-stat-box pop" style="--d:.32s">
-              <div class="hero-stat-label" data-t>ANILIST SCORE</div>
+              <div class="hero-stat-label" data-t data-fit="210">ANILIST SCORE</div>
               <div class="hero-score-val disp" data-t data-fit="210">★ ${esc(lead.score_label)}</div>
             </div>
             <div class="hero-stat-box pop" style="--d:.38s">
-              <div class="hero-stat-label" data-t>TRENDING HEAT</div>
-              <div class="hero-heat-val disp" data-t data-fit="210">${esc(lead.trending_label)}</div>
+              <div class="hero-stat-label" data-t data-fit="210">${esc(D.stat2_label)}</div>
+              <div class="hero-heat-val disp" data-t data-fit="210">${esc(lead.stat2_value)}</div>
             </div>
           </div>
         </div>
@@ -921,8 +937,8 @@ function sceneSpotlight() {
 
       <div class="hero-foot-bar">
         <div class="hero-bar-labels">
-          <span data-t>COMMUNITY SCORE METER</span>
-          <span data-t>${esc(lead.popularity_label)} FANS TRACKING</span>
+          <span data-t data-fit="460">${esc(D.bar_label)}</span>
+          <span data-t data-fit="400">${esc(lead.popularity_label)} FANS TRACKING</span>
         </div>
         <div class="track track-lg">
           <div class="fill fill-neon grow" style="--d:.36s;width:${scorePct}%"></div>
@@ -932,29 +948,29 @@ function sceneSpotlight() {
 
     <div class="pulse-grid">
       <div class="pulse-box up" style="--d:.46s">
-        <div class="pulse-label" data-t>${esc(moverTagLabel(mover))}</div>
+        <div class="pulse-label" data-t data-fit="415">${esc(D.scene3_card1_tag)}</div>
         <div class="pulse-body">
-          <div class="cover-frame mini-cover" style="--accent:${esc(mover.accent_color)}">
-            <img class="cover-img" src="${esc(mover.cover_src)}" alt="${esc(mover.title)}">
+          <div class="cover-frame mini-cover" style="--accent:${esc(card1.accent_color)}">
+            <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="pulse-right">
-            <div class="pulse-big-delta disp" style="color:${deltaColor(mover.delta_direction)}" data-t data-fit="290">${esc(mover.delta_label)}</div>
-            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(mover.short_title, 26))}</div>
-            <div class="pulse-sub-meta" data-t data-fit="290">NOW #0${mover.rank} · ${esc(mover.episode_label)}</div>
+            <div class="pulse-big-delta disp" style="color:${badgeColor(card1.badge_tone)}" data-t data-fit="290">${esc(card1.badge_label)}</div>
+            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(card1.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${card1.rank} · ${esc(card1.episode_label)}</div>
           </div>
         </div>
       </div>
 
       <div class="pulse-box up" style="--d:.54s">
-        <div class="pulse-label" data-t>HIGHEST RATED IN TOP 5</div>
+        <div class="pulse-label" data-t data-fit="415">${esc(D.scene3_card2_tag)}</div>
         <div class="pulse-body">
-          <div class="cover-frame mini-cover" style="--accent:${esc(rated.accent_color)}">
-            <img class="cover-img" src="${esc(rated.cover_src)}" alt="${esc(rated.title)}">
+          <div class="cover-frame mini-cover" style="--accent:${esc(card2.accent_color)}">
+            <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="pulse-right">
-            <div class="pulse-big-score disp" data-t data-fit="290">★ ${esc(rated.score_label)}</div>
-            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(rated.short_title, 26))}</div>
-            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${rated.rank} · ${esc(rated.episode_label)}</div>
+            <div class="pulse-big-score disp" data-t data-fit="290">★ ${esc(card2.score_label)}</div>
+            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(card2.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${card2.rank} · ${esc(card2.episode_label)}</div>
           </div>
         </div>
       </div>
@@ -963,7 +979,7 @@ function sceneSpotlight() {
 }
 
 function sceneLeaderboard() {
-  const maxTrend = Math.max(...D.anime.map(a => Number(a.trending) || 1), 1);
+  const maxMetric = Math.max(...D.anime.map(a => Number(a.metric_bar_value) || 1), 1);
   const rows = D.anime.map((item, idx) => {
     const isTop = idx === 0;
     const cardDelay = (0.08 + idx * 0.13).toFixed(2);
@@ -977,90 +993,90 @@ function sceneLeaderboard() {
         <img class="cover-img" src="${esc(item.cover_src)}" alt="${esc(item.title)}">
       </div>
       <div class="row-mid">
-        <div class="row-title" data-t data-fit="460">${esc(item.short_title)}</div>
+        <div class="row-title" data-t data-fit="450">${esc(item.short_title)}</div>
         <div class="row-pills">
-          <span class="ep-pill" data-t>${esc(item.episode_label)}</span>
-          <span class="genre-pill" data-t data-fit="280">${esc(item.genre_label)}</span>
+          <span class="ep-pill" data-t data-fit="205">${esc(item.episode_label)}</span>
+          <span class="genre-pill" data-t data-fit="205">${esc(item.genre_label)}</span>
         </div>
         <div class="row-heat-row">
           <div class="row-heat-track">
             <div class="track track-sm">
-              <div class="fill ${isTop ? 'fill-neon' : 'fill-violet'} grow" style="--d:${barDelay}s;width:${heatPct(item.trending, maxTrend)}%"></div>
+              <div class="fill ${isTop ? 'fill-neon' : 'fill-violet'} grow" style="--d:${barDelay}s;width:${metricPct(item.metric_bar_value, maxMetric)}%"></div>
             </div>
           </div>
-          <span class="row-heat-text" data-t>HEAT ${esc(item.trending_label)}</span>
+          <span class="row-heat-text" data-t data-fit="165">${esc(item.metric_bar_label)}</span>
         </div>
       </div>
       <div class="row-right">
-        <div class="score-pill row-score pop" style="--d:${barDelay}s" data-t data-fit="154">★ ${esc(item.score_label)}</div>
-        <div class="delta ${esc(item.delta_direction)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.delta_label)}</div>
+        <div class="score-pill row-score pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.row_top_pill)}</div>
+        <div class="delta ${esc(item.badge_tone)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.badge_label)}</div>
       </div>
     </div>`;
   }).join('');
 
   return shell(`
-    <div class="abs board-title disp slam" data-t data-fit="950">TODAY'S TOP 5 TRENDING ANIME</div>
-    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="950">24H RANK DELTA · ANILIST SCORE · LATEST EPISODE</div>
+    <div class="abs board-title disp slam" data-t data-fit="950">${esc(D.board_title.toUpperCase())}</div>
+    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="950">${esc(D.board_subtitle)}</div>
     <div class="board-list">${rows}</div>
   `);
 }
 
 function sceneMovers() {
-  const mover = D.biggest_mover;
-  const rated = D.highest_rated;
+  const card1 = D.featured_card1 || D.biggest_mover;
+  const card2 = D.featured_card2 || D.highest_rated;
   return shell(`
-    <div class="abs focus-eyebrow slam" data-t>24H RANK RADAR · MOMENTUM CHECK</div>
-    <div class="abs focus-title disp slam" style="--d:.08s" data-t data-fit="950">WHO'S SURGING TODAY?</div>
+    <div class="abs focus-eyebrow slam" data-t data-fit="940">${esc(D.scene3_eyebrow)}</div>
+    <div class="abs focus-title disp slam" style="--d:.08s" data-t data-fit="950">${esc(D.scene3_title)}</div>
 
     <div class="focus-stack">
       <div class="focus-card mover up" style="--d:.16s">
         <div class="focus-head">
-          <span class="focus-tag-cyan" data-t>${esc(moverTagLabel(mover))}</span>
+          <span class="focus-tag-cyan" data-t data-fit="390">${esc(D.scene3_card1_tag)}</span>
           <div class="brand-row">
-            <span class="ep-pill" data-t>${esc(mover.episode_label)}</span>
-            <span class="genre-pill" data-t>RANK #0${mover.rank}</span>
+            <span class="ep-pill" data-t data-fit="220">${esc(card1.episode_label)}</span>
+            <span class="genre-pill" data-t>RANK #0${card1.rank}</span>
           </div>
         </div>
         <div class="focus-body">
-          <div class="cover-frame focus-cover-lg" style="--accent:${esc(mover.accent_color)}">
-            <img class="cover-img" src="${esc(mover.cover_src)}" alt="${esc(mover.title)}">
+          <div class="cover-frame focus-cover-lg" style="--accent:${esc(card1.accent_color)}">
+            <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="focus-info">
-            <div class="focus-anime-title" data-t data-fit="650">${esc(mover.short_title)}</div>
+            <div class="focus-anime-title" data-t data-fit="650">${esc(card1.short_title)}</div>
             <div class="focus-metric-row">
-              <div class="delta ${esc(mover.delta_direction)} focus-big-delta disp pop" style="--d:.30s" data-t data-fit="320">${esc(mover.delta_label)}</div>
-              <div class="focus-meta-line" data-t data-fit="300">Score <b>★ ${esc(mover.score_label)}</b></div>
+              <div class="delta ${esc(card1.badge_tone)} focus-big-delta disp pop" style="--d:.30s" data-t data-fit="310">${esc(card1.badge_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="300">Score <b>★ ${esc(card1.score_label)}</b></div>
             </div>
-            <div class="focus-meta-line" data-t data-fit="650">${esc(mover.genre_label)} · Heat <b>${esc(mover.trending_label)}</b></div>
+            <div class="focus-meta-line" data-t data-fit="650">${esc(card1.genre_label)} · <b>${esc(card1.metric_bar_label)}</b></div>
           </div>
         </div>
       </div>
 
       <div class="focus-card rated up" style="--d:.34s">
         <div class="focus-head">
-          <span class="focus-tag-gold" data-t>TOP RATED IN TODAY'S TOP 5</span>
+          <span class="focus-tag-gold" data-t data-fit="390">${esc(D.scene3_card2_tag)}</span>
           <div class="brand-row">
-            <span class="ep-pill" data-t>${esc(rated.episode_label)}</span>
-            <span class="genre-pill" data-t>RANK #0${rated.rank}</span>
+            <span class="ep-pill" data-t data-fit="220">${esc(card2.episode_label)}</span>
+            <span class="genre-pill" data-t>RANK #0${card2.rank}</span>
           </div>
         </div>
         <div class="focus-body">
-          <div class="cover-frame focus-cover-md" style="--accent:${esc(rated.accent_color)}">
-            <img class="cover-img" src="${esc(rated.cover_src)}" alt="${esc(rated.title)}">
+          <div class="cover-frame focus-cover-md" style="--accent:${esc(card2.accent_color)}">
+            <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="focus-info">
-            <div class="focus-anime-title" data-t data-fit="680">${esc(rated.short_title)}</div>
+            <div class="focus-anime-title" data-t data-fit="680">${esc(card2.short_title)}</div>
             <div class="focus-metric-row">
-              <div class="focus-big-score disp pop" style="--d:.44s" data-t data-fit="320">★ ${esc(rated.score_label)}</div>
-              <div class="focus-meta-line" data-t data-fit="330"><b>${esc(rated.popularity_label)}</b> fans · 24h ${esc(rated.delta_label)}</div>
+              <div class="focus-big-score disp pop" style="--d:.44s" data-t data-fit="310">★ ${esc(card2.score_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="330"><b>${esc(card2.popularity_label)}</b> fans · ${esc(card2.badge_label)}</div>
             </div>
           </div>
         </div>
       </div>
 
       <div class="cta-box up" style="--d:.52s">
-        <div class="cta-main disp" data-t data-fit="880">WHICH ANIME IS YOUR #1 THIS SEASON?</div>
-        <div class="cta-sub" data-t data-fit="880">Drop your pick in the comments · Daily Top 5 updates every day!</div>
+        <div class="cta-main disp" data-t data-fit="880">${esc(D.cta_main)}</div>
+        <div class="cta-sub" data-t data-fit="880">${esc(D.cta_sub)}</div>
       </div>
     </div>
   `);

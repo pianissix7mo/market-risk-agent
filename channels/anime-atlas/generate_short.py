@@ -1,11 +1,12 @@
 """Render the 16-second all-English 9:16 YouTube Short for anime-atlas ("Anime Lore Atlas Studio").
 
-Consumes standardized JSON produced by ``fetch_data.py``, prefetches and validates
-HD anime cover thumbnails (passing offline data URIs straight through), renders
-still cards and 480 JPEG frames (30 fps x 16 s) via Playwright +
-``templates/short.html``, verifies Shorts safe-area/overlap/image invariants,
-encodes a BT.709 faststart MP4 with ``shared/video_utils.py``, and writes
-all-English YouTube metadata (``title_description.txt``).
+Consumes standardized JSON produced by ``fetch_data.py`` across all 7 rotating
+weekday chart slots (Mon-Sun), prefetches and validates HD anime cover
+thumbnails (passing offline data URIs straight through), renders still cards
+and 480 JPEG frames (30 fps x 16 s) via Playwright + ``templates/short.html``,
+verifies Shorts safe-area/overlap/image invariants, encodes a BT.709 faststart
+MP4 with ``shared/video_utils.py``, and writes slot-aware all-English YouTube
+metadata (``title_description.txt``).
 """
 from __future__ import annotations
 
@@ -42,6 +43,10 @@ CARD_NAMES = ("01_spotlight.png", "02_top5_board.png", "03_movers_cta.png")
 RENDER_PAGES = 4
 MAX_YOUTUBE_TITLE_LENGTH = 100
 MIN_ANIME_COUNT = 5
+
+NSFW_GENRES: frozenset[str] = frozenset({"hentai", "erotica"})
+VALID_BADGE_TONES: frozenset[str] = frozenset({"up", "down", "flat", "new", "countdown", "score", "gem"})
+TRENDING_REQUIRED_SLOTS: frozenset[str] = frozenset({"mon", "sun"})
 
 PREFERRED_MUSIC_FILE = video_utils.SHARED_ASSETS_DIR / "audio" / "anime_atlas_16s.mp3"
 FALLBACK_MUSIC_FILE = video_utils.DEFAULT_MUSIC_FILE
@@ -87,6 +92,7 @@ def validate_input_data(data: dict[str, Any]) -> None:
         raise ValueError("Input JSON is missing market_date")
     date.fromisoformat(market_date)
 
+    slot = str(data.get("slot") or "mon").strip().lower()
     anime_list = data.get("anime")
     if not isinstance(anime_list, list) or len(anime_list) < MIN_ANIME_COUNT:
         raise ValueError(
@@ -99,6 +105,10 @@ def validate_input_data(data: dict[str, Any]) -> None:
             raise ValueError(f"Anime #{idx} must be an object")
         if item.get("is_adult") is True:
             raise ValueError(f"Anime #{idx} is flagged as adult content")
+        genres_lower = {str(g or "").strip().lower() for g in (item.get("genres") or [])}
+        if genres_lower & NSFW_GENRES:
+            raise ValueError(f"Anime #{idx} contains NSFW genre")
+
         for field in (
             "title",
             "score_label",
@@ -111,9 +121,18 @@ def validate_input_data(data: dict[str, Any]) -> None:
                 raise ValueError(f"Anime #{idx} is missing required display field: {field}")
         if item.get("delta_direction") not in {"up", "down", "flat", "new"}:
             raise ValueError(f"Anime #{idx} has invalid delta_direction: {item.get('delta_direction')!r}")
+
+        badge_tone = item.get("badge_tone")
+        if badge_tone is not None and str(badge_tone).strip() not in VALID_BADGE_TONES:
+            raise ValueError(f"Anime #{idx} has invalid badge_tone: {badge_tone!r}")
+
         trending = item.get("trending")
-        if trending is None or float(trending) <= 0:
-            raise ValueError(f"Anime #{idx} has invalid trending score: {trending!r}")
+        if slot in TRENDING_REQUIRED_SLOTS:
+            if trending is None or float(trending) <= 0:
+                raise ValueError(f"Anime #{idx} has invalid trending score: {trending!r}")
+        else:
+            if trending is not None and float(trending) < 0:
+                raise ValueError(f"Anime #{idx} has negative trending score: {trending!r}")
 
 
 def prepare_cover_data_uri(url: str, *, timeout: float = 20.0) -> str:
@@ -148,8 +167,9 @@ def view_model(
     *,
     prefetch_covers: bool = True,
 ) -> dict[str, Any]:
-    """Build the presentation view model injected into ``templates/short.html``."""
+    """Build the slot-aware presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
+    slot = str(data.get("slot") or "mon").strip().lower()
     anime_items = list(data["anime"])[:5]
     by_id = {str(a.get("id")): a for a in anime_items}
     summary = data.get("summary") or {}
@@ -164,8 +184,13 @@ def view_model(
     mover_raw = by_id.get(str(summary.get("biggest_mover_id") or "")) or default_mover
     rated_raw = by_id.get(str(summary.get("highest_rated_id") or "")) or max(
         anime_items,
-        key=lambda a: (a["average_score"] if a.get("average_score") is not None else -1, -int(a.get("rank") or 99)),
+        key=lambda a: (
+            a["average_score"] if a.get("average_score") is not None else -1,
+            -int(a.get("rank") or 99),
+        ),
     )
+    card1_raw = by_id.get(str(summary.get("featured_card1_id") or "")) or mover_raw
+    card2_raw = by_id.get(str(summary.get("featured_card2_id") or "")) or rated_raw
 
     normalized: list[dict[str, Any]] = []
     for idx, item in enumerate(anime_items, start=1):
@@ -173,21 +198,47 @@ def view_model(
         cover_src = prepare_cover_data_uri(cover_url) if prefetch_covers else cover_url
         title_str = str(item["title"]).strip()
         short_title = str(item.get("short_title") or title_str).strip()
+        trending_val = int(item.get("trending") or 0)
+        trending_lbl = str(item.get("trending_label") or f"{trending_val:,}")
+        pop_val = int(item.get("popularity") or 0)
+        pop_lbl = str(item.get("popularity_label") or "—")
+        delta_lbl = str(item["delta_label"])
+        delta_dir = str(item["delta_direction"])
+        badge_lbl = str(item.get("badge_label") or delta_lbl)
+        badge_tone = str(item.get("badge_tone") or delta_dir)
+        row_top_pill = str(item.get("row_top_pill") or f"★ {item['score_label']}")
+        stat2_val = str(item.get("stat2_value") or trending_lbl)
+        metric_bar_lbl = str(item.get("metric_bar_label") or f"HEAT {trending_lbl}")
+        metric_bar_val = int(
+            item.get("metric_bar_value")
+            if item.get("metric_bar_value") is not None
+            else (trending_val if trending_val > 0 else max(1, pop_val))
+        )
+
         normalized.append(
             {
                 "id": item.get("id"),
                 "rank": int(item.get("rank") or idx),
+                "chart_rank": int(item.get("chart_rank") or item.get("rank") or idx),
                 "title": title_str,
                 "short_title": short_title,
                 "average_score": item.get("average_score"),
                 "score_label": str(item["score_label"]),
-                "trending": int(item["trending"]),
-                "trending_label": str(item.get("trending_label") or f"{int(item['trending']):,}"),
-                "popularity_label": str(item.get("popularity_label") or "—"),
+                "trending": trending_val,
+                "trending_label": trending_lbl,
+                "popularity": pop_val,
+                "popularity_label": pop_lbl,
                 "episode_label": str(item["episode_label"]),
                 "genre_label": str(item.get("genre_label") or "Anime"),
-                "delta_label": str(item["delta_label"]),
-                "delta_direction": str(item["delta_direction"]),
+                "delta_label": delta_lbl,
+                "delta_direction": delta_dir,
+                "badge_label": badge_lbl,
+                "badge_tone": badge_tone,
+                "row_top_pill": row_top_pill,
+                "stat2_value": stat2_val,
+                "metric_bar_label": metric_bar_lbl,
+                "metric_bar_value": metric_bar_val,
+                "countdown_label": item.get("countdown_label"),
                 "accent_color": str(item.get("accent_color") or "#8b5cf6"),
                 "cover_src": cover_src,
             }
@@ -199,18 +250,50 @@ def view_model(
                 return normalized[idx]
         return normalized[0]
 
+    lead_norm = _pick_norm(lead_raw)
+    board_title = str(data.get("board_title") or "Weekly Top 5 Trending Airing")
+    slot_badge = str(data.get("slot_badge") or f"{slot.upper()} · ANILIST")
+
     return {
         "durations": list(SCENE_SECONDS),
+        "slot": slot,
+        "slot_name": str(data.get("slot_name") or slot.upper()),
+        "slot_badge": slot_badge,
+        "slot_eyebrow": str(data.get("slot_eyebrow") or "WEEKLY ANIME CHART · ANILIST"),
         "channel_name": str(data.get("channel_name") or "Anime Lore Atlas Studio"),
         "brand_short": "ANIME LORE ATLAS",
-        "board_title": str(data.get("board_title") or "Today's Top 5 Trending Anime"),
+        "board_title": board_title,
+        "board_subtitle": str(
+            data.get("board_subtitle") or "7-DAY RANK DELTA · ANILIST SCORE · LATEST EPISODE"
+        ),
+        "footer_tag": str(data.get("footer_tag") or f"TOP {len(normalized)} ANIME"),
+        "spotlight_pill": str(data.get("spotlight_pill") or "#1 THIS WEEK"),
+        "spotlight_sub": str(data.get("spotlight_sub") or "ANILIST SPOTLIGHT"),
+        "hero_badge_label": str(data.get("hero_badge_label") or lead_norm["badge_label"]),
+        "hero_badge_tone": str(data.get("hero_badge_tone") or lead_norm["badge_tone"]),
+        "stat2_label": str(data.get("stat2_label") or "TRENDING HEAT"),
+        "bar_label": str(data.get("bar_label") or "COMMUNITY SCORE METER"),
+        "scene3_eyebrow": str(data.get("scene3_eyebrow") or "WEEKLY RANK RADAR · MOMENTUM CHECK"),
+        "scene3_title": str(data.get("scene3_title") or "STANDOUT PICKS THIS WEEK"),
+        "scene3_card1_tag": str(data.get("scene3_card1_tag") or "TOP SPOTLIGHT"),
+        "scene3_card2_tag": str(data.get("scene3_card2_tag") or "HIGHEST RATED IN TOP 5"),
+        "cta_main": str(data.get("cta_main") or "WHICH ANIME IS YOUR #1 PICK?"),
+        "cta_sub": str(
+            data.get("cta_sub") or "Drop your pick in the comments · 7 unique AniList charts weekly!"
+        ),
+        "ticker_text": str(
+            data.get("ticker_text")
+            or f"★ {board_title.upper()} · ANILIST CHART · ANIME LORE ATLAS STUDIO · "
+        ),
         "source_disclaimer": str(
-            data.get("source_disclaimer") or "Source: AniList Live Trending · Daily 24h Snapshot"
+            data.get("source_disclaimer") or "Source: AniList GraphQL · Weekly Chart"
         ),
         "date_label": date_label(str(data["market_date"])),
-        "lead": _pick_norm(lead_raw),
+        "lead": lead_norm,
         "biggest_mover": _pick_norm(mover_raw),
         "highest_rated": _pick_norm(rated_raw),
+        "featured_card1": _pick_norm(card1_raw),
+        "featured_card2": _pick_norm(card2_raw),
         "anime": normalized,
     }
 
@@ -230,52 +313,105 @@ def validate_cards(cards: list[Path]) -> None:
                 raise RuntimeError(f"Expected RGB image for {card}, got {image.mode}")
 
 
-def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
-    """Build all-English YouTube Shorts title (<=100 chars) and description."""
-    validate_input_data(data)
-    anime_items = list(data["anime"])[:5]
-    market_date = str(data["market_date"])
-    day_short = short_date_label(market_date)
-    day_full = date_label(market_date)
-    lead = anime_items[0]
-
-    prefix = "Today's Top 5 Trending Anime: "
-    suffix = f" #1 ({day_short}) #Shorts"
-    lead_name = str(lead.get("short_title") or lead["title"]).strip()
-    max_lead_len = MAX_YOUTUBE_TITLE_LENGTH - len(prefix) - len(suffix)
-
-    if max_lead_len < 4:
-        title = f"Today's Top 5 Trending Anime ({day_short}) #Shorts"[:MAX_YOUTUBE_TITLE_LENGTH]
-    elif len(lead_name) > max_lead_len:
-        trimmed = lead_name[: max_lead_len - 1].rstrip(" :;,-—/|") + "…"
+def _fit_youtube_title(prefix: str, core: str, suffix: str, fallback: str) -> str:
+    max_core = MAX_YOUTUBE_TITLE_LENGTH - len(prefix) - len(suffix)
+    if max_core < 4:
+        title = fallback[:MAX_YOUTUBE_TITLE_LENGTH]
+    elif len(core) > max_core:
+        trimmed = core[: max_core - 1].rstrip(" :;,-—/|") + "…"
         title = f"{prefix}{trimmed}{suffix}"
     else:
-        title = f"{prefix}{lead_name}{suffix}"
+        title = f"{prefix}{core}{suffix}"
 
     if len(title) > MAX_YOUTUBE_TITLE_LENGTH:
         raise ValueError(
             f"YouTube title exceeds {MAX_YOUTUBE_TITLE_LENGTH} chars ({len(title)}): {title}"
         )
+    return title
+
+
+def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
+    """Build slot-aware all-English YouTube Shorts title (<=100 chars) and description."""
+    validate_input_data(data)
+    slot = str(data.get("slot") or "mon").strip().lower()
+    anime_items = list(data["anime"])[:5]
+    market_date = str(data["market_date"])
+    day_short = short_date_label(market_date)
+    day_full = date_label(market_date)
+    board_title = str(data.get("board_title") or "Weekly Top 5 Trending Airing").strip()
+    slot_badge = str(data.get("slot_badge") or f"{slot.upper()} · ANILIST").strip()
+    lead = anime_items[0]
+    lead_name = str(lead.get("short_title") or lead["title"]).strip()
+
+    if slot == "thu":
+        prefix = f"{board_title}: "
+        suffix = f" ({day_short}) #Shorts"
+    elif slot == "sun" and data.get("is_weekly_launch"):
+        prefix = f"{board_title} (Launch): "
+        suffix = f" #1 ({day_short}) #Shorts"
+    else:
+        prefix = f"{board_title}: "
+        suffix = f" #1 ({day_short}) #Shorts"
+
+    title = _fit_youtube_title(
+        prefix,
+        lead_name,
+        suffix,
+        fallback=f"{board_title} ({day_short}) #Shorts",
+    )
+
+    slot_intros: dict[str, str] = {
+        "mon": "Weekly currently-airing anime trending chart from AniList (7-day rank delta vs last Monday):",
+        "tue": "Highest-rated currently-airing anime this season on AniList (score > 70, 7-day rank delta):",
+        "wed": "Underrated currently-airing anime gems on AniList (score > 74, outside top 10 most popular):",
+        "thu": "Top upcoming anime episodes dropping soon via live AniList airing schedules:",
+        "fri": "Friday Genre Spotlight from the AniList vault (unique non-repeating genre & era charts):",
+        "sat": "Saturday Studio & Year Classics from the AniList archive (top-rated timeless picks):",
+        "sun": (
+            "Sunday Weekly Launch baseline for AniList Top 25 currently-airing anime (7-day rank jumps begin next week):"
+            if data.get("is_weekly_launch")
+            else "Biggest 7-day rank climbers across AniList's Top 25 currently-airing anime:"
+        ),
+    }
 
     lines = [
-        f"Today's Top 5 Trending Anime | {day_full}",
-        "Live currently-airing anime rankings tracked daily from AniList (with 24h rank movement):",
+        f"{board_title} | {slot_badge} | {day_full}",
+        slot_intros.get(slot, "Weekly anime chart powered by AniList GraphQL:"),
         "",
     ]
     for item in anime_items:
+        badge = str(item.get("badge_label") or item["delta_label"])
+        ep_label = str(item["episode_label"])
+        trailing = "" if badge in ep_label else f" | {badge}"
         lines.append(
             f"#{item['rank']} {item['title']} — Score {item['score_label']} | "
-            f"{item['episode_label']} | 24h: {item['delta_label']}"
+            f"{ep_label}{trailing}"
         )
+
+    cta_line = str(
+        data.get("cta_main") or "Which anime is your #1 pick? Drop it in the comments!"
+    ).strip()
+    slot_hashtags: dict[str, str] = {
+        "mon": "#Shorts #Anime #TrendingAnime #Top5Anime #AnimeRanking #AniList #SeasonalAnime #AnimeLoreAtlas",
+        "tue": "#Shorts #Anime #TopRatedAnime #BestAnime #AnimeRanking #AniList #SeasonalAnime #AnimeLoreAtlas",
+        "wed": "#Shorts #Anime #UnderratedAnime #HiddenGemAnime #Top5Anime #AniList #SeasonalAnime #AnimeLoreAtlas",
+        "thu": "#Shorts #Anime #NewAnimeEpisode #AnimeSchedule #AiringAnime #AniList #SeasonalAnime #AnimeLoreAtlas",
+        "fri": "#Shorts #Anime #AnimeRecommendations #Top5Anime #BestAnime #AniList #AnimeClassics #AnimeLoreAtlas",
+        "sat": "#Shorts #Anime #AnimeClassics #AnimeStudio #Top5Anime #AniList #BestAnime #AnimeLoreAtlas",
+        "sun": "#Shorts #Anime #TrendingAnime #AnimeRanking #Top5Anime #AniList #SeasonalAnime #AnimeLoreAtlas",
+    }
 
     lines.extend(
         [
             "",
-            "Which airing anime is your #1 right now? Drop your pick in the comments!",
-            "Subscribe to Anime Lore Atlas Studio for daily trending anime charts.",
-            str(data.get("source_disclaimer") or "Source: AniList Live Trending · Daily 24h Snapshot"),
+            f"{cta_line} Drop your pick in the comments!",
+            "Subscribe to Anime Lore Atlas Studio for 7 unique AniList anime charts every week.",
+            str(data.get("source_disclaimer") or "Source: AniList GraphQL · Weekly Chart"),
             "",
-            "#Shorts #Anime #TrendingAnime #Top5Anime #AnimeRanking #AniList #SeasonalAnime #AnimeLoreAtlas",
+            slot_hashtags.get(
+                slot,
+                "#Shorts #Anime #Top5Anime #AnimeRanking #AniList #AnimeLoreAtlas",
+            ),
         ]
     )
     description = "\n".join(lines) + "\n"
@@ -414,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         json.dumps(
             {
+                "slot": data.get("slot", "mon"),
                 "title": title,
                 "youtube_title": yt_title,
                 "cards": [str(p) for p in cards],

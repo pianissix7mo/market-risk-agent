@@ -13,6 +13,20 @@ on:
         type: boolean
         required: false
         default: false
+      slot:
+        description: "Weekly slot override (auto = Mon-Sun America/Toronto rotation)"
+        type: choice
+        required: false
+        default: auto
+        options:
+          - auto
+          - mon
+          - tue
+          - wed
+          - thu
+          - fri
+          - sat
+          - sun
 
 permissions:
   actions: read
@@ -58,19 +72,21 @@ jobs:
             channels/anime-atlas/fetch_data.py \
             channels/anime-atlas/generate_short.py
 
-      - name: Fetch AniList Top 5 trending anime & compute 24h rank deltas
+      - name: Fetch AniList weekly rotating Top 5 anime chart
         env:
           DEMO_MODE: ${{ inputs.demo }}
+          ANIME_SLOT: ${{ inputs.slot }}
           UPLOAD_STATE_BRANCH: upload-state
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
+          slot_arg="${ANIME_SLOT:-auto}"
           if [ "$DEMO_MODE" = "true" ]; then
-            python -u channels/anime-atlas/fetch_data.py --demo
+            python -u channels/anime-atlas/fetch_data.py --demo --slot "$slot_arg"
           else
-            python -u channels/anime-atlas/fetch_data.py
+            python -u channels/anime-atlas/fetch_data.py --slot "$slot_arg"
           fi
 
       - name: Validate latest_data.json and quality gate
@@ -79,21 +95,23 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
+          import fetch_data
 
           data = json.loads(Path("channels/anime-atlas/output/latest_data.json").read_text(encoding="utf-8"))
           assert data.get("channel") == "anime-atlas", data
           assert data.get("market_date"), data
+          slot = data.get("slot")
+          assert slot in fetch_data.VALID_SLOTS, data
           gate = data.get("quality_gate") or {}
           assert gate.get("status") == "pass", gate
           anime = data.get("anime") or []
           assert len(anime) >= 5, f"Expected >= 5 valid anime, got {len(anime)}"
-          for item in anime:
-              assert item.get("is_adult") is False, item
-              assert str(item.get("title", "")).strip(), item
-              assert int(item["trending"]) > 0, item
-              assert str(item.get("cover_image_url", "")).strip(), item
-              assert item.get("delta_direction") in {"up", "down", "flat", "new"}, item
-          print(f"Validated anime-atlas JSON ({len(anime)} anime, gate=pass).")
+          rechecked = fetch_data.validate_quality_gate(anime, slot=slot)
+          assert rechecked.get("status") == "pass", rechecked
+          print(
+              f"Validated anime-atlas JSON (slot={slot}, title={data.get('board_title')!r}, "
+              f"{len(anime)} anime, gate=pass)."
+          )
           PY
 
       - name: Check upload ledger for market_date

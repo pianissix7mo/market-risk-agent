@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 import io
 import json
 import os
@@ -39,14 +39,18 @@ def _make_media(
     trending: int = 1200,
     popularity: int = 150_000,
     episodes: int | None = 12,
+    season_year: int | None = 2026,
+    media_format: str | None = "TV",
     next_episode: int | None = 8,
     cover_large: str | None = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1.jpg",
     cover_color: str | None = "#7c3aed",
     genres: list[str] | None = None,
     is_adult: object = False,
+    media_type: str = "ANIME",
 ) -> dict:
     return {
         "id": anime_id,
+        "type": media_type,
         "isAdult": is_adult,
         "title": {
             "english": english,
@@ -56,6 +60,8 @@ def _make_media(
         "trending": trending,
         "popularity": popularity,
         "episodes": episodes,
+        "seasonYear": season_year,
+        "format": media_format,
         "nextAiringEpisode": {"episode": next_episode} if next_episode is not None else None,
         "coverImage": {
             "large": cover_large,
@@ -70,10 +76,11 @@ def _sample_graphql_response() -> dict:
         "data": {
             "Page": {
                 "media": [
-                    # NSFW entries that MUST be filtered out despite high trending
+                    # NSFW entries that MUST be filtered out despite high trending/score
                     _make_media(
                         anime_id=9001,
                         english="Adult Flagged Show",
+                        average_score=96,
                         trending=9500,
                         is_adult=True,
                         genres=["Drama"],
@@ -81,6 +88,7 @@ def _sample_graphql_response() -> dict:
                     _make_media(
                         anime_id=9002,
                         english="Hentai Genre Show",
+                        average_score=95,
                         trending=9100,
                         is_adult=False,
                         genres=["Romance", "Hentai"],
@@ -88,6 +96,7 @@ def _sample_graphql_response() -> dict:
                     _make_media(
                         anime_id=9003,
                         english="Erotica Genre Show",
+                        average_score=94,
                         trending=8900,
                         is_adult=False,
                         genres=["Erotica"],
@@ -180,8 +189,71 @@ def _make_history_data(entries: dict) -> dict:
     }
 
 
-class AniListFetchAndDeltaTests(unittest.TestCase):
-    def test_fetch_trending_media_posts_exact_anilist_graphql_query_and_rejects_errors(self) -> None:
+class SlotRoutingAndPoolTests(unittest.TestCase):
+    def test_auto_slot_routes_all_seven_america_toronto_weekdays_and_overrides(self) -> None:
+        # 2026-12-28 is Monday through 2027-01-03 Sunday
+        expected = [
+            (datetime(2026, 12, 28, 19, 0, tzinfo=TORONTO_TZ), "mon"),
+            (datetime(2026, 12, 29, 19, 0, tzinfo=TORONTO_TZ), "tue"),
+            (datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ), "wed"),
+            (datetime(2026, 12, 31, 19, 0, tzinfo=TORONTO_TZ), "thu"),
+            (datetime(2027, 1, 1, 19, 0, tzinfo=TORONTO_TZ), "fri"),
+            (datetime(2027, 1, 2, 19, 0, tzinfo=TORONTO_TZ), "sat"),
+            (datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ), "sun"),
+        ]
+        for dt, slot in expected:
+            self.assertEqual(fetch_data.resolve_slot("auto", now=dt), slot)
+
+        # UTC late night (01:00 UTC Tue = 20:00 EST Mon in America/Toronto) must route to Mon
+        utc_tue_early = datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc)
+        self.assertEqual(fetch_data.resolve_slot("auto", now=utc_tue_early), "mon")
+
+        # Explicit --slot overrides work regardless of weekday
+        wed_dt = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+        for slot in fetch_data.VALID_SLOTS:
+            self.assertEqual(fetch_data.resolve_slot(slot, now=wed_dt), slot)
+
+        with self.assertRaisesRegex(ValueError, "Unsupported slot"):
+            fetch_data.resolve_slot("funday", now=wed_dt)
+
+    def test_friday_genre_pool_and_saturday_studio_year_pool_exceed_52_unique_safe_themes(self) -> None:
+        fri_pool = fetch_data.GENRE_SPOTLIGHT_POOL
+        self.assertGreaterEqual(len(fri_pool), 52)
+        fri_keys = [item["key"] for item in fri_pool]
+        self.assertEqual(len(fri_keys), len(set(fri_keys)))
+        fri_labels = {item["label"] for item in fri_pool}
+        for required in (
+            "Sci-Fi · 2010s",
+            "Psychological · All-Time",
+            "Action · 2020s",
+            "Romance · Top Rated",
+        ):
+            self.assertIn(required, fri_labels)
+        for item in fri_pool:
+            self.assertNotIn(item["genre"].lower(), {"hentai", "erotica", "ecchi"})
+
+        sat_pool = fetch_data.STUDIO_YEAR_CLASSICS_POOL
+        self.assertGreaterEqual(len(sat_pool), 52)
+        sat_keys = [item["key"] for item in sat_pool]
+        self.assertEqual(len(sat_keys), len(set(sat_keys)))
+        studio_names = {item["studio_name"] for item in sat_pool if item["kind"] == "studio"}
+        for required_studio in (
+            "MAPPA",
+            "Ufotable",
+            "Kyoto Animation",
+            "Madhouse",
+            "Bones",
+            "Wit Studio",
+            "Sunrise",
+            "Production I.G",
+        ):
+            self.assertIn(required_studio, studio_names)
+        years = {item["year"] for item in sat_pool if item["kind"] == "year"}
+        self.assertEqual(years, set(range(1995, 2026)))
+
+
+class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
+    def test_monday_trending_query_and_7day_delta_ignores_24h_and_same_day_snapshots(self) -> None:
         with mock.patch.object(
             fetch_data.http_utils, "post_json", return_value=_sample_graphql_response()
         ) as post_mock:
@@ -191,22 +263,16 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
         post_mock.assert_called_once()
         self.assertEqual(post_mock.call_args.args[0], "https://graphql.anilist.co")
         body = post_mock.call_args.kwargs["json_body"]
-        self.assertEqual(body["variables"], {"page": 1, "perPage": 15})
+        self.assertEqual(body["variables"], {"page": 1, "perPage": fetch_data.ANILIST_PER_PAGE})
         query = body["query"]
-        for expected_fragment in (
+        for frag in (
             "type: ANIME",
             "status: RELEASING",
             "sort: [TRENDING_DESC]",
             "isAdult: false",
-            "averageScore",
-            "trending",
-            "popularity",
-            "episodes",
-            "nextAiringEpisode",
-            "coverImage",
-            "genres",
+            'genre_not_in: ["Hentai", "Erotica"]',
         ):
-            self.assertIn(expected_fragment, query)
+            self.assertIn(frag, query)
 
         # GraphQL error payload must fail closed
         with mock.patch.object(
@@ -217,108 +283,400 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "AniList GraphQL errors.*Rate limited"):
                 fetch_data.fetch_trending_media()
 
-    def test_nsfw_filtering_blocks_is_adult_and_adult_genres(self) -> None:
-        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
-        media = _sample_graphql_response()["data"]["Page"]["media"]
-        payload = fetch_data.build_daily_payload(media, history_data=None, now=now)
-
-        self.assertEqual(payload["quality_gate"]["status"], "pass")
-        self.assertEqual(payload["quality_gate"]["nsfw_filtered_count"], 3)
-        self.assertEqual(payload["summary"]["nsfw_filtered_count"], 3)
-        returned_ids = {item["id"] for item in payload["anime"]}
-        self.assertTrue(returned_ids.isdisjoint({9001, 9002, 9003}))
-        self.assertEqual([item["id"] for item in payload["anime"]], [101, 102, 103, 104, 105])
-        # All 6 non-adult anime are recorded in snapshot_ranks, excluding NSFW IDs
-        self.assertEqual(set(payload["snapshot_ranks"].keys()), {"101", "102", "103", "104", "105", "106"})
-
-        # String "true" for isAdult must also be filtered out
-        nsfw, reason = fetch_data.is_nsfw_media({"isAdult": "true", "genres": ["Action"]})
-        self.assertTrue(nsfw)
-        self.assertEqual(reason, "is_adult_flag")
-
-    def test_rank_delta_calculation_covers_climb_drop_flat_new_and_ignores_same_day_snapshot(self) -> None:
-        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
-        media = _sample_graphql_response()["data"]["Page"]["media"]
+        # Monday 2026-12-28 must compare against last Monday 2026-12-21 (7 days ago),
+        # strictly IGNORING yesterday (2026-12-27, 24h ago) and same-day (2026-12-28).
+        mon_now = datetime(2026, 12, 28, 19, 0, tzinfo=TORONTO_TZ)
         history = _make_history_data(
             {
-                # Yesterday's snapshot (2026-12-29) MUST be selected
-                "2026-12-29": {
-                    "recorded_at": "2026-12-29T23:55:00+00:00",
+                "snapshot:mon:2026-12-21": {
+                    "recorded_at": "2026-12-21T23:55:00+00:00",
                     "meta": {
-                        "market_date": "2026-12-29",
+                        "slot": "mon",
+                        "market_date": "2026-12-21",
                         "ranks": {
                             "103": 1,  # #1 -> #3 => ▼ -2
                             "102": 2,  # #2 -> #2 => —
                             "101": 4,  # #4 -> #1 => ▲ +3
-                            "105": 8,  # #8 -> #5 => ▲ +3 (climb from outside Top 5)
+                            "105": 8,  # #8 -> #5 => ▲ +3
                             # 104 absent => NEW
                         },
                     },
                 },
-                # Same-day snapshot (2026-12-30) MUST be ignored so re-runs still diff against yesterday
-                "2026-12-30": {
-                    "recorded_at": "2026-12-30T19:00:00+00:00",
+                # 24h ago snapshot MUST be ignored!
+                "snapshot:mon:2026-12-27": {
+                    "recorded_at": "2026-12-27T23:55:00+00:00",
                     "meta": {
-                        "market_date": "2026-12-30",
+                        "slot": "mon",
+                        "market_date": "2026-12-27",
+                        "ranks": {"101": 1, "102": 2, "103": 3, "104": 4, "105": 5},
+                    },
+                },
+                # Same-day snapshot MUST be ignored!
+                "snapshot:mon:2026-12-28": {
+                    "recorded_at": "2026-12-28T19:00:00+00:00",
+                    "meta": {
+                        "slot": "mon",
+                        "market_date": "2026-12-28",
                         "ranks": {"101": 1, "102": 2, "103": 3, "104": 4, "105": 5},
                     },
                 },
             }
         )
 
-        payload = fetch_data.build_daily_payload(media, history_data=history, now=now)
-        self.assertEqual(payload["market_date"], "2026-12-30")
-        self.assertEqual(payload["previous_snapshot_date"], "2026-12-29")
-        self.assertTrue(payload["has_previous_snapshot"])
+        payload = fetch_data.build_monday_payload(media, history_data=history, now=mon_now)
+        self.assertEqual(payload["slot"], "mon")
+        self.assertEqual(payload["board_title"], "Weekly Top 5 Trending Airing")
+        self.assertEqual(payload["previous_snapshot_date"], "2026-12-21")
+        self.assertEqual(payload["quality_gate"]["nsfw_filtered_count"], 3)
 
         by_id = {item["id"]: item for item in payload["anime"]}
-        # #1 climbed 4 -> 1: ▲ +3
-        self.assertEqual(by_id[101]["rank"], 1)
-        self.assertEqual(by_id[101]["rank_delta"], 3)
         self.assertEqual(by_id[101]["delta_label"], "▲ +3")
-        self.assertEqual(by_id[101]["delta_direction"], "up")
         self.assertEqual(by_id[101]["episode_label"], "EP 07")
-
-        # #2 stayed 2 -> 2: — (and fell back to romaji title)
         self.assertEqual(by_id[102]["title"], "Sousou no Frieren 2nd Season")
-        self.assertEqual(by_id[102]["rank_delta"], 0)
         self.assertEqual(by_id[102]["delta_label"], "—")
-        self.assertEqual(by_id[102]["delta_direction"], "flat")
-        self.assertEqual(by_id[102]["episode_label"], "EP 14")
-
-        # #3 dropped 1 -> 3: ▼ -2 (and premiere episode 1 -> EP 01)
-        self.assertEqual(by_id[103]["rank_delta"], -2)
         self.assertEqual(by_id[103]["delta_label"], "▼ -2")
-        self.assertEqual(by_id[103]["delta_direction"], "down")
         self.assertEqual(by_id[103]["episode_label"], "EP 01")
-
-        # #4 newly entered chart: NEW (and unrated score -> NR, fallback 11 EPS)
-        self.assertIsNone(by_id[104]["rank_delta"])
         self.assertEqual(by_id[104]["delta_label"], "NEW")
-        self.assertEqual(by_id[104]["delta_direction"], "new")
         self.assertEqual(by_id[104]["score_label"], "NR")
         self.assertEqual(by_id[104]["episode_label"], "11 EPS")
-
-        # #5 climbed from #8 outside Top 5 -> #5: ▲ +3
-        self.assertEqual(by_id[105]["rank_delta"], 3)
         self.assertEqual(by_id[105]["delta_label"], "▲ +3")
-        self.assertEqual(by_id[105]["delta_direction"], "up")
-        self.assertEqual(by_id[105]["episode_label"], "EP 06")
 
-    def test_first_run_without_history_marks_all_top5_new(self) -> None:
-        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
-        media = _sample_graphql_response()["data"]["Page"]["media"]
-        payload = fetch_data.build_daily_payload(media, history_data=None, now=now)
+        # When ONLY a 24h snapshot exists, weekly diff must treat all 5 as NEW (not diff 24h)
+        only_24h = _make_history_data(
+            {
+                "snapshot:mon:2026-12-27": {
+                    "recorded_at": "2026-12-27T23:55:00+00:00",
+                    "meta": {"slot": "mon", "ranks": {"101": 1, "102": 2, "103": 3, "104": 4, "105": 5}},
+                }
+            }
+        )
+        no_weekly = fetch_data.build_monday_payload(media, history_data=only_24h, now=mon_now)
+        self.assertIsNone(no_weekly["previous_snapshot_date"])
+        self.assertEqual([a["delta_label"] for a in no_weekly["anime"]], ["NEW"] * 5)
 
-        self.assertIsNone(payload["previous_snapshot_date"])
-        self.assertFalse(payload["has_previous_snapshot"])
-        self.assertEqual(payload["summary"]["new_entries_count"], 5)
-        for item in payload["anime"]:
-            self.assertEqual(item["delta_label"], "NEW")
-            self.assertEqual(item["delta_direction"], "new")
+    def test_tuesday_highest_rated_filters_score_gt_70_and_diffs_only_tuesday_snapshot(self) -> None:
+        tue_now = datetime(2026, 12, 29, 19, 0, tzinfo=TORONTO_TZ)
+        raw = [
+            _make_media(anime_id=901, english="Adult 99", average_score=99, is_adult=True),
+            _make_media(anime_id=902, english="Hentai 98", average_score=98, genres=["Hentai"]),
+            _make_media(anime_id=200, english="Cutoff Score 70", average_score=70, popularity=900_000),
+            _make_media(anime_id=201, english="Frieren S2", average_score=91, popularity=400_000, trending=0),
+            _make_media(anime_id=202, english="Apothecary S2", average_score=88, popularity=250_000),
+            _make_media(anime_id=203, english="Solo Leveling S2", average_score=87, popularity=350_000),
+            _make_media(anime_id=204, english="DAN DA DAN S2", average_score=86, popularity=280_000),
+            _make_media(anime_id=205, english="Medalist", average_score=84, popularity=40_000),
+        ]
+        # History has a Monday trending snapshot AND a last Tuesday score snapshot.
+        # Tuesday MUST compare strictly against snapshot:tue:2026-12-22!
+        history = _make_history_data(
+            {
+                "snapshot:mon:2026-12-21": {
+                    "recorded_at": "2026-12-21T23:55:00+00:00",
+                    "meta": {"slot": "mon", "ranks": {"201": 5, "202": 4, "203": 3, "204": 2, "205": 1}},
+                },
+                "snapshot:tue:2026-12-22": {
+                    "recorded_at": "2026-12-22T23:55:00+00:00",
+                    "meta": {
+                        "slot": "tue",
+                        "ranks": {"202": 1, "201": 2, "203": 3, "204": 6},
+                    },
+                },
+            }
+        )
+        with mock.patch.object(
+            fetch_data.http_utils,
+            "post_json",
+            return_value={"data": {"Page": {"media": raw}}},
+        ) as post_mock:
+            payload = fetch_data.fetch_slot_data("tue", history_data=history, now=tue_now)
+
+        body = post_mock.call_args.kwargs["json_body"]
+        self.assertIn("averageScore_greater: $minScore", body["query"])
+        self.assertIn("sort: [SCORE_DESC]", body["query"])
+        self.assertIn("isAdult: false", body["query"])
+        self.assertEqual(body["variables"]["minScore"], 70)
+
+        self.assertEqual(payload["slot"], "tue")
+        self.assertEqual(payload["board_title"], "Top 5 Highest Rated This Season")
+        self.assertEqual(payload["previous_snapshot_date"], "2026-12-22")
+        ids = [a["id"] for a in payload["anime"]]
+        self.assertEqual(ids, [201, 202, 203, 204, 205])
+        self.assertNotIn(200, ids)  # score == 70 excluded
+        self.assertEqual(
+            [a["delta_label"] for a in payload["anime"]],
+            ["▲ +1", "▼ -1", "—", "▲ +2", "NEW"],
+        )
+
+    def test_wednesday_underrated_gems_excludes_top10_popular_nsfw_and_28day_history(self) -> None:
+        wed_now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+        # Top 10 most popular airing shows (ids 301..310)
+        popular_raw = [
+            {"id": 300 + i, "isAdult": False, "popularity": 600_000 - i * 20_000, "genres": ["Action"]}
+            for i in range(1, 13)
+        ]
+        # High-score airing candidates including top-10 popular, score<=74, NSFW,
+        # recently featured (10 days ago -> MUST skip), and expired (30 days ago -> MUST allow!)
+        high_score_raw = [
+            _make_media(anime_id=999, english="Adult Gem", average_score=95, popularity=5_000, is_adult=True),
+            _make_media(anime_id=998, english="Hentai Gem", average_score=94, popularity=4_000, genres=["Hentai"]),
+            _make_media(anime_id=301, english="Top Popular #1", average_score=92, popularity=580_000),
+            _make_media(anime_id=310, english="Top Popular #10", average_score=90, popularity=400_000),
+            _make_media(anime_id=400, english="Score 74 Border", average_score=74, popularity=10_000),
+            _make_media(anime_id=401, english="Recent 10d Gem", average_score=89, popularity=15_000),
+            _make_media(anime_id=402, english="Expired 30d Gem", average_score=88, popularity=18_000),
+            _make_media(anime_id=403, english="Gem Alpha", average_score=86, popularity=12_000),
+            _make_media(anime_id=404, english="Gem Beta", average_score=84, popularity=25_000),
+            _make_media(anime_id=405, english="Gem Gamma", average_score=82, popularity=11_000),
+            _make_media(anime_id=406, english="Gem Delta", average_score=79, popularity=9_000),
+            _make_media(anime_id=407, english="Gem Epsilon", average_score=76, popularity=8_000),
+        ]
+        recent_ts = (wed_now - timedelta(days=10)).astimezone(timezone.utc).isoformat(timespec="seconds")
+        expired_ts = (wed_now - timedelta(days=30)).astimezone(timezone.utc).isoformat(timespec="seconds")
+        history = _make_history_data(
+            {
+                "wed:gem:401": {"recorded_at": recent_ts, "meta": {"slot": "wed", "anime_id": 401}},
+                "wed:gem:402": {"recorded_at": expired_ts, "meta": {"slot": "wed", "anime_id": 402}},
+            }
+        )
+
+        with mock.patch.object(
+            fetch_data.http_utils,
+            "post_json",
+            side_effect=[
+                {"data": {"Page": {"media": popular_raw}}},
+                {"data": {"Page": {"media": high_score_raw}}},
+            ],
+        ) as post_mock:
+            payload = fetch_data.fetch_slot_data("wed", history_data=history, now=wed_now)
+
+        self.assertEqual(post_mock.call_count, 2)
+        self.assertEqual(post_mock.call_args_list[1].kwargs["json_body"]["variables"]["minScore"], 74)
+        self.assertEqual(payload["slot"], "wed")
+        self.assertEqual(payload["board_title"], "5 Underrated Airing Gems")
+        selected_ids = [a["id"] for a in payload["anime"]]
+        # 301 & 310 excluded (top-10 popular), 400 excluded (score=74), 401 excluded (seen 10d ago),
+        # 402 ALLOWED (seen 30d ago > 28d)!
+        self.assertEqual(selected_ids, [402, 403, 404, 405, 406])
+        self.assertEqual(
+            payload["history_keys_to_record"],
+            ["wed:gem:402", "wed:gem:403", "wed:gem:404", "wed:gem:405", "wed:gem:406"],
+        )
+        self.assertFalse(payload["history_permanent"])
+
+    def test_thursday_airing_schedules_formats_countdown_and_falls_back_24h_to_48h(self) -> None:
+        thu_now = datetime(2026, 12, 31, 19, 0, tzinfo=TORONTO_TZ)
+        now_ts = int(thu_now.astimezone(timezone.utc).timestamp())
+
+        def _sched(sid: int, anime_id: int, ep: int, hours: int, **media_kw) -> dict:
+            return {
+                "id": sid,
+                "airingAt": now_ts + hours * 3600,
+                "timeUntilAiring": hours * 3600,
+                "episode": ep,
+                "media": _make_media(anime_id=anime_id, **media_kw),
+            }
+
+        # 24h response has ONLY 3 valid non-adult unique anime (+ 1 NSFW + 1 duplicate show) -> triggers 48h fallback!
+        resp_24h = {
+            "data": {
+                "Page": {
+                    "airingSchedules": [
+                        _sched(1, 9001, 4, 2, english="Adult Airing", trending=9999, is_adult=True),
+                        _sched(2, 9002, 2, 3, english="Hentai Airing", trending=9888, genres=["Hentai"]),
+                        _sched(3, 501, 8, 5, english="Solo Leveling S2", trending=1900, average_score=87),
+                        _sched(4, 501, 9, 10, english="Solo Leveling S2", trending=1900, average_score=87),  # dup anime
+                        _sched(5, 502, 14, 12, english="Frieren S2", trending=1600, average_score=91),
+                        _sched(6, 503, 6, 18, english="Medalist", trending=0, average_score=None),  # trending=0 & NR valid!
+                    ]
+                }
+            }
+        }
+        # 48h fallback returns 6 valid non-adult unique anime
+        resp_48h = {
+            "data": {
+                "Page": {
+                    "airingSchedules": [
+                        *resp_24h["data"]["Page"]["airingSchedules"],
+                        _sched(7, 504, 10, 29, english="DAN DA DAN S2", trending=1400, average_score=86),
+                        _sched(8, 505, 7, 36, english="Apothecary S2", trending=1100, average_score=88),
+                        _sched(9, 506, 3, 42, english="Zenshu", trending=800, average_score=80),
+                    ]
+                }
+            }
+        }
+
+        with mock.patch.object(
+            fetch_data.http_utils, "post_json", side_effect=[resp_24h, resp_48h]
+        ) as post_mock:
+            payload = fetch_data.fetch_slot_data("thu", now=thu_now)
+
+        self.assertEqual(post_mock.call_count, 2)
+        first_vars = post_mock.call_args_list[0].kwargs["json_body"]["variables"]
+        second_vars = post_mock.call_args_list[1].kwargs["json_body"]["variables"]
+        self.assertEqual(first_vars["end"] - first_vars["start"], 86400)
+        self.assertEqual(second_vars["end"] - second_vars["start"], 172800)
+        self.assertIn("airingSchedules", post_mock.call_args_list[0].kwargs["json_body"]["query"])
+        self.assertIn("sort: [TIME]", post_mock.call_args_list[0].kwargs["json_body"]["query"])
+
+        self.assertEqual(payload["slot"], "thu")
+        self.assertEqual(payload["slot_meta"]["window_hours"], 48)
+        self.assertTrue(payload["slot_meta"]["fallback_48h_used"])
+        self.assertEqual(payload["slot_badge"], "THU · NEXT 48H")
+        self.assertEqual(payload["board_title"], "Dropping in the Next 48 Hours")
+        # Ranked by heat/score: 501 (1900), 502 (1600), 504 (1400), 505 (1100), 506 (800)
+        self.assertEqual([a["id"] for a in payload["anime"]], [501, 502, 504, 505, 506])
+        self.assertEqual(payload["anime"][0]["episode_label"], "EP 08 · IN 5H")
+        self.assertEqual(payload["anime"][0]["badge_label"], "IN 5H")
+        self.assertEqual(payload["anime"][0]["badge_tone"], "countdown")
+        self.assertEqual(payload["anime"][2]["episode_label"], "EP 10 · IN 29H")
+
+        # When 24h already has >= 5 valid anime, MUST NOT make a 2nd 48h query!
+        with mock.patch.object(
+            fetch_data.http_utils, "post_json", return_value=resp_48h
+        ) as single_mock:
+            p24 = fetch_data.fetch_slot_data("thu", now=thu_now)
+        single_mock.assert_called_once()
+        self.assertEqual(p24["slot_meta"]["window_hours"], 24)
+        self.assertFalse(p24["slot_meta"]["fallback_48h_used"])
+        self.assertEqual(p24["board_title"], "Dropping in the Next 24 Hours")
+
+    def test_friday_genre_spotlight_and_saturday_studio_year_permanent_dedup_survives_pruning(self) -> None:
+        fri_now = datetime(2027, 1, 1, 19, 0, tzinfo=TORONTO_TZ)
+        sat_now = datetime(2027, 1, 2, 19, 0, tzinfo=TORONTO_TZ)
+
+        classic_media = [
+            _make_media(anime_id=9901, english="Adult Classic", average_score=99, is_adult=True, trending=0),
+            _make_media(anime_id=601, english="Steins;Gate", average_score=89, popularity=1_100_000, trending=0, season_year=2011),
+            _make_media(anime_id=602, english="PSYCHO-PASS", average_score=83, popularity=620_000, trending=0, season_year=2012),
+            _make_media(anime_id=603, english="Parasyte", average_score=82, popularity=740_000, trending=0, season_year=2014),
+            _make_media(anime_id=604, english="Made in Abyss", average_score=86, popularity=540_000, trending=0, season_year=2017),
+            _make_media(anime_id=605, english="Dr. STONE", average_score=81, popularity=590_000, trending=0, season_year=2019),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_file = Path(tmp) / "anime-atlas.json"
+
+            # Friday Run 1 -> selects pool[0] ("Sci-Fi · 2010s"), records permanently
+            with mock.patch.object(
+                fetch_data.http_utils,
+                "post_json",
+                return_value={"data": {"Page": {"media": classic_media}}},
+            ) as post_fri1:
+                p_fri1 = fetch_data.fetch_slot_data("fri", history_data=fetch_data.load_history(history_file=hist_file, now=fri_now), now=fri_now)
+            self.assertIn("isAdult: false", post_fri1.call_args.kwargs["json_body"]["query"])
+            self.assertEqual(p_fri1["slot_meta"]["theme_label"], "Sci-Fi · 2010s")
+            self.assertTrue(p_fri1["history_permanent"])
+            self.assertEqual(p_fri1["anime"][0]["badge_label"], "SCORE 89")
+            self.assertEqual(p_fri1["anime"][0]["badge_tone"], "score")
+            fetch_data.save_history_for_payload(p_fri1, history_file=hist_file, now=fri_now)
+
+            # Fast-forward 180 days (well past HISTORY_TTL_DAYS=35) -> permanent Friday key MUST NOT be pruned!
+            future_fri = fri_now + timedelta(days=180)
+            loaded_future = fetch_data.load_history(history_file=hist_file, now=future_fri)
+            self.assertIn(fetch_data.GENRE_SPOTLIGHT_POOL[0]["key"], loaded_future["entries"])
+            self.assertTrue(loaded_future["entries"][fetch_data.GENRE_SPOTLIGHT_POOL[0]["key"]]["permanent"])
+
+            with mock.patch.object(
+                fetch_data.http_utils,
+                "post_json",
+                return_value={"data": {"Page": {"media": classic_media}}},
+            ):
+                p_fri2 = fetch_data.fetch_slot_data("fri", history_data=loaded_future, now=future_fri)
+            self.assertEqual(p_fri2["slot_meta"]["theme_label"], "Psychological · All-Time")
+            self.assertNotEqual(p_fri2["history_key"], p_fri1["history_key"])
+
+            # Saturday Run 1 -> selects pool[0] (Studio: MAPPA via Studio(id: 569))
+            with mock.patch.object(
+                fetch_data.http_utils,
+                "post_json",
+                return_value={"data": {"Studio": {"id": 569, "name": "MAPPA", "media": {"nodes": classic_media}}}},
+            ) as post_sat1:
+                p_sat1 = fetch_data.fetch_slot_data("sat", history_data=fetch_data.load_history(history_file=hist_file, now=sat_now), now=sat_now)
+            self.assertEqual(post_sat1.call_args.kwargs["json_body"]["variables"]["studioId"], 569)
+            self.assertEqual(p_sat1["slot_meta"]["theme_kind"], "studio")
+            self.assertEqual(p_sat1["board_title"], "MAPPA Classics Top 5")
+            self.assertEqual(p_sat1["anime"][0]["badge_label"], "SCORE 89")
+            self.assertTrue(p_sat1["history_permanent"])
+            fetch_data.save_history_for_payload(p_sat1, history_file=hist_file, now=sat_now)
+
+            # Saturday Run 2 (180 days later) -> selects pool[1] (Year: 2023 via Page.media startDate_greater/lesser)
+            future_sat = sat_now + timedelta(days=180)
+            loaded_sat = fetch_data.load_history(history_file=hist_file, now=future_sat)
+            self.assertIn("sat:studio:mappa", loaded_sat["entries"])
+            with mock.patch.object(
+                fetch_data.http_utils,
+                "post_json",
+                return_value={"data": {"Page": {"media": classic_media}}},
+            ) as post_sat2:
+                p_sat2 = fetch_data.fetch_slot_data("sat", history_data=loaded_sat, now=future_sat)
+            sat2_vars = post_sat2.call_args.kwargs["json_body"]["variables"]
+            self.assertEqual(p_sat2["slot_meta"]["theme_kind"], "year")
+            self.assertEqual(p_sat2["slot_meta"]["year"], 2023)
+            self.assertEqual(sat2_vars["startGreater"], 20221231)
+            self.assertEqual(sat2_vars["startLesser"], 20240101)
+            self.assertEqual(p_sat2["board_title"], "Best Anime of 2023 Top 5")
+
+    def test_sunday_biggest_movers_top25_diff_and_week1_weekly_launch_fallback(self) -> None:
+        sun_now = datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ)
+        # Build 25 currently-airing anime ranked 1..25 by trending
+        top25_raw = [
+            _make_media(
+                anime_id=700 + rank,
+                english=f"Airing Show #{rank}",
+                trending=3000 - rank * 80,
+                popularity=300_000 - rank * 5000,
+                average_score=75 + (rank % 15),
+            )
+            for rank in range(1, 26)
+        ]
+
+        # Week 1: NO 7-day history (or only a 24h snapshot) -> graceful WEEKLY LAUNCH fallback!
+        only_24h = _make_history_data(
+            {
+                "snapshot:sun:2027-01-02": {
+                    "recorded_at": "2027-01-02T23:55:00+00:00",
+                    "meta": {"slot": "sun", "ranks": {str(700 + r): r for r in range(1, 26)}},
+                }
+            }
+        )
+        launch_payload = fetch_data.build_sunday_payload(top25_raw, history_data=only_24h, now=sun_now)
+        self.assertEqual(launch_payload["slot"], "sun")
+        self.assertTrue(launch_payload["is_weekly_launch"])
+        self.assertEqual(launch_payload["slot_badge"], "SUN · WEEKLY LAUNCH")
+        self.assertEqual(launch_payload["hero_badge_label"], "WEEKLY LAUNCH")
+        self.assertEqual([a["id"] for a in launch_payload["anime"]], [701, 702, 703, 704, 705])
+        self.assertEqual(len(launch_payload["snapshot_ranks"]), 25)
+
+        # Week 2: 7-day-old snapshot exists -> picks Top 5 biggest climbers across the Top 25!
+        prev_ranks = {str(700 + r): r for r in range(1, 26)}
+        # Inject massive weekly climbs:
+        prev_ranks["704"] = 18  # #18 -> #4 => ▲ +14
+        prev_ranks["708"] = 20  # #20 -> #8 => ▲ +12
+        prev_ranks["702"] = 11  # #11 -> #2 => ▲ +9
+        prev_ranks["710"] = 17  # #17 -> #10 => ▲ +7
+        prev_ranks["706"] = 12  # #12 -> #6 => ▲ +6
+        prev_ranks["701"] = 4   # #4 -> #1 => ▲ +3 (6th biggest climber -> left out of Top 5)
+        hist_7d = _make_history_data(
+            {
+                "snapshot:sun:2026-12-27": {
+                    "recorded_at": "2026-12-27T23:55:00+00:00",
+                    "meta": {"slot": "sun", "market_date": "2026-12-27", "ranks": prev_ranks},
+                }
+            }
+        )
+        movers_payload = fetch_data.build_sunday_payload(top25_raw, history_data=hist_7d, now=sun_now)
+        self.assertFalse(movers_payload["is_weekly_launch"])
+        self.assertEqual(movers_payload["previous_snapshot_date"], "2026-12-27")
+        self.assertEqual([a["id"] for a in movers_payload["anime"]], [704, 708, 702, 710, 706])
+        self.assertEqual(
+            [a["badge_label"] for a in movers_payload["anime"]],
+            ["▲ +14", "▲ +12", "▲ +9", "▲ +7", "▲ +6"],
+        )
+        self.assertEqual(movers_payload["anime"][0]["chart_rank"], 4)
+        self.assertIn("NOW #04", movers_payload["anime"][0]["episode_label"])
 
     def test_quality_gate_fails_closed_for_underfilled_missing_title_trending_or_cover(self) -> None:
-        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+        now = datetime(2026, 12, 28, 19, 0, tzinfo=TORONTO_TZ)
 
         # 4 valid + 2 NSFW = only 4 valid -> MUST fail closed
         only_four = [
@@ -330,9 +688,9 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             _make_media(anime_id=6, english="Hentai", trending=888, genres=["Hentai"]),
         ]
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed.*Only 4 valid"):
-            fetch_data.build_daily_payload(only_four, now=now)
+            fetch_data.build_monday_payload(only_four, now=now)
 
-        # 5 items, but 1 missing title -> only 4 valid -> MUST fail closed
+        # Missing title -> fail closed
         missing_title = [
             _make_media(anime_id=1, english="A", trending=500),
             _make_media(anime_id=2, english="B", trending=400),
@@ -341,9 +699,9 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             _make_media(anime_id=5, english="", romaji="", trending=100),
         ]
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed.*Only 4 valid"):
-            fetch_data.build_daily_payload(missing_title, now=now)
+            fetch_data.build_monday_payload(missing_title, now=now)
 
-        # 5 items, but 1 has zero trending -> MUST fail closed
+        # Zero trending on Monday -> fail closed
         zero_trending = [
             _make_media(anime_id=1, english="A", trending=500),
             _make_media(anime_id=2, english="B", trending=400),
@@ -352,9 +710,9 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             _make_media(anime_id=5, english="E", trending=0),
         ]
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed.*Only 4 valid"):
-            fetch_data.build_daily_payload(zero_trending, now=now)
+            fetch_data.build_monday_payload(zero_trending, now=now)
 
-        # 5 items, but 1 has missing cover image -> MUST fail closed
+        # Missing cover image -> fail closed
         missing_cover = [
             _make_media(anime_id=1, english="A", trending=500),
             _make_media(anime_id=2, english="B", trending=400),
@@ -363,19 +721,19 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             _make_media(anime_id=5, english="E", trending=100, cover_large=""),
         ]
         with self.assertRaisesRegex(RuntimeError, "Quality gate failed.*Only 4 valid"):
-            fetch_data.build_daily_payload(missing_cover, now=now)
+            fetch_data.build_monday_payload(missing_cover, now=now)
 
-        # Direct quality gate rejects corrupted/adult item even when len == 5
-        valid_five = fetch_data.build_daily_payload(
+        # Direct quality gate rejects bad cover URL even when len == 5
+        valid_five = fetch_data.build_monday_payload(
             _sample_graphql_response()["data"]["Page"]["media"], now=now
         )["anime"]
         corrupted = [dict(x) for x in valid_five]
         corrupted[2]["cover_image_url"] = "ftp://invalid.example/cover.jpg"
         with self.assertRaisesRegex(RuntimeError, "cover image invalid"):
-            fetch_data.validate_quality_gate(corrupted)
+            fetch_data.validate_quality_gate(corrupted, slot="mon")
 
-    def test_fetch_data_main_integrates_with_shared_history_store_on_real_bare_repo(self) -> None:
-        """End-to-end offline HistoryStore test across two consecutive days on a local bare git repo."""
+    def test_shared_history_store_end_to_end_on_real_bare_repo_weekly_wed_fri_sat(self) -> None:
+        """End-to-end offline HistoryStore test across weeks on a real local bare git repo."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bare = root / "origin.git"
@@ -385,20 +743,22 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
             store = history_store.HistoryStore(
                 "anime-atlas",
                 branch="upload-state",
-                ttl_days=30,
+                ttl_days=fetch_data.HISTORY_TTL_DAYS,
                 remote_url=str(bare),
             )
-            day1_now = datetime(2026, 12, 29, 19, 0, tzinfo=TORONTO_TZ)
-            day2_now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
+            mon_w1 = datetime(2026, 12, 21, 19, 0, tzinfo=TORONTO_TZ)
+            mon_w2 = datetime(2026, 12, 28, 19, 0, tzinfo=TORONTO_TZ)
+            fri_w1 = datetime(2026, 12, 25, 19, 0, tzinfo=TORONTO_TZ)
+            fri_later = datetime(2027, 4, 2, 19, 0, tzinfo=TORONTO_TZ)  # > 90 days later
 
-            day1_media = [
+            w1_media = [
                 _make_media(anime_id=103, english="DAN DA DAN", trending=2000),
                 _make_media(anime_id=102, english="Frieren S2", trending=1800),
                 _make_media(anime_id=101, english="Solo Leveling S2", trending=1500),
                 _make_media(anime_id=106, english="ONE PIECE", trending=1200),
                 _make_media(anime_id=105, english="Apothecary S2", trending=900),
             ]
-            day2_media = [
+            w2_media = [
                 _make_media(anime_id=101, english="Solo Leveling S2", trending=2100),  # #3 -> #1 (▲ +2)
                 _make_media(anime_id=102, english="Frieren S2", trending=1700),        # #2 -> #2 (—)
                 _make_media(anime_id=103, english="DAN DA DAN", trending=1400),        # #1 -> #3 (▼ -2)
@@ -406,49 +766,61 @@ class AniListFetchAndDeltaTests(unittest.TestCase):
                 _make_media(anime_id=105, english="Apothecary S2", trending=950),      # #5 -> #5 (—)
             ]
 
-            # Day 1: load empty history, build payload (all NEW), save snapshot to history/anime-atlas.json
-            h1 = fetch_data.load_history(store=store, now=day1_now)
-            p1 = fetch_data.build_daily_payload(day1_media, history_data=h1, now=day1_now)
+            # Monday Week 1 -> all NEW, saved to snapshot:mon:2026-12-21
+            h1 = fetch_data.load_history(store=store, now=mon_w1)
+            p1 = fetch_data.build_monday_payload(w1_media, history_data=h1, now=mon_w1)
             self.assertEqual([a["delta_label"] for a in p1["anime"]], ["NEW"] * 5)
-            fetch_data.save_history_snapshot(p1, store=store, now=day1_now)
+            fetch_data.save_history_for_payload(p1, store=store, now=mon_w1)
 
-            # Day 2: load persisted history/anime-atlas.json, compute real 24h deltas, save Day 2 snapshot
-            h2 = fetch_data.load_history(store=store, now=day2_now)
-            p2 = fetch_data.build_daily_payload(day2_media, history_data=h2, now=day2_now)
-            self.assertEqual(p2["previous_snapshot_date"], "2026-12-29")
+            # Friday Week 1 -> permanent genre key saved
+            h_fri = fetch_data.load_history(store=store, now=fri_w1)
+            p_fri = fetch_data.build_friday_payload(
+                fetch_data._demo_classics_media("fri"), history_data=h_fri, now=fri_w1
+            )
+            fetch_data.save_history_for_payload(p_fri, store=store, now=fri_w1)
+
+            # Monday Week 2 (exact 7 days later) -> diffs against 2026-12-21
+            h2 = fetch_data.load_history(store=store, now=mon_w2)
+            p2 = fetch_data.build_monday_payload(w2_media, history_data=h2, now=mon_w2)
+            self.assertEqual(p2["previous_snapshot_date"], "2026-12-21")
             self.assertEqual(
                 [a["delta_label"] for a in p2["anime"]],
                 ["▲ +2", "—", "▼ -2", "NEW", "—"],
             )
-            saved = fetch_data.save_history_snapshot(p2, store=store, now=day2_now)
-            self.assertIn("2026-12-29", saved["entries"])
-            self.assertIn("2026-12-30", saved["entries"])
+            fetch_data.save_history_for_payload(p2, store=store, now=mon_w2)
 
-    def test_fetch_data_cli_demo_never_touches_network_or_history_store(self) -> None:
+            # 3+ months later: old Monday snapshots pruned by TTL, permanent Friday key RETAINED!
+            h_later = fetch_data.load_history(store=store, now=fri_later)
+            self.assertNotIn("snapshot:mon:2026-12-21", h_later["entries"])
+            self.assertIn(p_fri["history_key"], h_later["entries"])
+            next_theme = fetch_data.select_next_genre_spotlight(h_later)
+            self.assertNotEqual(next_theme["key"], p_fri["history_key"])
+
+    def test_fetch_data_cli_demo_supports_all_7_slots_offline_without_network_or_history(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out_file = Path(tmp) / "latest_data.json"
-            with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
-                with mock.patch.object(fetch_data.history_store, "HistoryStore") as store_cls:
-                    rc = fetch_data.main(["--demo", "--output", str(out_file)])
-            self.assertEqual(rc, 0)
-            post_mock.assert_not_called()
-            store_cls.assert_not_called()
-            saved = json.loads(out_file.read_text(encoding="utf-8"))
-            self.assertEqual(saved["channel"], "anime-atlas")
-            self.assertEqual(saved["source_mode"], "demo")
-            self.assertEqual(len(saved["anime"]), 5)
-            self.assertEqual(saved["quality_gate"]["status"], "pass")
-            # Demo fixture showcases all four delta directions
-            directions = {a["delta_direction"] for a in saved["anime"]}
-            self.assertEqual(directions, {"up", "down", "flat", "new"})
+            root = Path(tmp)
+            for slot in fetch_data.VALID_SLOTS:
+                out_file = root / f"{slot}.json"
+                with mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+                    with mock.patch.object(fetch_data.history_store, "HistoryStore") as store_cls:
+                        rc = fetch_data.main(
+                            ["--demo", "--slot", slot, "--date", "2026-12-30", "--output", str(out_file)]
+                        )
+                self.assertEqual(rc, 0)
+                post_mock.assert_not_called()
+                store_cls.assert_not_called()
+                saved = json.loads(out_file.read_text(encoding="utf-8"))
+                self.assertEqual(saved["channel"], "anime-atlas")
+                self.assertEqual(saved["slot"], slot)
+                self.assertEqual(saved["source_mode"], "demo")
+                self.assertEqual(len(saved["anime"]), 5)
+                self.assertEqual(saved["quality_gate"]["status"], "pass")
 
 
 class RenderMetadataAndWorkflowTests(unittest.TestCase):
-    def _demo_payload(self) -> dict:
+    def _demo_payload(self, slot: str = "mon") -> dict:
         now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
-        raw = fetch_data.demo_raw_media()
-        hist = fetch_data.demo_previous_history("2026-12-30")
-        return fetch_data.build_daily_payload(raw, history_data=hist, now=now, source_mode="demo")
+        return fetch_data.demo_slot_payload(slot, now=now)
 
     def test_audio_fallback_warns_to_stderr_when_anime_atlas_bgm_missing_and_prefers_it_when_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -494,46 +866,66 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
                 generate_short.prepare_cover_data_uri("https://s4.anilist.co/broken.jpg")
 
-    def test_render_cards_passes_font_cover_and_layout_safe_area_checks(self) -> None:
+    def test_render_cards_passes_font_cover_and_layout_safe_area_for_all_7_slots_and_sun_launch(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
         self.assertTrue(video_utils.DEFAULT_MUSIC_FILE.is_file())
-        payload = self._demo_payload()
+        now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
         with tempfile.TemporaryDirectory() as tmp:
-            cards = generate_short.render(payload, Path(tmp))
-            generate_short.validate_cards(cards)
-            self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
+            root = Path(tmp)
+            for slot in fetch_data.VALID_SLOTS:
+                payload = fetch_data.demo_slot_payload(slot, now=now)
+                cards = generate_short.render(payload, root / slot)
+                generate_short.validate_cards(cards)
+                self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
+
+            # Also render Sunday WEEKLY LAUNCH variant
+            launch_payload = fetch_data.build_sunday_payload(
+                fetch_data.demo_raw_media(), history_data=None, now=now, source_mode="demo"
+            )
+            launch_cards = generate_short.render(launch_payload, root / "sun_launch")
+            generate_short.validate_cards(launch_cards)
 
     def test_render_rejects_underfilled_or_adult_payload(self) -> None:
-        broken = self._demo_payload()
+        broken = self._demo_payload("mon")
         broken["anime"] = broken["anime"][:4]
         with self.assertRaisesRegex(ValueError, "at least 5"):
             generate_short.view_model(broken)
 
-        adult_payload = self._demo_payload()
+        adult_payload = self._demo_payload("mon")
         adult_payload["anime"][0]["is_adult"] = True
         with self.assertRaisesRegex(ValueError, "adult"):
             generate_short.view_model(adult_payload)
 
-    def test_all_english_title_description_roundtrips_with_youtube_upload_and_truncates_safely(self) -> None:
-        payload = self._demo_payload()
-        title, desc, content = generate_short.build_title_description(payload)
-        self.assertLessEqual(len(title), 100)
-        self.assertIn("#Shorts", title)
-        self.assertIn("Today's Top 5 Trending Anime", title)
-        self.assertIn("Anime Lore Atlas Studio", desc)
-        self.assertIn("EP 07", desc)
-        self.assertIsNone(CJK_RE.search(title), f"Title must be all-English: {title}")
-        self.assertIsNone(CJK_RE.search(desc), f"Description must be all-English: {desc}")
+        hentai_payload = self._demo_payload("fri")
+        hentai_payload["anime"][1]["genres"] = ["Drama", "Hentai"]
+        with self.assertRaisesRegex(ValueError, "NSFW"):
+            generate_short.view_model(hentai_payload)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            meta = Path(tmp) / "title_description.txt"
-            meta.write_text(content, encoding="utf-8")
-            parsed_title, parsed_desc = youtube_upload.parse_metadata(meta)
-        self.assertEqual(parsed_title, title)
-        self.assertIn("#Shorts", parsed_desc)
+    def test_all_english_title_description_roundtrips_for_all_7_slots_and_truncates_safely(self) -> None:
+        for slot in fetch_data.VALID_SLOTS:
+            payload = self._demo_payload(slot)
+            title, desc, content = generate_short.build_title_description(payload)
+            self.assertLessEqual(len(title), 100, f"slot={slot}: {title}")
+            self.assertIn("#Shorts", title)
+            self.assertIn(payload["board_title"], desc)
+            self.assertIn("Anime Lore Atlas Studio", desc)
+            self.assertIsNone(CJK_RE.search(title), f"Title must be all-English: {title}")
+            self.assertIsNone(CJK_RE.search(desc), f"Description must be all-English: {desc}")
+
+            with tempfile.TemporaryDirectory() as tmp:
+                meta = Path(tmp) / "title_description.txt"
+                meta.write_text(content, encoding="utf-8")
+                parsed_title, parsed_desc = youtube_upload.parse_metadata(meta)
+            self.assertEqual(parsed_title, title)
+            self.assertIn("#Shorts", parsed_desc)
+
+        # Thursday description includes EP XX · IN XH
+        thu_payload = self._demo_payload("thu")
+        _t, thu_desc, _c = generate_short.build_title_description(thu_payload)
+        self.assertIn("EP 08 · IN 5H", thu_desc)
 
         # Overlong lead anime title must truncate safely within 100 chars while keeping #Shorts
-        long_payload = self._demo_payload()
+        long_payload = self._demo_payload("mon")
         long_payload["anime"][0]["short_title"] = (
             "That Time I Got Reincarnated Into Another World With An Absurdly Long Seasonal Light Novel Title Part 4"
         )
@@ -548,7 +940,7 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
         self.assertEqual(parsed_long, long_title)
 
     def test_youtube_upload_cli_contract_for_anime_atlas_channel(self) -> None:
-        payload = self._demo_payload()
+        payload = self._demo_payload("mon")
         _t, _d, content = generate_short.build_title_description(payload)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -611,7 +1003,6 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
 
     def test_workflows_and_control_plane_contract(self) -> None:
         wf_dir = REPO_ROOT / ".github" / "workflows"
-        # Protected legacy workflows must remain intact
         self.assertTrue((wf_dir / "daily-risk.yml").is_file())
         self.assertTrue((wf_dir / "daily-risk-morning-recovery.yml").is_file())
 
@@ -619,6 +1010,8 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
         self.assertIn("environment: anime-atlas", anime_wf)
         self.assertIn("group: anime-atlas-short", anime_wf)
         self.assertIn("demo:", anime_wf)
+        self.assertIn("slot:", anime_wf)
+        self.assertIn('--slot "$slot_arg"', anime_wf)
         self.assertIn("shared/youtube_upload.py", anime_wf)
         self.assertIn("--channel anime-atlas", anime_wf)
         self.assertIn("EXPECTED_YOUTUBE_CHANNEL_ID", anime_wf)
@@ -626,7 +1019,6 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
         publish_all = (wf_dir / "publish-all.yml").read_text(encoding="utf-8")
         self.assertIn('dispatch_workflow "anime-atlas.yml"', publish_all)
         self.assertIn("anime_atlas_demo", publish_all)
-        # Ensure anime-atlas.yml dispatch is outside the Mon-Fri weekday block (runs Mon-Sun)
         weekday_end = publish_all.index("fi")
         anime_dispatch_pos = publish_all.index('dispatch_workflow "anime-atlas.yml"')
         self.assertGreater(anime_dispatch_pos, weekday_end)
