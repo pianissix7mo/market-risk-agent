@@ -963,10 +963,12 @@ function topoContoursSvg() {
   </svg>`;
 }
 
+let radarIndex = 0;
 function bgRadarSvg() {
+  const sweepId = `bgSweep-${++radarIndex}`;
   return `<svg class="bg-radar" viewBox="0 0 780 780" fill="none">
     <defs>
-      <linearGradient id="bgSweep" x1="390" y1="390" x2="390" y2="30" gradientUnits="userSpaceOnUse">
+      <linearGradient id="${sweepId}" x1="390" y1="390" x2="390" y2="30" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#ef4444" stop-opacity="0.34"/>
         <stop offset="100%" stop-color="#facc15" stop-opacity="0.03"/>
       </linearGradient>
@@ -978,7 +980,7 @@ function bgRadarSvg() {
     <line x1="390" y1="20" x2="390" y2="760" stroke="#facc15" stroke-opacity="0.16" stroke-width="1"/>
     <line x1="20" y1="390" x2="760" y2="390" stroke="#facc15" stroke-opacity="0.16" stroke-width="1"/>
     <g class="bg-radar-sweep">
-      <path d="M390 390 L390 40 A350 350 0 0 1 638 142 Z" fill="url(#bgSweep)"/>
+      <path d="M390 390 L390 40 A350 350 0 0 1 638 142 Z" fill="url(#${sweepId})"/>
       <line x1="390" y1="390" x2="390" y2="40" stroke="#facc15" stroke-opacity="0.78" stroke-width="2.4"/>
     </g>
   </svg>`;
@@ -1185,14 +1187,13 @@ function sceneOverview() {
   } else {
     countsInner = `
       <div class="card-head">
-        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>全球活跃自然异常实时计数</span></div>
-        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>24 小时震级分布</span></div>
+        <span class="chip mono" data-t>USGS</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t>NASA EONET 遥测暂缺 · 优雅降级</div>
-        <div class="degraded-sub" data-t data-fit="860">USGS 全球地震监测主信号在线并通过质量闸门</div>
-      </div>
-    `;
+        <div class="degraded-title" data-t data-fit="840">M5+ 共 ${esc(eq.m5_count)} 次 · M6+ 共 ${esc(eq.m6_count)} 次</div>
+        <div class="degraded-sub" data-t data-fit="840">${esc(eq.activity_commentary)}</div>
+      </div>`;
   }
 
   return shell(`
@@ -1384,20 +1385,18 @@ function sceneEonetAndCta() {
   } else {
     eonetBody = `
       <div class="card-head">
-        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球活跃自然异常实时追踪</span></div>
-        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>最强地震震源信息</span></div>
+        <span class="chip mono" data-t>USGS</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t>NASA EONET v3 数据暂缺 · 优雅降级</div>
-        <div class="degraded-sub" data-t data-fit="840">火山、野火、极端风暴与海冰/冰山实时追踪将在下次同步恢复</div>
-        <div class="degraded-sub" data-t data-fit="840">USGS 24 小时全球地震监测主信号已完整通过质量校验</div>
-      </div>
-    `;
+        <div class="degraded-title" data-t data-fit="840">${esc(D.earthquakes.strongest.place_zh)} · ${esc(D.earthquakes.strongest.mag_label)}</div>
+        <div class="degraded-sub" data-t data-fit="840">震源深度 ${esc(D.earthquakes.strongest.depth_label)} · ${esc(D.earthquakes.strongest.coords_label)}</div>
+      </div>`;
   }
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">NASA EONET V3 OPEN EVENTS · 火山 / 野火 / 风暴 / 海冰监控</div>
-    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">全球活跃自然异常追踪</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">${eo.available ? 'NASA EONET V3 OPEN EVENTS · 火山 / 野火 / 风暴 / 海冰监控' : 'USGS · 24 小时地震监测'}</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">${eo.available ? '全球活跃自然异常追踪' : '全球最强地震回顾'}</div>
 
     <div class="s3-stack">
       <div class="hud-card ${eo.available ? 'accent-yellow' : 'degraded'} s3-eonet-card up" style="--d:.12s">

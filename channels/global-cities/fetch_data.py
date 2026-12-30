@@ -864,7 +864,7 @@ def collect_live_payload(
         try:
             raw = getter(
                 OPEN_METEO_FORECAST_URL,
-                params=batch_params(batch, weather=True), max_attempts=1,
+                params=batch_params(batch, weather=True), max_attempts=3,
                 timeout=timeout,
                 user_agent=GLOBAL_CITIES_USER_AGENT,
             )
@@ -878,7 +878,7 @@ def collect_live_payload(
         try:
             raw = getter(
                 OPEN_METEO_AIR_QUALITY_URL,
-                params=batch_params(batch, weather=False), max_attempts=1,
+                params=batch_params(batch, weather=False), max_attempts=3,
                 timeout=timeout,
                 user_agent=GLOBAL_CITIES_USER_AGENT,
             )

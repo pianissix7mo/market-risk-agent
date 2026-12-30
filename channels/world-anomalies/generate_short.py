@@ -168,7 +168,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     module_status_label = (
         "ONLINE 2/2 · 全源同步"
         if valid_modules == 2
-        else "ONLINE 1/2 · EONET降级"
+        else "USGS · 全球地震"
     )
 
     summary = data.get("summary") or {}
@@ -287,8 +287,6 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
             lines.append(
                 f"   - [{ev['category_zh']}] {ev['short_title']}｜坐标 {ev['coords_label']}（更新 {ev['updated_label']}）"
             )
-    else:
-        lines.append("2. 全球活跃自然异常（NASA EONET v3）：本轮信号暂缺（已优雅降级）")
 
     lines.extend(
         [
@@ -406,7 +404,11 @@ def main(argv: list[str] | None = None) -> int:
 
     input_path = Path(args.input)
     data: dict[str, Any] = json.loads(input_path.read_text(encoding="utf-8"))
-    validate_input_data(data)
+    try:
+        validate_input_data(data)
+    except ValueError as exc:
+        print(f"ERROR: skipping render and upload: {exc}", file=sys.stderr)
+        return 1
 
     market_date = str(data["market_date"])
     title = f"{VIDEO_TITLE_PREFIX} {market_date}"

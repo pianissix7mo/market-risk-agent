@@ -194,25 +194,13 @@ def build_youtube_client():
 def verify_expected_channel(
     youtube,
     expected_channel_id: str | None = None,
-) -> str | None:
-    """Verify the authenticated YouTube channel strictly matches EXPECTED_YOUTUBE_CHANNEL_ID.
-
-    Uses channels.list(part="id", mine=True) (1 quota unit) and fails closed on
-    any mismatch or empty/ambiguous response. When EXPECTED_YOUTUBE_CHANNEL_ID is
-    not set, logs a warning and preserves legacy behavior.
-    """
-    expected = (
-        expected_channel_id
-        if expected_channel_id is not None
-        else os.environ.get("EXPECTED_YOUTUBE_CHANNEL_ID", "")
-    ).strip()
+) -> str:
+    """Require an unambiguous match before writing pending or starting an upload."""
+    expected = os.environ.get("EXPECTED_YOUTUBE_CHANNEL_ID", "").strip()
     if not expected:
-        print(
-            "WARNING: EXPECTED_YOUTUBE_CHANNEL_ID is not set; skipping YouTube channel "
-            "ownership verification before upload.",
-            file=sys.stderr,
-        )
-        return None
+        raise RuntimeError("Missing EXPECTED_YOUTUBE_CHANNEL_ID. Refusing YouTube upload.")
+    if expected_channel_id is not None and expected_channel_id.strip() != expected:
+        raise RuntimeError("YouTube channel ID mismatch between CLI and EXPECTED_YOUTUBE_CHANNEL_ID")
 
     response = youtube.channels().list(part="id", mine=True).execute()
     items = response.get("items") if isinstance(response, dict) else None
@@ -221,7 +209,7 @@ def verify_expected_channel(
         for item in (items or [])
         if isinstance(item, dict) and str(item.get("id", "")).strip()
     ]
-    if actual_ids != [expected]:
+    if not isinstance(items, list) or len(items) != 1 or actual_ids != [expected]:
         raise RuntimeError(
             f"YouTube channel ID mismatch: expected {expected!r}, got {actual_ids!r} "
             "from channels.list(part='id', mine=True). Refusing to write pending state "
@@ -239,6 +227,7 @@ def upload_video(
     description: str,
     privacy: str,
     *,
+    expected_channel_id: str,
     category_id: str = "27",
     tags: list[str] | None = None,
 ) -> str:
@@ -271,6 +260,17 @@ def upload_video(
         if status is not None:
             print(f"Upload progress: {int(status.progress() * 100)}%")
 
+    actual_channel = (response.get("snippet") or {}).get("channelId")
+    actual_privacy = (response.get("status") or {}).get("privacyStatus")
+    if actual_channel != expected_channel_id or actual_privacy != privacy:
+        # The video may already exist. Keep pending until reconciled in Studio.
+        message = (
+            f"YouTube upload verification failed for video {response.get('id')!r}: "
+            f"channelId={actual_channel!r} (expected {expected_channel_id!r}), "
+            f"privacyStatus={actual_privacy!r} (expected {privacy!r})"
+        )
+        print(f"ERROR: {message}", file=sys.stderr)
+        raise RuntimeError(message)
     video_id = response["id"]
     print(f"YouTube upload successful: {video_id}")
     print(f"Standard URL: https://youtu.be/{video_id}")
@@ -643,7 +643,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--expected-channel-id",
         default=None,
-        help="Expected YouTube channel ID (overrides EXPECTED_YOUTUBE_CHANNEL_ID env var).",
+        help="Expected YouTube channel ID (must match EXPECTED_YOUTUBE_CHANNEL_ID).",
     )
     parser.add_argument(
         "--category-id",
@@ -700,7 +700,7 @@ def main(argv: list[str] | None = None) -> None:
     # Authenticate and verify channel ownership before writing the pending marker
     # so credential or wrong-channel failures fail closed without mutating state.
     youtube = build_youtube_client()
-    verify_expected_channel(youtube, expected_channel_id=args.expected_channel_id)
+    verified_id = verify_expected_channel(youtube, expected_channel_id=args.expected_channel_id)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pending = {
         "channel": channel_key,
@@ -726,7 +726,7 @@ def main(argv: list[str] | None = None) -> None:
 
     print(f"Uploading as Shorts-compatible portrait video: {video_path}")
     print(f"Title: {title}")
-    upload_kwargs: dict[str, object] = {}
+    upload_kwargs: dict[str, object] = {"expected_channel_id": verified_id}
     if args.category_id and args.category_id.strip():
         upload_kwargs["category_id"] = args.category_id.strip()
     if args.tags and args.tags.strip():

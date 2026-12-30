@@ -95,6 +95,8 @@ class CityPoolAndBuilderTests(unittest.TestCase):
         cities = fetch_data.load_cities()
         self.assertEqual(len(cities), 160)
 
+        yellowknife = next(c for c in cities if c["geoname_id"] == 6185377)
+        self.assertEqual((yellowknife["latitude"], yellowknife["longitude"]), (62.4541, -114.3725))
         ids = [c["id"] for c in cities]
         self.assertEqual(len(ids), len(set(ids)), "Duplicate city IDs found")
 
@@ -166,7 +168,7 @@ class WeeklyTests(unittest.TestCase):
             json.loads(fetch_data.DEFAULT_CITIES_PATH.read_text())["cities"])
         calls = []
         def getter(url, params, **kw):
-            self.assertEqual(kw["max_attempts"], 1)
+            self.assertEqual(kw["max_attempts"], 3)
             start = len(calls) % 2 * 80
             batch = cities[start:start + 80]
             for k in ("latitude", "longitude"):

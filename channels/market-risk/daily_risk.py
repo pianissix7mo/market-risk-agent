@@ -930,13 +930,13 @@ def main():
     errors, vol = [], {}
     vix_symbol, vix_label, vix_market = VOL["vix"]
     vol["vix"] = _fetch_vol_entry(vix_symbol, vix_label, vix_market, errors, now=run_now)
-    if vol["vix"]["value"] is None:
-        print("ERROR: VIX data is required.", file=sys.stderr)
+    session_day = latest_completed_bar_cutoff(run_now)
+    market_date = vol["vix"].get("date")
+    if vol["vix"]["value"] is None or market_date != session_day.isoformat():
+        print(f"ERROR: 行情未就绪，^VIX 目标交易日 {session_day}，最新收盘日 {market_date}", file=sys.stderr)
         return 1
 
-    market_date = vol["vix"]["date"]
-    session_day = date.fromisoformat(market_date)
-    put_call_anchor = min(latest_completed_bar_cutoff(run_now), pd.Timestamp(market_date).date())
+    put_call_anchor = session_day
 
     # Fetch independent HTTP sources concurrently while Yahoo Finance series run sequentially.
     with ThreadPoolExecutor(max_workers=4) as executor:

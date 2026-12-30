@@ -49,6 +49,25 @@ class Tests(unittest.TestCase):
         with self.assertRaises(TimeoutError): daily.run(D,store,'private')
         with self.assertRaises(RuntimeError): daily.run(D,store,'private')
         upload.assert_called_once()
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render')
+    @patch('daily.authorize',return_value='token')
+    @patch('daily.upload')
+    def test_clean_title_and_rollback(self,upload,authorize,render,fetch):
+        for code in (400,401,403,500):
+            store=Mock(data={})
+            render.return_value={'title':'<榜>'+'单'*110}
+            upload.side_effect=delivery.HTTPError('url',code,'rejected',{},None)
+            with self.assertRaises(delivery.HTTPError): daily.run(D,store,'public')
+            self.assertEqual(upload.call_args.args[1]['title'],'榜'+'单'*99)
+            self.assertEqual('pending' in store.data,code==500)
+            self.assertEqual(store.save.call_count,1 if code==500 else 2)
+            self.assertNotIn('sent',store.data)
+        render.return_value={'title':'< >'}
+        store=Mock(data={})
+        with self.assertRaises(ValueError): daily.run(D,store,'public')
+        store.save.assert_not_called()
+        self.assertNotIn('pending',store.data)
     def test_sent(self):
         self.assertEqual(daily.run(D,Mock(data={'sent':{str(D):'video'}}),'public'),'Already delivered')
     @patch.dict(os.environ,AI_CHANNEL_ID='UC'+'a'*22,AA_LOGO='logo',AI_OAUTH=json.dumps(dict(client_id='a',client_secret='b',refresh_token='c')))

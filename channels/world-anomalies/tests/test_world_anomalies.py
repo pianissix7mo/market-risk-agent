@@ -334,6 +334,18 @@ class UsgsEarthquakeParsingTests(unittest.TestCase):
 
 
 class NasaEonetParsingTests(unittest.TestCase):
+    def test_place_boundaries_and_regional_names(self):
+        self.assertEqual(fetch_data._match_region_zh("Tirana, Albania"), "阿尔巴尼亚")
+        self.assertIsNone(fetch_data._match_region_zh("Tirana"))
+        self.assertEqual(fetch_data._match_region_zh("Baja California, Mexico"), "下加利福尼亚州")
+        self.assertEqual(fetch_data._match_region_zh("California"), "美国加州")
+
+    def test_controlled_burns_excluded_from_counts(self):
+        for title in ("Prescribed Burn", "Agricultural Fire", "Controlled burning", "Rx-Fire"):
+            raw = _sample_eonet_v3()
+            next(ev for ev in raw["events"] if ev["title"].startswith("Prescribed"))["title"] = title
+            self.assertEqual(fetch_data.parse_eonet_events(raw, now=FIXED_NOW)["counts"]["wildfires"], 1)
+
     def test_eonet_endpoint_constants(self) -> None:
         self.assertEqual(fetch_data.NASA_EONET_URL, "https://eonet.gsfc.nasa.gov/api/v3/events")
         self.assertEqual(
@@ -345,11 +357,11 @@ class NasaEonetParsingTests(unittest.TestCase):
         parsed = fetch_data.parse_eonet_events(_sample_eonet_v3(), now=FIXED_NOW)
         self.assertTrue(parsed["available"])
         self.assertEqual(parsed["counts"]["volcanoes"], 2)
-        self.assertEqual(parsed["counts"]["wildfires"], 2)
+        self.assertEqual(parsed["counts"]["wildfires"], 1)
         self.assertEqual(parsed["counts"]["severeStorms"], 1)
         self.assertEqual(parsed["counts"]["seaLakeIce"], 1)
-        self.assertEqual(parsed["total_tracked"], 6)
-        self.assertEqual(parsed["other_count"], 1)
+        self.assertEqual(parsed["total_tracked"], 5)
+        self.assertEqual(parsed["other_count"], 2)
         self.assertEqual(parsed["total_open_events"], 7)
 
         featured = parsed["featured_events"]

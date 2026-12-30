@@ -1,6 +1,7 @@
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 import os
+from urllib.error import HTTPError
 from boards import fetch,select,fingerprint
 from render import render
 from delivery import State,authorize,upload
@@ -30,9 +31,17 @@ def run(day,store,mode):
     if mode!='preview':
         if os.getenv('GITHUB_ACTIONS')=='true' and day!=datetime.now(ZoneInfo('America/Toronto')).date():
             raise RuntimeError('Toronto date changed during render')
+        info['title']=info['title'].replace('<','').replace('>','').strip()[:100].rstrip()
+        if not info['title']: raise ValueError('Empty YouTube title')
         state['pending']={'date':date,'mode':mode,'board':b}
         store.save()
-        vid=upload(token,info,mode)
+        try:
+            vid=upload(token,info,mode)
+        except HTTPError as exc:
+            if exc.code in (400,401,403):
+                del state['pending']
+                store.save()
+            raise
         state.setdefault('sent',{})[date]=vid
         del state['pending']
     state['last'][key]=b

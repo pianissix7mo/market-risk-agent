@@ -576,7 +576,7 @@ function barWidthPct(pct) {
 }
 
 function shell(inner) {
-  const tickerLine = '● 每日政经/科技 真金白银概率榜 · POLYMARKET 实时赔率监控 · '.repeat(5);
+  const tickerLine = '● 每日政经/科技 市场概率榜 · POLYMARKET 实时概率追踪 · '.repeat(5);
   return `<section class="scene">
     <div class="grid-bg"></div>
     <div class="top-stripe"></div>
@@ -604,14 +604,14 @@ function sceneHeadline() {
     : (mover.delta_direction === 'down' ? 'var(--down)' : 'var(--flat)');
   return shell(`
     <div class="abs eyebrow slam" data-t data-fit="940">${esc(D.board_title)}</div>
-    <div class="abs hero-title slam" style="--d:.08s" data-t data-fit="940">真金白银押什么？</div>
+    <div class="abs hero-title slam" style="--d:.08s" data-t data-fit="940">市场怎么看？</div>
     <div class="hero-card up" style="--d:.16s">
       <div class="hero-top-row">
         <div class="brand-row">
           <span class="rank-hot-pill" data-t>今日焦点 #01</span>
           <span class="cat-tag ${catClass(lead.category)}" data-t>${esc(lead.category)}</span>
         </div>
-        <span class="vol-pill" data-t>24h押注 ${esc(lead.volume_label)}</span>
+        <span class="vol-pill" data-t>24h成交额 ${esc(lead.volume_label)}</span>
       </div>
       <div class="hero-event-name" data-t data-fit="860">${esc(lead.title_zh)}</div>
       <div class="hero-metrics">
@@ -632,9 +632,9 @@ function sceneHeadline() {
     </div>
     <div class="pulse-grid">
       <div class="pulse-box up" style="--d:.46s">
-        <div class="pulse-label" data-t>Top ${D.events.length} 24h 总押注</div>
+        <div class="pulse-label" data-t>Top ${D.events.length} 24h 总成交额</div>
         <div class="pulse-val-amber" data-t data-fit="400">${esc(D.total_volume_label)}</div>
-        <div class="pulse-sub" data-t data-fit="400">真金白银实时定价</div>
+        <div class="pulse-sub" data-t data-fit="400">预测市场实时定价</div>
       </div>
       <div class="pulse-box up" style="--d:.56s">
         <div class="pulse-label" data-t>今日最大 24h 异动</div>
@@ -674,8 +674,8 @@ function sceneLeaderboard() {
   }).join('');
 
   return shell(`
-    <div class="abs board-title slam" data-t data-fit="940">真金白银概率榜 TOP ${D.events.length}</div>
-    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="940">已过滤体育娱乐赌盘 · 聚焦宏观利率 / AI科技 / 地缘政经</div>
+    <div class="abs board-title slam" data-t data-fit="940">市场概率榜 TOP ${D.events.length}</div>
+    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="940">聚焦宏观利率 / AI科技 / 地缘政经</div>
     <div class="board-list ${compactCls}">${rows}</div>
   `);
 }
@@ -715,8 +715,8 @@ function sceneFocus() {
       </div>
 
       <div class="cta-box up" style="--d:.52s">
-        <div class="cta-main" data-t data-fit="860">你觉得哪条赔率最离谱？</div>
-        <div class="cta-sub" data-t data-fit="860">评论区留下你的判断 · 每天更新真金白银概率榜</div>
+        <div class="cta-main" data-t data-fit="860">你觉得哪项概率变化最意外？</div>
+        <div class="cta-sub" data-t data-fit="860">评论区留下你的判断 · 每天更新市场概率榜</div>
       </div>
     </div>
   `);

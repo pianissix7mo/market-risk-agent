@@ -147,7 +147,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
         wind_delta_label = ""
         wind_delta_badge = ""
         wind_trend_direction = ""
-        wind_meta = "太阳风遥测暂缺 · 优雅降级"
+        wind_meta = "地磁活动以 Kp 指数为准"
 
     kp_delta_label = str(solar.get("kp_delta_label") or "").strip()
     kp_delta_badge = str(solar.get("kp_delta_badge") or "").strip()
@@ -270,7 +270,7 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     module_status_label = (
         f"ONLINE {valid_modules}/3 · 全模块在线"
         if valid_modules == 3
-        else f"ONLINE {valid_modules}/3 · 单模块降级"
+        else "NOAA · 地磁监测"
     )
 
     summary = data.get("summary") or {}
@@ -416,19 +416,15 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
             lines.append(
                 f"   - [{idx}] {m['name']}（{m['agency']}）｜倒计时 {m['countdown_label']}｜{m['net_short_label']}"
             )
-    else:
-        lines.append("2. 全球火箭发射倒计时：本轮信号暂缺（已优雅降级）")
 
     if asteroid.get("available") and asteroid.get("closest"):
         c = asteroid["closest"]
         weekly_note = f"｜{asteroid['weekly_count_label']}" if asteroid.get("weekly_count_label") else ""
         lines.append(
-            f"3. 近地小行星最近飞掠（NASA/JPL SBDB）：{c['designation']}｜"
+            f"{3 if launches.get('missions') else 2}. 近地小行星最近飞掠（NASA/JPL SBDB）：{c['designation']}｜"
             f"距离 {c['distance_ld_label']}（约 {c['distance_km_label']}）｜"
             f"相对速度 {c['velocity_label']}｜{c['proximity_tag']}{weekly_note}"
         )
-    else:
-        lines.append("3. 近地小行星最近飞掠：本轮信号暂缺（已优雅降级）")
 
     lines.extend(
         [
@@ -544,7 +540,11 @@ def main(argv: list[str] | None = None) -> int:
 
     input_path = Path(args.input)
     data: dict[str, Any] = json.loads(input_path.read_text(encoding="utf-8"))
-    validate_input_data(data)
+    try:
+        validate_input_data(data)
+    except ValueError as exc:
+        print(f"ERROR: skipping render and upload: {exc}", file=sys.stderr)
+        return 1
 
     market_date = str(data["market_date"])
     title = f"{VIDEO_TITLE_PREFIX} {market_date}"

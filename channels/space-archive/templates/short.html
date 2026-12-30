@@ -1047,10 +1047,12 @@ function proxChipClass(level) {
   return 'chip-ok';
 }
 
+let radarIndex = 0;
 function bgRadarSvg() {
+  const sweepId = `bgSweep-${++radarIndex}`;
   return `<svg class="bg-radar" viewBox="0 0 780 780" fill="none">
     <defs>
-      <linearGradient id="bgSweep" x1="390" y1="390" x2="390" y2="30" gradientUnits="userSpaceOnUse">
+      <linearGradient id="${sweepId}" x1="390" y1="390" x2="390" y2="30" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/>
         <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/>
       </linearGradient>
@@ -1062,7 +1064,7 @@ function bgRadarSvg() {
     <line x1="390" y1="20" x2="390" y2="760" stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1"/>
     <line x1="20" y1="390" x2="760" y2="390" stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1"/>
     <g class="bg-radar-sweep">
-      <path d="M390 390 L390 40 A350 350 0 0 1 638 142 Z" fill="url(#bgSweep)"/>
+      <path d="M390 390 L390 40 A350 350 0 0 1 638 142 Z" fill="url(#${sweepId})"/>
       <line x1="390" y1="390" x2="390" y2="40" stroke="#67e8f9" stroke-opacity="0.72" stroke-width="2.5"/>
     </g>
   </svg>`;
@@ -1244,12 +1246,12 @@ function sceneOverview() {
   } else {
     launchInner = `
       <div class="card-head">
-        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球火箭发射倒计时</span></div>
-        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>地磁活动</span></div>
+        <span class="chip mono" data-t>NOAA SWPC</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t>发射窗口遥测暂缺 · 优雅降级</div>
-        <div class="degraded-sub" data-t data-fit="860">Launch Library 2.3 信号暂时不可用，其余太空态势模块正常运行</div>
+        <div class="degraded-title" data-t data-fit="840">24h 峰值 Kp ${esc(sw.peak_24h_kp_label)}</div>
+        <div class="degraded-sub" data-t data-fit="840">当前 Kp ${esc(sw.kp_label)} · ${esc(sw.storm_label)}</div>
       </div>`;
   }
 
@@ -1290,12 +1292,12 @@ function sceneOverview() {
   } else {
     astInner = `
       <div class="card-head">
-        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>今日最近飞掠小行星</span></div>
-        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>极光观测</span></div>
+        <span class="chip mono" data-t>NOAA SWPC</span>
       </div>
       <div class="degraded-box">
-        <div class="degraded-title" data-t>近地小行星遥测暂缺 · 优雅降级</div>
-        <div class="degraded-sub" data-t data-fit="860">NASA/JPL SBDB 接口暂时无有效近地飞掠数据，已自动记录降级状态</div>
+        <div class="degraded-title" data-t data-fit="840">${esc(sw.aurora_status)}</div>
+        <div class="degraded-sub" data-t data-fit="840">${esc(sw.aurora_commentary)}</div>
       </div>`;
   }
 
@@ -1388,14 +1390,14 @@ function sceneSolarAndLaunches() {
     }).join('');
   } else {
     missionRowsHtml = `<div class="degraded-box">
-      <div class="degraded-title" data-t>全球发射队列暂缺 · 等待窗口同步</div>
-      <div class="degraded-sub" data-t data-fit="860">Launch Library 2.3.0 当前无可用发射窗口，已按质量闸门优雅降级</div>
+      <div class="degraded-title" data-t>${esc(D.asteroid.closest.designation)} · ${esc(D.asteroid.closest.distance_ld_label)}</div>
+      <div class="degraded-sub" data-t data-fit="860">${esc(D.asteroid.closest.approach_time_label)} · ${esc(D.asteroid.closest.distance_km_label)}</div>
     </div>`;
   }
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">DEEP TELEMETRY · 太阳风与轨道发射追踪</div>
-    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">太阳风暴 × 火箭发射窗口</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">${launches.available ? 'DEEP TELEMETRY · 太阳风与轨道发射追踪' : 'DEEP TELEMETRY · 太阳风与近地天体'}</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">${launches.available ? '太阳风暴 × 火箭发射窗口' : '太阳风暴 × 近地天体'}</div>
 
     <div class="s2-stack">
       <div class="hud-card accent-cyan s2-solar up" style="--d:.12s">
@@ -1439,8 +1441,8 @@ function sceneSolarAndLaunches() {
 
       <div class="hud-card ${launches.available ? '' : 'degraded'} s2-launches up" style="--d:.24s">
         <div class="card-head">
-          <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球近期轨道火箭发射</span></div>
-          <span class="chip mono" data-t>LAUNCH LIBRARY 2.3</span>
+          <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>${launches.available ? '全球近期轨道火箭发射' : '近地小行星飞掠'}</span></div>
+          <span class="chip mono" data-t>${launches.available ? 'LAUNCH LIBRARY 2.3' : 'NASA/JPL'}</span>
         </div>
         <div class="s2-mission-list">
           ${missionRowsHtml}
@@ -1512,25 +1514,18 @@ function sceneAsteroidRadar() {
   } else {
     radarBody = `
       <div class="card-head">
-        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>近地小行星轨道雷达</span></div>
-        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>下一次轨道发射</span></div>
+        <span class="chip mono" data-t>LAUNCH LIBRARY</span>
       </div>
-      <div class="s3-radar-split">
-        <div class="radar-scope-box">
-          ${asteroidRadarScopeSvg([])}
-        </div>
-        <div class="degraded-box" style="height:420px">
-          <div class="degraded-title" data-t>近地天体遥测暂缺</div>
-          <div class="degraded-sub" data-t data-fit="430">NASA/JPL SBDB 接口暂时无有效数据</div>
-          <div class="degraded-sub" data-t data-fit="430">太阳风暴与火箭发射模块已通过校验</div>
-        </div>
-      </div>
-    `;
+      <div class="degraded-box">
+        <div class="degraded-title" data-t data-fit="840">${esc(D.launches.primary.short_name)}</div>
+        <div class="degraded-sub" data-t data-fit="840">${esc(D.launches.primary.agency)} · ${esc(D.launches.primary.net_short_label)}</div>
+      </div>`;
   }
 
   return shell(`
-    <div class="abs eyebrow mono slam" data-t data-fit="940">NASA/JPL SBDB CLOSE APPROACH · 近地警戒扫描</div>
-    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">近地小行星飞掠雷达</div>
+    <div class="abs eyebrow mono slam" data-t data-fit="940">${ast.available ? 'NASA/JPL SBDB CLOSE APPROACH · 近地警戒扫描' : 'LAUNCH LIBRARY · 发射窗口'}</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">${ast.available ? '近地小行星飞掠雷达' : '下一次火箭发射'}</div>
 
     <div class="s3-stack">
       <div class="hud-card ${ast.available ? 'accent-cyan' : 'degraded'} s3-radar-card up" style="--d:.12s">

@@ -170,6 +170,15 @@ def _mp4_box(box_type: bytes, payload: bytes) -> bytes:
 
 
 class DailyRiskTests(unittest.TestCase):
+    def test_stale_vix_stops_before_delivery(self):
+        with (
+            mock.patch.object(daily_risk, "latest_completed_bar_cutoff", return_value=date(2026, 12, 30)),
+            mock.patch.object(daily_risk, "_fetch_vol_entry", return_value={"date": "2026-12-29", "value": 19}),
+            mock.patch.object(daily_risk, "ThreadPoolExecutor") as pool,
+        ):
+            self.assertEqual(daily_risk.main(), 1)
+            pool.assert_not_called()
+
     def test_completed_bar_filtering_drops_premarket_and_future_bars(self) -> None:
         series = pd.Series(
             [18.1, 19.2, 20.3],
@@ -850,7 +859,8 @@ class YouTubeUploadTests(unittest.TestCase):
         self.assertNotIn("base_tree", tree_calls[0])
         self.assertEqual([item["path"] for item in tree_calls[0]["tree"]], ["README.md"])
 
-    def _run_main_with_upload_error(self, exc: BaseException):
+    @mock.patch.object(youtube_upload, "verify_expected_channel", return_value="UC_TEST")
+    def _run_main_with_upload_error(self, exc: BaseException, verify):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data_path = root / "latest_data.json"
