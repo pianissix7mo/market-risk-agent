@@ -1,0 +1,70 @@
+name: Publish All Channels
+
+# Single entry point for external cron (e.g. cron-job.org) daily around 19:00 America/Toronto.
+# Uses workflow_dispatch so an existing Actions:write PAT works without extra Contents:write permissions.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_if_delivered:
+        description: "Skip channels already delivered for the current trading session"
+        type: boolean
+        required: false
+        default: true
+      ai_demo:
+        description: "Run Future Tech AI Shorts in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: publish-all-channels
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch channel workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+          AI_DEMO: ${{ inputs.ai_demo }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dow="$(python3 -c 'from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo("America/Toronto")).isoweekday())')"
+          skip="${SKIP_IF_DELIVERED:-true}"
+          ai_demo="${AI_DEMO:-false}"
+
+          failed=0
+
+          # 1. Market Risk (Mon-Fri; US market holidays are safely deduplicated inside daily-risk.yml)
+          if [ "$dow" -le 5 ]; then
+            echo "Dispatching daily-risk.yml (skip_if_delivered=${skip})..."
+            if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-risk.yml/dispatches" \
+              -f ref=main \
+              -f "inputs[skip_if_delivered]=${skip}"; then
+              echo "::error::Failed to dispatch daily-risk.yml"
+              failed=1
+            fi
+          else
+            echo "Weekend in America/Toronto (dow=${dow}); skipping daily-risk.yml."
+          fi
+
+          # 2. Future Tech AI Shorts (daily, including weekends; daily.py deduplicates per Toronto date)
+          echo "Dispatching ai-ranking.yml (demo=${ai_demo})..."
+          if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ai-ranking.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[demo]=${ai_demo}"; then
+            echo "::error::Failed to dispatch ai-ranking.yml"
+            failed=1
+          fi
+
+          # Future channels (3 / 4): append additional gh api workflow_dispatch blocks here.
+
+          exit "$failed"

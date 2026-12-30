@@ -3,9 +3,6 @@ on:
   push:
     branches: [main, feature/future-tech-shorts]
     paths: ['channels/ai-ranking/**', 'shared/**', '.github/workflows/ai-ranking.yml']
-  schedule:
-    - cron: '17 8 * * *'
-      timezone: America/Toronto
   workflow_dispatch:
     inputs:
       demo:

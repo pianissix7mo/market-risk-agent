@@ -1,6 +1,6 @@
 # 未来科技 · AI 每日榜
 
-在 main 上与股票工作流独立运行。多伦多每天 08:17 触发（错开整点拥堵，GitHub 仍可能延迟）。默认关闭真实任务。先在 Actions → Future Tech AI Shorts → Run workflow 勾选 demo，下载 future-tech-demo。演示使用虚构名称和分数，绝不上传。
+在 main 上与股票工作流独立运行，由 `.github/workflows/publish-all.yml` 在每天 `19:00 America/Toronto` 统一派发（外部定时触发，也可在 Actions → Future Tech AI Shorts → Run workflow 手动运行）。默认关闭真实任务；勾选 demo 可下载 `future-tech-demo` 预览，演示使用虚构名称和分数，绝不上传。
 
 ## 启用
 
