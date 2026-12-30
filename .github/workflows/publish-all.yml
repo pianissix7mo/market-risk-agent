@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      tech_pol_odds_demo:
+        description: "Run Tech & Politics Odds Short in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -34,6 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
           AI_DEMO: ${{ inputs.ai_demo }}
+          TECH_POL_ODDS_DEMO: ${{ inputs.tech_pol_odds_demo }}
           DISPATCH_STAGGER_SECONDS: "10"
         shell: bash
         run: |
@@ -41,6 +47,7 @@ jobs:
           dow="$(python3 -c 'from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo("America/Toronto")).isoweekday())')"
           skip="${SKIP_IF_DELIVERED:-true}"
           ai_demo="${AI_DEMO:-false}"
+          tech_pol_odds_demo="${TECH_POL_ODDS_DEMO:-false}"
           stagger="${DISPATCH_STAGGER_SECONDS:-10}"
 
           dispatched=0
@@ -74,7 +81,13 @@ jobs:
           echo "Queueing ai-ranking.yml (demo=${ai_demo})..."
           dispatch_workflow "ai-ranking.yml" -f "inputs[demo]=${ai_demo}"
 
-          # Future channels (3..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
+          # 3. Tech & Politics Odds (daily, Mon-Sun; upload-state deduplicates per Toronto date)
+          echo "Queueing tech-pol-odds.yml (demo=${tech_pol_odds_demo}, skip_if_delivered=${skip})..."
+          dispatch_workflow "tech-pol-odds.yml" \
+            -f "inputs[demo]=${tech_pol_odds_demo}" \
+            -f "inputs[skip_if_delivered]=${skip}"
+
+          # Future channels (4..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
           # Each dispatch after the first automatically staggers by DISPATCH_STAGGER_SECONDS (10s).
 
           exit "$failed"

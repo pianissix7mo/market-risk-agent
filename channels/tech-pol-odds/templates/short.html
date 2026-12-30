@@ -1,0 +1,787 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Driven by window.DATA from generate_short.view_model(). seek(t) freezes every CSS animation at second t. -->
+<style>
+@font-face {
+  font-family: Smiley;
+  src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
+}
+:root {
+  --bg: #0b0d12;
+  --bg-grad: radial-gradient(circle at 82% 14%, rgba(255, 46, 76, 0.16), transparent 44%),
+             radial-gradient(circle at 18% 72%, rgba(255, 159, 28, 0.11), transparent 48%),
+             #0b0d12;
+  --surface: #131822;
+  --card: #171d29;
+  --card-hi: #1d2332;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-hi: rgba(255, 159, 28, 0.40);
+  --crimson: #ff2e4c;
+  --crimson-soft: rgba(255, 46, 76, 0.18);
+  --amber: #ff9f1c;
+  --amber-soft: #ffbe5c;
+  --amber-bg: rgba(255, 159, 28, 0.16);
+  --up: #00e676;
+  --up-bg: rgba(0, 230, 118, 0.15);
+  --up-bd: rgba(0, 230, 118, 0.50);
+  --down: #ff4757;
+  --down-bg: rgba(255, 71, 87, 0.17);
+  --down-bd: rgba(255, 71, 87, 0.54);
+  --flat: #95a2b8;
+  --flat-bg: rgba(149, 162, 184, 0.14);
+  --flat-bd: rgba(149, 162, 184, 0.34);
+  --ink: #f4f6fb;
+  --muted: #93a0b6;
+  --dim: #66738a;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: var(--bg);
+}
+body {
+  font-family: Smiley, "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--bg-grad);
+}
+.grid-bg {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 64px 64px;
+  pointer-events: none;
+}
+.top-stripe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 12px;
+  background: linear-gradient(90deg, var(--crimson) 0%, var(--amber) 62%, var(--crimson) 100%);
+}
+.abs { position: absolute; white-space: nowrap; }
+
+/* Masthead & Footer inside Shorts-safe bounds */
+.head {
+  left: 52px;
+  top: 130px;
+  width: 956px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: var(--crimson);
+  color: #fff;
+  font-size: 30px;
+  letter-spacing: 1px;
+}
+.live-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.brand-name {
+  font-size: 38px;
+  color: var(--ink);
+  letter-spacing: 1px;
+}
+.date-pill {
+  font-size: 32px;
+  color: var(--amber-soft);
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: rgba(255, 159, 28, 0.12);
+  border: 1.5px solid rgba(255, 159, 28, 0.34);
+}
+.foot-bar {
+  left: 52px;
+  top: 1450px;
+  width: 956px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.12);
+  font-size: 27px;
+  color: var(--muted);
+}
+.foot-accent {
+  color: var(--amber-soft);
+}
+.ticker-wrap {
+  position: absolute;
+  left: 0;
+  top: 1574px;
+  width: 1080px;
+  height: 92px;
+  background: rgba(255, 46, 76, 0.12);
+  border-top: 2px solid rgba(255, 46, 76, 0.45);
+  border-bottom: 2px solid rgba(255, 159, 28, 0.32);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker {
+  white-space: nowrap;
+  font-size: 46px;
+  color: rgba(255, 190, 92, 0.65);
+  letter-spacing: 2px;
+  animation: ticker 16s linear both;
+}
+
+/* Badges & Delta Chips */
+.cat-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 26px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--amber-soft);
+  border: 1px solid rgba(255, 190, 92, 0.32);
+}
+.cat-tag.ai { background: rgba(255, 46, 76, 0.16); color: #ff8093; border-color: rgba(255, 46, 76, 0.42); }
+.cat-tag.macro { background: rgba(255, 159, 28, 0.16); color: #ffc56c; border-color: rgba(255, 159, 28, 0.45); }
+.cat-tag.trade { background: rgba(255, 111, 60, 0.18); color: #ff9c75; border-color: rgba(255, 111, 60, 0.46); }
+.cat-tag.geo { background: rgba(147, 160, 182, 0.16); color: #c7d2e4; border-color: rgba(147, 160, 182, 0.36); }
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  font-weight: 700;
+  border: 2px solid transparent;
+}
+.delta.up { color: var(--up); background: var(--up-bg); border-color: var(--up-bd); }
+.delta.down { color: var(--down); background: var(--down-bg); border-color: var(--down-bd); }
+.delta.flat { color: var(--flat); background: var(--flat-bg); border-color: var(--flat-bd); }
+
+/* Scene 1: Hero Headline */
+.eyebrow {
+  left: 52px;
+  top: 214px;
+  font-size: 36px;
+  color: var(--amber);
+  letter-spacing: 2px;
+}
+.hero-title {
+  left: 52px;
+  top: 266px;
+  font-size: 98px;
+  line-height: 1.08;
+  letter-spacing: -1px;
+  color: var(--ink);
+}
+.hero-card {
+  position: absolute;
+  left: 52px;
+  top: 404px;
+  width: 956px;
+  height: 676px;
+  border-radius: 26px;
+  background: linear-gradient(155deg, #1b2232 0%, #131823 72%);
+  border: 2px solid rgba(255, 46, 76, 0.36);
+  border-left: 10px solid var(--crimson);
+  padding: 34px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.50);
+}
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rank-hot-pill {
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--crimson), #ff5c39);
+  color: #fff;
+  font-size: 30px;
+}
+.vol-pill {
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  border: 1.5px solid rgba(255, 159, 28, 0.44);
+  color: var(--amber-soft);
+  font-size: 32px;
+}
+.hero-event-name {
+  font-size: 68px;
+  line-height: 1.18;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.hero-metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.hero-prob {
+  font-size: 224px;
+  line-height: 0.96;
+  letter-spacing: -6px;
+  color: var(--amber);
+  text-shadow: 0 0 36px rgba(255, 159, 28, 0.28);
+}
+.hero-delta-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 14px;
+}
+.hero-delta-label {
+  font-size: 32px;
+  color: var(--muted);
+}
+.hero-delta-badge {
+  padding: 14px 28px;
+  font-size: 58px;
+}
+.hero-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.track {
+  position: relative;
+  width: 100%;
+  background: #232b3b;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.track-lg { height: 34px; }
+.track-md { height: 26px; }
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+.fill-crimson {
+  background: linear-gradient(90deg, var(--crimson) 0%, var(--amber) 100%);
+  box-shadow: 0 0 22px rgba(255, 46, 76, 0.45);
+}
+.fill-amber {
+  background: linear-gradient(90deg, #ff7b1c 0%, #ffc847 100%);
+}
+.scale-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 24px;
+  color: var(--dim);
+}
+.pulse-grid {
+  position: absolute;
+  left: 52px;
+  top: 1116px;
+  width: 956px;
+  height: 294px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.pulse-box {
+  border-radius: 22px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.pulse-label { font-size: 32px; color: var(--muted); }
+.pulse-val-amber { font-size: 86px; line-height: 1.05; color: var(--amber); }
+.pulse-val-delta { font-size: 82px; line-height: 1.05; }
+.pulse-sub { font-size: 30px; color: var(--ink); white-space: nowrap; }
+
+/* Scene 2: Top 5 Leaderboard */
+.board-title {
+  left: 52px;
+  top: 204px;
+  font-size: 74px;
+  line-height: 1.08;
+  color: var(--ink);
+}
+.board-sub {
+  left: 52px;
+  top: 292px;
+  font-size: 31px;
+  color: var(--muted);
+}
+.board-list {
+  position: absolute;
+  left: 52px;
+  top: 356px;
+  width: 956px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.board-list.compact-4 { gap: 22px; }
+.row-card {
+  height: 198px;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-left: 7px solid var(--amber);
+  padding: 20px 26px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.board-list.compact-4 .row-card {
+  height: 238px;
+  padding: 26px 28px;
+}
+.row-card.top-rank {
+  background: linear-gradient(135deg, #211a26 0%, #171d29 66%);
+  border-color: rgba(255, 46, 76, 0.36);
+  border-left: 9px solid var(--crimson);
+}
+.row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.row-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.rank-num {
+  width: 56px;
+  height: 46px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  background: rgba(255, 159, 28, 0.16);
+  color: var(--amber);
+  border: 1.5px solid rgba(255, 159, 28, 0.40);
+  flex: none;
+}
+.row-card.top-rank .rank-num {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson);
+}
+.row-title {
+  font-size: 42px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.row-vol {
+  font-size: 31px;
+  color: var(--amber-soft);
+  flex: none;
+}
+.row-body {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.row-track-col {
+  flex: 1;
+  min-width: 240px;
+}
+.row-prob {
+  width: 136px;
+  text-align: right;
+  font-size: 58px;
+  line-height: 1;
+  color: var(--ink);
+  flex: none;
+}
+.row-card.top-rank .row-prob { color: var(--amber); }
+.row-delta {
+  width: 162px;
+  height: 54px;
+  font-size: 33px;
+  flex: none;
+}
+
+/* Scene 3: Mover & Liquidity Focus */
+.focus-eyebrow {
+  left: 52px;
+  top: 210px;
+  font-size: 34px;
+  color: var(--crimson);
+  letter-spacing: 2px;
+}
+.focus-title {
+  left: 52px;
+  top: 262px;
+  font-size: 76px;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.focus-stack {
+  position: absolute;
+  left: 52px;
+  top: 376px;
+  width: 956px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.focus-card {
+  border-radius: 24px;
+  background: var(--card);
+  border: 2px solid var(--line);
+  padding: 32px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.focus-card.mover {
+  height: 430px;
+  border-color: rgba(255, 46, 76, 0.42);
+  border-left: 10px solid var(--crimson);
+  background: linear-gradient(150deg, #211926 0%, #141925 70%);
+}
+.focus-card.hot {
+  height: 326px;
+  border-color: rgba(255, 159, 28, 0.42);
+  border-left: 10px solid var(--amber);
+}
+.focus-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.focus-tag-crimson {
+  padding: 7px 18px;
+  border-radius: 9px;
+  background: var(--crimson);
+  color: #fff;
+  font-size: 29px;
+}
+.focus-tag-amber {
+  padding: 7px 18px;
+  border-radius: 9px;
+  background: var(--amber);
+  color: #0b0d12;
+  font-size: 29px;
+}
+.focus-event-title {
+  font-size: 54px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.focus-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+}
+.focus-big-delta {
+  padding: 12px 26px;
+  font-size: 92px;
+  line-height: 1.05;
+}
+.focus-big-vol {
+  font-size: 96px;
+  line-height: 1.02;
+  color: var(--amber);
+}
+.focus-side-stat {
+  font-size: 38px;
+  color: var(--muted);
+}
+.focus-side-stat b { color: var(--ink); font-weight: 700; }
+.cta-box {
+  height: 212px;
+  border-radius: 24px;
+  background: linear-gradient(90deg, rgba(255, 46, 76, 0.22), rgba(255, 159, 28, 0.18));
+  border: 2px solid rgba(255, 159, 28, 0.46);
+  padding: 30px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.cta-main { font-size: 54px; color: var(--ink); white-space: nowrap; }
+.cta-sub { font-size: 33px; color: var(--amber-soft); white-space: nowrap; }
+
+/* Animations */
+.up { animation: up .55s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.pop { animation: pop .48s cubic-bezier(.22, 1.35, .45, 1) both; animation-delay: var(--d, 0s); }
+.slam { animation: slam .50s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.grow { animation: grow .85s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-1600px); } }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+@keyframes up { from { opacity: 0; transform: translateY(42px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.65); } to { opacity: 1; transform: scale(1); } }
+@keyframes slam { from { opacity: 0; transform: translateX(-90px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+</style>
+<body>
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[ch]));
+
+const catClass = cat => ({
+  'AI科技': 'ai',
+  '宏观利率': 'macro',
+  '关税贸易': 'trade',
+  '地缘政经': 'geo',
+}[cat] || 'geo');
+
+const deltaArrow = dir => dir === 'up' ? '▲' : (dir === 'down' ? '▼' : '━');
+
+const deltaText = item => `${deltaArrow(item.delta_direction)} ${esc(item.delta_label)}`;
+
+function barWidthPct(pct) {
+  const n = Number(pct) || 0;
+  return Math.max(4, Math.min(100, n)).toFixed(1);
+}
+
+function shell(inner) {
+  const tickerLine = '● 每日政经/科技 真金白银概率榜 · POLYMARKET 实时赔率监控 · '.repeat(5);
+  return `<section class="scene">
+    <div class="grid-bg"></div>
+    <div class="top-stripe"></div>
+    <div class="abs head">
+      <div class="brand-row">
+        <span class="live-pill" data-t><span class="live-dot"></span>LIVE 快讯</span>
+        <span class="brand-name" data-t>${esc(D.channel_name)}</span>
+      </div>
+      <span class="date-pill" data-t>${esc(D.date_label)}</span>
+    </div>
+    ${inner}
+    <div class="abs foot-bar">
+      <span data-t data-fit="640">${esc(D.source_disclaimer)}</span>
+      <span class="foot-accent" data-t>POLYMARKET TOP ${D.events.length}</span>
+    </div>
+    <div class="ticker-wrap"><div class="ticker">${esc(tickerLine)}</div></div>
+  </section>`;
+}
+
+function sceneHeadline() {
+  const lead = D.lead;
+  const mover = D.biggest_mover;
+  const moverColor = mover.delta_direction === 'up'
+    ? 'var(--up)'
+    : (mover.delta_direction === 'down' ? 'var(--down)' : 'var(--flat)');
+  return shell(`
+    <div class="abs eyebrow slam" data-t data-fit="940">${esc(D.board_title)}</div>
+    <div class="abs hero-title slam" style="--d:.08s" data-t data-fit="940">真金白银押什么？</div>
+    <div class="hero-card up" style="--d:.16s">
+      <div class="hero-top-row">
+        <div class="brand-row">
+          <span class="rank-hot-pill" data-t>今日焦点 #01</span>
+          <span class="cat-tag ${catClass(lead.category)}" data-t>${esc(lead.category)}</span>
+        </div>
+        <span class="vol-pill" data-t>24h押注 ${esc(lead.volume_label)}</span>
+      </div>
+      <div class="hero-event-name" data-t data-fit="860">${esc(lead.title_zh)}</div>
+      <div class="hero-metrics">
+        <div class="hero-prob pop" style="--d:.28s" data-t data-fit="540">${esc(lead.probability_label)}</div>
+        <div class="hero-delta-col pop" style="--d:.38s">
+          <div class="hero-delta-label" data-t>24h 概率异动</div>
+          <div class="delta ${esc(lead.delta_direction)} hero-delta-badge" data-t>${deltaText(lead)}</div>
+        </div>
+      </div>
+      <div class="hero-bar-wrap">
+        <div class="track track-lg">
+          <div class="fill fill-crimson grow" style="--d:.34s;width:${barWidthPct(lead.probability_pct)}%"></div>
+        </div>
+        <div class="scale-row">
+          <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+        </div>
+      </div>
+    </div>
+    <div class="pulse-grid">
+      <div class="pulse-box up" style="--d:.46s">
+        <div class="pulse-label" data-t>Top ${D.events.length} 24h 总押注</div>
+        <div class="pulse-val-amber" data-t data-fit="400">${esc(D.total_volume_label)}</div>
+        <div class="pulse-sub" data-t data-fit="400">真金白银实时定价</div>
+      </div>
+      <div class="pulse-box up" style="--d:.56s">
+        <div class="pulse-label" data-t>今日最大 24h 异动</div>
+        <div class="pulse-val-delta" style="color:${moverColor}" data-t data-fit="400">${deltaText(mover)}</div>
+        <div class="pulse-sub" data-t data-fit="400">${esc(mover.title_zh)}</div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneLeaderboard() {
+  const compactCls = D.events.length <= 4 ? 'compact-4' : '';
+  const rows = D.events.map((item, idx) => {
+    const isTop = idx === 0;
+    const cardDelay = (0.08 + idx * 0.13).toFixed(2);
+    const barDelay = (0.42 + idx * 0.13).toFixed(2);
+    const rankStr = String(item.rank).padStart(2, '0');
+    return `<div class="row-card ${isTop ? 'top-rank' : ''} up" style="--d:${cardDelay}s">
+      <div class="row-head">
+        <div class="row-left">
+          <span class="rank-num" data-t>${rankStr}</span>
+          <span class="cat-tag ${catClass(item.category)}" data-t>${esc(item.category)}</span>
+          <span class="row-title" data-t data-fit="540">${esc(item.title_zh)}</span>
+        </div>
+        <span class="row-vol" data-t>24h ${esc(item.volume_label)}</span>
+      </div>
+      <div class="row-body">
+        <div class="row-track-col">
+          <div class="track track-md">
+            <div class="fill ${isTop ? 'fill-crimson' : 'fill-amber'} grow" style="--d:${barDelay}s;width:${barWidthPct(item.probability_pct)}%"></div>
+          </div>
+        </div>
+        <div class="row-prob pop" style="--d:${barDelay}s" data-t data-fit="136">${esc(item.probability_label)}</div>
+        <div class="delta ${esc(item.delta_direction)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="152">${deltaText(item)}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="abs board-title slam" data-t data-fit="940">真金白银概率榜 TOP ${D.events.length}</div>
+    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="940">已过滤体育娱乐赌盘 · 聚焦宏观利率 / AI科技 / 地缘政经</div>
+    <div class="board-list ${compactCls}">${rows}</div>
+  `);
+}
+
+function sceneFocus() {
+  const mover = D.biggest_mover;
+  const hot = D.hottest_volume;
+  return shell(`
+    <div class="abs focus-eyebrow slam" data-t>24H 异动雷达 · 资金风向</div>
+    <div class="abs focus-title slam" style="--d:.08s" data-t data-fit="940">谁在被疯狂改定价？</div>
+    <div class="focus-stack">
+      <div class="focus-card mover up" style="--d:.16s">
+        <div class="focus-label-row">
+          <span class="focus-tag-crimson" data-t>24h 最大异动</span>
+          <span class="cat-tag ${catClass(mover.category)}" data-t>${esc(mover.category)}</span>
+        </div>
+        <div class="focus-event-title" data-t data-fit="860">${esc(mover.title_zh)}</div>
+        <div class="focus-metric-row">
+          <div class="delta ${esc(mover.delta_direction)} focus-big-delta pop" style="--d:.30s" data-t data-fit="440">${deltaText(mover)}</div>
+          <div class="focus-side-stat" data-t data-fit="390">当前概率 <b>${esc(mover.probability_label)}</b> · ${esc(mover.volume_label)}</div>
+        </div>
+        <div class="track track-md">
+          <div class="fill fill-crimson grow" style="--d:.36s;width:${barWidthPct(mover.probability_pct)}%"></div>
+        </div>
+      </div>
+
+      <div class="focus-card hot up" style="--d:.34s">
+        <div class="focus-label-row">
+          <span class="focus-tag-amber" data-t>24h 资金最热</span>
+          <span class="cat-tag ${catClass(hot.category)}" data-t>${esc(hot.category)}</span>
+        </div>
+        <div class="focus-event-title" data-t data-fit="860">${esc(hot.title_zh)}</div>
+        <div class="focus-metric-row">
+          <div class="focus-big-vol pop" style="--d:.46s" data-t data-fit="420">${esc(hot.volume_label)}</div>
+          <div class="focus-side-stat" data-t data-fit="420">胜率 <b>${esc(hot.probability_label)}</b> · 24h ${esc(hot.delta_label)}</div>
+        </div>
+      </div>
+
+      <div class="cta-box up" style="--d:.52s">
+        <div class="cta-main" data-t data-fit="860">你觉得哪条赔率最离谱？</div>
+        <div class="cta-sub" data-t data-fit="860">评论区留下你的判断 · 每天更新真金白银概率榜</div>
+      </div>
+    </div>
+  `);
+}
+
+document.body.innerHTML = sceneHeadline() + sceneLeaderboard() + sceneFocus();
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    const isContinuous = a.effect.target.closest('.ticker') || a.effect.target.classList.contains('live-dot');
+    a.currentTime = (isContinuous ? t : Math.max(0, t - start)) * 1000;
+  });
+};
+
+// Shrink [data-fit] text into its slot, then verify Shorts-safe bounds and zero overlaps.
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const limit = Number(e.dataset.fit);
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().width;
+    };
+    while (measure() > limit && size > 20) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+  });
+  const problems = [];
+  scenes.forEach((scene, k) => {
+    scene.style.visibility = 'visible';
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const r = range.getBoundingClientRect();
+      const trim = r.height * 0.10;
+      return {
+        name: e.textContent.trim().slice(0, 16),
+        l: r.left,
+        r: r.right,
+        t: r.top + trim,
+        b: r.bottom - trim,
+      };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+        problems.push(
+          `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
+        );
+      }
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
+          problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+        }
+      });
+    });
+  });
+  window.seek(0);
+  return problems;
+};
+</script>

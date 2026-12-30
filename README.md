@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 2 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 3 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -8,6 +8,7 @@
 shared/
   state_sync.py                  # upload-state 分支并发安全同步（单路径提交 + 5 次 fetch/rebase/push 重试）
   youtube_upload.py              # 公共 YouTube 上传、EXPECTED_YOUTUBE_CHANNEL_ID 安全锁与隔离账本（state/<channel>.json）
+  bind_youtube_channel.py        # 本地一键 YouTube OAuth 频道绑定脚本（核对频道名/ID 后自动写入 gh secret/variable）
   http_utils.py                  # 轻量 HTTP 工具（polite User-Agent、超时、仅对 429/5xx/网络异常指数退避重试）
   history_store.py               # 跨天去重历史存储（upload-state 分支 history/<channel>.json，支持 TTL 清理与永久记录）
   video_utils.py                 # 公共 FFmpeg 封装、BT.709 色彩转换、faststart 与成片规格校验
@@ -36,12 +37,19 @@ channels/
     requirements.txt
     test_daily.py
     README.md
+  tech-pol-odds/                 # 频道 3：科技政经吐槽局 · 每日政经/科技真金白银概率榜（每日 16 秒 Short）
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
   daily-risk-morning-recovery.yml # 美股频道次日早间补跑（外部触发，文件名禁止改动）
   ai-ranking.yml                 # AI 频道工作流（由 publish-all.yml 触发 + push demo）
-  validate.yml                   # shared 与 market-risk 的 PR/push 离线校验与契约测试
+  tech-pol-odds.yml              # 科技政经概率榜工作流（仓库级前缀 Secrets/Variables，由 publish-all.yml 每日触发）
+  validate.yml                   # shared、market-risk 与 tech-pol-odds 的 PR/push 离线校验与契约测试
 ```
 
 ---
@@ -55,9 +63,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）与 `ai-ranking.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，仅派发 `ai-ranking.yml`；
-  - 各频道独立运行、互不影响；未来接入第 3 / 4 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）与 `tech-pol-odds.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml` 与 `tech-pol-odds.yml`；
+  - 各频道独立运行、互不影响；未来接入第 4–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -92,14 +100,30 @@ channels/
 
 ---
 
-## 如何新增第 3 / 4 个频道
+## 频道 3：Tech & Politics Odds（科技政经吐槽局 · 每日政经/科技真金白银概率榜）
+
+位于 `channels/tech-pol-odds/`，每日拉取 Polymarket Gamma API 公开盘口，自动过滤体育赌球、娱乐选秀、社媒发帖计数与纯短期币价赌盘，仅保留宏观利率、关税贸易、地缘政治与 AI/科技巨头事件，综合 24h 成交量与 24h 概率异动选出 Top 5，生成 16 秒新闻量化快讯风 9:16 Short。
+
+- **独立工作流与仓库级前缀凭据**：`.github/workflows/tech-pol-odds.yml` 复用全仓库共用的 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，仅需配置本频道前缀 `secrets.TECH_POL_ODDS_REFRESH_TOKEN` 与 `vars.TECH_POL_ODDS_CHANNEL_ID`，调用 `shared/youtube_upload.py --channel tech-pol-odds` 写入 `upload-state` 分支的 `state/tech-pol-odds.json`。
+- **音频回退**：优先使用 `shared/assets/audio/tech_pol_odds_16s.mp3`，若尚未配置则自动回退到 `shared/assets/audio/a_night_alone_16s.mp3` 并输出提示。
+- **零 LLM Key 即可运行**：内置规则引擎完成中文短标题清洗，若配置了 `LLM_API_KEY` / `OPENAI_API_KEY` 则可选润色并自动失败回退。
+
+---
+
+## 如何新增第 4–9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
    - 媒体编码与校验：`from shared import video_utils`（共享 BT.709 编码、`assert_faststart`、`shared/assets/audio/` 与 `shared/assets/fonts/`）。
    - YouTube 上传与防重：调用 `python -u shared/youtube_upload.py --channel <new-channel> --data-path ... --media-dir ...`，账本自动隔离在 `upload-state` 分支的 `state/<new-channel>.json`，互不冲突。
-3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group`、`paths`（包含 `channels/<new-channel>/**` 与 `shared/**`）及 `workflow_dispatch`，再把该文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
-4. **凭据隔离（推荐）**：当扩展到 3–4 个频道时，建议在 GitHub 仓库 Settings → Environments 为每个频道创建独立 Environment（如 `market-risk`、`ai-ranking`、`channel-3`），把各频道的 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` 等 Secrets 放入对应 Environment，避免同名 Secret 混用或跨频道误传。
+3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group` 与 `workflow_dispatch`，复用仓库级 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，并引用频道专属前缀 `secrets.<PREFIX>_REFRESH_TOKEN` 与 `vars.<PREFIX>_CHANNEL_ID`，再把文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
+4. **本地一键授权写入 GitHub（零额外依赖）**：
+   ```bash
+   # 在本机（已执行 gh auth login）一键完成浏览器授权、核对频道名与 Channel ID，并自动写入 GitHub
+   python3 shared/bind_youtube_channel.py tech-pol-odds --client-secrets ~/Downloads/client_secret.json
+   ```
+   - 自动弹出 Google 账号/品牌账号选择器（`prompt=consent select_account`），授权后调用 `channels.list(mine=True)` 展示频道名与 `UC...` ID，人工确认 `y` 后通过 stdin 安全调用 `gh secret set <PREFIX>_REFRESH_TOKEN` 和 `gh variable set <PREFIX>_CHANNEL_ID`；
+   - 如尚未初始化全仓库共用的客户端凭据，可追加 `--set-shared-client` 一并写入 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET`。
 
 ---
 
@@ -125,4 +149,17 @@ cd channels/ai-ranking
 python -m pip install -r requirements.txt
 python -m unittest -v
 DEMO=true python daily.py
+```
+
+### Tech Pol Odds 频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/tech-pol-odds/requirements.txt
+PYTHONPATH=".:channels/tech-pol-odds" python -m unittest discover -s channels/tech-pol-odds/tests -v
+
+# 离线 Demo 或真实 Polymarket 抓取并渲染 16 秒 Short
+PYTHONPATH=".:channels/tech-pol-odds" python channels/tech-pol-odds/fetch_data.py --demo
+PYTHONPATH=".:channels/tech-pol-odds" python channels/tech-pol-odds/generate_short.py \
+  --input channels/tech-pol-odds/output/latest_data.json \
+  --output-dir channels/tech-pol-odds/output/media
 ```

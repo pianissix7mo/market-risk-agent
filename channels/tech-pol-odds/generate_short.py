@@ -1,0 +1,368 @@
+"""Render the 16-second 9:16 YouTube Short for tech-pol-odds ("科技政经吐槽局").
+
+Consumes standardized JSON produced by ``fetch_data.py``, renders still cards and
+480 JPEG frames (30 fps x 16 s) via Playwright + ``templates/short.html``, verifies
+layout safe-area/overlap invariants, encodes a BT.709 faststart MP4 with
+``shared/video_utils.py``, and writes YouTube metadata (``title_description.txt``).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from datetime import date
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from typing import Any
+
+from PIL import Image
+from playwright.async_api import Page, async_playwright
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import video_utils
+
+CHANNEL_DIR = Path(__file__).resolve().parent
+TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
+
+W, H = 1080, 1920
+FPS = 30
+SCENE_SECONDS = (3.5, 8.5, 4.0)
+DURATION_SECONDS = 16
+CARD_NAMES = ("01_headline.png", "02_leaderboard.png", "03_focus.png")
+RENDER_PAGES = 4
+MAX_YOUTUBE_TITLE_LENGTH = 100
+WEEKDAYS = "一二三四五六日"
+
+PREFERRED_MUSIC_FILE = video_utils.SHARED_ASSETS_DIR / "audio" / "tech_pol_odds_16s.mp3"
+FALLBACK_MUSIC_FILE = video_utils.DEFAULT_MUSIC_FILE
+VIDEO_TITLE_PREFIX = "Tech Pol Odds"
+
+run = video_utils.run
+probe_json = video_utils.probe_json
+probe_duration = video_utils.probe_duration
+assert_faststart = video_utils.assert_faststart
+validate_final_video = video_utils.validate_final_video
+
+
+def date_label(market_date: str) -> str:
+    day = date.fromisoformat(market_date)
+    return f"{day.month}月{day.day}日 周{WEEKDAYS[day.weekday()]}"
+
+
+def resolve_music_file(
+    preferred: Path = PREFERRED_MUSIC_FILE,
+    fallback: Path = FALLBACK_MUSIC_FILE,
+) -> Path:
+    """Prefer tech_pol_odds_16s.mp3; fall back to a_night_alone_16s.mp3 with a clear notice."""
+    if preferred.exists():
+        return video_utils.ensure_music(preferred)
+    print(
+        f"Audio fallback: {preferred} not found; using {fallback} instead.",
+        flush=True,
+    )
+    return video_utils.ensure_music(fallback)
+
+
+def validate_input_data(data: dict[str, Any]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("Input JSON root must be an object")
+    market_date = str(data.get("market_date") or "").strip()
+    if not market_date:
+        raise ValueError("Input JSON is missing market_date")
+    date.fromisoformat(market_date)
+
+    events = data.get("events")
+    if not isinstance(events, list) or len(events) < 4:
+        raise ValueError(
+            f"Input JSON must contain at least 4 validated events; got {len(events) if isinstance(events, list) else type(events).__name__}"
+        )
+    for idx, item in enumerate(events, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Event #{idx} must be an object")
+        for field in (
+            "title_zh",
+            "category",
+            "probability_label",
+            "delta_label",
+            "delta_direction",
+            "volume_label",
+        ):
+            if not str(item.get(field) or "").strip():
+                raise ValueError(f"Event #{idx} is missing required display field: {field}")
+        prob = item.get("probability")
+        vol = item.get("volume_24hr")
+        if prob is None or not (0.0 <= float(prob) <= 1.0):
+            raise ValueError(f"Event #{idx} has invalid probability: {prob!r}")
+        if vol is None or float(vol) <= 0:
+            raise ValueError(f"Event #{idx} has invalid volume_24hr: {vol!r}")
+
+
+def view_model(data: dict[str, Any]) -> dict[str, Any]:
+    """Build the pure presentation view model injected into ``templates/short.html``."""
+    validate_input_data(data)
+    events = list(data["events"])[:5]
+    by_id = {str(e.get("id")): e for e in events}
+    summary = data.get("summary") or {}
+
+    lead = by_id.get(str(summary.get("lead_event_id") or "")) or events[0]
+    biggest_mover = by_id.get(str(summary.get("biggest_mover_id") or "")) or max(
+        events, key=lambda e: (abs(float(e.get("delta_24h_pp") or 0.0)), float(e["volume_24hr"]))
+    )
+    hottest_volume = by_id.get(str(summary.get("hottest_volume_id") or "")) or max(
+        events, key=lambda e: float(e["volume_24hr"])
+    )
+
+    normalized_events = []
+    for idx, item in enumerate(events, start=1):
+        normalized_events.append(
+            {
+                "rank": int(item.get("rank") or idx),
+                "category": str(item["category"]),
+                "title_zh": str(item["title_zh"]),
+                "probability_pct": float(item.get("probability_pct", float(item["probability"]) * 100.0)),
+                "probability_label": str(item["probability_label"]),
+                "delta_label": str(item["delta_label"]),
+                "delta_direction": str(item["delta_direction"]),
+                "volume_label": str(item["volume_label"]),
+            }
+        )
+
+    def _pick_norm(raw_item: dict[str, Any]) -> dict[str, Any]:
+        for idx, e in enumerate(events):
+            if e is raw_item or e.get("id") == raw_item.get("id"):
+                return normalized_events[idx]
+        return normalized_events[0]
+
+    total_vol_label = str(summary.get("total_volume_label") or "").strip()
+    if not total_vol_label:
+        total_v = sum(float(e["volume_24hr"]) for e in events)
+        total_vol_label = f"${total_v / 1_000_000:.1f}M" if total_v >= 1_000_000 else f"${total_v / 1_000:.0f}K"
+
+    return {
+        "durations": list(SCENE_SECONDS),
+        "channel_name": str(data.get("channel_name") or "科技政经吐槽局"),
+        "board_title": str(data.get("board_title") or "每日政经/科技 · 真金白银概率榜"),
+        "source_disclaimer": str(
+            data.get("source_disclaimer") or "Polymarket 实时预测市场 · 非投资建议"
+        ),
+        "date_label": date_label(str(data["market_date"])),
+        "total_volume_label": total_vol_label,
+        "lead": _pick_norm(lead),
+        "biggest_mover": _pick_norm(biggest_mover),
+        "hottest_volume": _pick_norm(hottest_volume),
+        "events": normalized_events,
+    }
+
+
+def validate_cards(cards: list[Path]) -> None:
+    if len(cards) != len(CARD_NAMES):
+        raise RuntimeError(f"Expected {len(CARD_NAMES)} cards, got {len(cards)}")
+    if [card.name for card in cards] != list(CARD_NAMES):
+        raise RuntimeError(f"Unexpected card order/names: {[card.name for card in cards]}")
+    for card in cards:
+        if not card.exists() or card.stat().st_size == 0:
+            raise FileNotFoundError(f"Missing rendered card: {card}")
+        with Image.open(card) as image:
+            if image.size != (W, H):
+                raise RuntimeError(f"Unexpected image size for {card}: {image.size}")
+            if image.mode != "RGB":
+                raise RuntimeError(f"Expected RGB image for {card}, got {image.mode}")
+
+
+def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
+    validate_input_data(data)
+    events = list(data["events"])[:5]
+    market_date = str(data["market_date"])
+    day = date_label(market_date).split()[0]
+
+    mover = max(
+        events, key=lambda e: (abs(float(e.get("delta_24h_pp") or 0.0)), float(e["volume_24hr"]))
+    )
+    delta_bit = f"({mover['delta_label']})" if mover["delta_direction"] != "flat" else ""
+    hook = f"{mover['title_zh']} {mover['probability_label']}{delta_bit}"
+    suffix = f"｜每日政经科技概率榜｜{day} #Shorts"
+
+    max_hook_len = MAX_YOUTUBE_TITLE_LENGTH - len(suffix)
+    if max_hook_len < 1:
+        title = suffix[:MAX_YOUTUBE_TITLE_LENGTH]
+    elif len(hook) > max_hook_len:
+        truncated = (
+            hook[: max_hook_len - 1].rstrip("，、｜： ") + "…"
+            if max_hook_len > 1
+            else hook[:max_hook_len]
+        )
+        title = f"{truncated}{suffix}"
+    else:
+        title = f"{hook}{suffix}"
+
+    if len(title) > MAX_YOUTUBE_TITLE_LENGTH:
+        raise ValueError(f"YouTube title exceeds {MAX_YOUTUBE_TITLE_LENGTH} chars ({len(title)}): {title}")
+
+    lines = [
+        f"每日政经/科技 · 真金白银概率榜 | {market_date}",
+        f"今日 Top {len(events)} 预测市场盘口（已过滤体育与娱乐赌盘）：",
+        "",
+    ]
+    for item in events:
+        lines.append(
+            f"{item['rank']}. [{item['category']}] {item['title_zh']} — "
+            f"概率 {item['probability_label']}（24h {item['delta_label']}）｜24h押注 {item['volume_label']}"
+        )
+    lines.extend(
+        [
+            "",
+            "你觉得哪条赔率最离谱？欢迎在评论区留下你的判断。",
+            str(data.get("source_disclaimer") or "Polymarket 实时预测市场 · 非投资建议"),
+            "",
+            "#Shorts #Polymarket #科技 #政经 #AI #美联储 #预测市场",
+        ]
+    )
+    description = "\n".join(lines) + "\n"
+    content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
+    return title, description, content
+
+
+def chrome_path() -> str | None:
+    """Prefer installed Chrome (GitHub runners ship one); None falls back to Playwright Chromium."""
+    configured = os.environ.get("CHROME_PATH", "").strip()
+    return configured or shutil.which("google-chrome") or shutil.which("chromium")
+
+
+async def _open(browser, model: dict[str, Any]) -> Page:
+    page = await browser.new_page(viewport={"width": W, "height": H})
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    await page.add_init_script(f"window.DATA = {json.dumps(model, ensure_ascii=False)};")
+    await page.goto(TEMPLATE.as_uri())
+    fonts = await page.evaluate("document.fonts.load('40px Smiley', '概率榜').then(f => f.length)")
+    if errors or not fonts:
+        raise RuntimeError(f"Short template failed to load: {errors or 'display font missing'}")
+    problems = await page.evaluate("layout()")
+    if problems:
+        raise RuntimeError("Short layout check failed: " + "; ".join(problems))
+    return page
+
+
+async def _render_async(
+    data: dict[str, Any],
+    output_dir: Path,
+    frames_dir: Path | None,
+) -> list[Path]:
+    model = view_model(data)
+    cards = [output_dir / name for name in CARD_NAMES]
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=chrome_path())
+        try:
+            page = await _open(browser, model)
+            end = 0.0
+            for card, seconds in zip(cards, SCENE_SECONDS):
+                end += seconds
+                await page.evaluate("t => seek(t)", end - 0.05)
+                await page.screenshot(path=card)
+            if frames_dir is not None:
+                pages = [page, *[await _open(browser, model) for _ in range(RENDER_PAGES - 1)]]
+                total = round(sum(SCENE_SECONDS) * FPS)
+
+                async def draw(worker: Page, first: int) -> None:
+                    for index in range(first, total, RENDER_PAGES):
+                        await worker.evaluate("t => seek(t)", index / FPS)
+                        await worker.screenshot(
+                            path=frames_dir / f"{index:04d}.jpg",
+                            type="jpeg",
+                            quality=95,
+                        )
+
+                await asyncio.gather(*(draw(worker, i) for i, worker in enumerate(pages)))
+        finally:
+            await browser.close()
+    return cards
+
+
+def render(data: dict[str, Any], output_dir: Path, frames_dir: Path | None = None) -> list[Path]:
+    """Render scene PNG cards and, when frames_dir is given, 480 video JPEG frames."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if frames_dir is not None:
+        frames_dir.mkdir(parents=True, exist_ok=True)
+    return asyncio.run(_render_async(data, output_dir, frames_dir))
+
+
+def build_video_with_music(
+    frames_dir: Path,
+    output: Path,
+    title: str,
+    *,
+    music_file: Path | None = None,
+) -> dict[str, Any]:
+    """Encode rendered frames + BGM via shared.video_utils (BT.709, faststart, full validation)."""
+    resolved_music = music_file if music_file is not None else resolve_music_file()
+    return video_utils.encode_frames_with_music(
+        frames_dir,
+        output,
+        title,
+        fps=FPS,
+        duration_seconds=DURATION_SECONDS,
+        music_file=resolved_music,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Render 16s 9:16 Short for tech-pol-odds.")
+    parser.add_argument(
+        "--input",
+        default=str(CHANNEL_DIR / "output" / "latest_data.json"),
+        help="Path to latest_data.json produced by fetch_data.py.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(CHANNEL_DIR / "output" / "media"),
+        help="Directory to write still cards, title_description.txt, and final MP4.",
+    )
+    args = parser.parse_args(argv)
+
+    input_path = Path(args.input)
+    data: dict[str, Any] = json.loads(input_path.read_text(encoding="utf-8"))
+    validate_input_data(data)
+
+    market_date = str(data["market_date"])
+    title = f"{VIDEO_TITLE_PREFIX} {market_date}"
+
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for old_video in output_dir.glob(f"{VIDEO_TITLE_PREFIX} *.mp4"):
+        old_video.unlink()
+    video_path = output_dir / f"{title}.mp4"
+
+    with tempfile.TemporaryDirectory(prefix="tech-pol-odds-frames-") as frames:
+        cards = render(data, output_dir, Path(frames))
+        validate_cards(cards)
+        media_info = build_video_with_music(Path(frames), video_path, title)
+
+    yt_title, _yt_desc, metadata_text = build_title_description(data)
+    metadata_path = output_dir / "title_description.txt"
+    metadata_path.write_text(metadata_text, encoding="utf-8")
+
+    print(
+        json.dumps(
+            {
+                "title": title,
+                "youtube_title": yt_title,
+                "cards": [str(p) for p in cards],
+                "metadata": str(metadata_path),
+                "video": str(video_path),
+                "media_info": media_info,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

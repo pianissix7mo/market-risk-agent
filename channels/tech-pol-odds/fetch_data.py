@@ -1,0 +1,1662 @@
+"""Fetch, filter, rank, and normalize daily Polymarket politics/macro/tech odds.
+
+Single source of truth for the tech-pol-odds channel ("科技政经吐槽局"):
+- Pulls active events ordered by 24h volume from Polymarket Gamma API (public, no key).
+- Safely secondary-parses JSON-encoded ``outcomes`` and ``outcomePrices`` strings.
+- Filters out sports betting, entertainment/pop-culture, social/tweet count, and pure
+  crypto price-gambling markets; retains only macro/Fed, tariffs/trade, geopolitics,
+  and AI/tech-giant events.
+- Ranks by combined 24h volume and 24h probability shift to pick Top 5 (minimum 4).
+- Produces clean Chinese short titles via deterministic rule-based mapping (with
+  optional OpenAI-compatible LLM polish when an API key env var is present).
+- Enforces fail-closed quality gates before writing ``output/latest_data.json``.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sys
+from typing import Any
+from zoneinfo import ZoneInfo
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import http_utils
+
+CHANNEL_DIR = Path(__file__).resolve().parent
+DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
+CHANNEL_TZ = ZoneInfo("America/Toronto")
+
+POLYMARKET_EVENTS_URL = "https://gamma-api.polymarket.com/events"
+POLYMARKET_QUERY_PARAMS: dict[str, Any] = {
+    "active": "true",
+    "closed": "false",
+    "order": "volume24hr",
+    "ascending": "false",
+    "limit": 50,
+}
+
+MIN_VALID_EVENTS = 4
+TOP_N = 5
+MAX_TITLE_WEIGHT = 18.0
+DEFAULT_LLM_TIMEOUT = 12.0
+
+# ---------------------------------------------------------------------------
+# Domain taxonomy: strict exclusions ALWAYS override inclusions.
+# ---------------------------------------------------------------------------
+
+EXCLUDED_TAGS: frozenset[str] = frozenset(
+    {
+        # Sports & betting
+        "sports",
+        "games",
+        "nba",
+        "nfl",
+        "nhl",
+        "mlb",
+        "ufc",
+        "mma",
+        "soccer",
+        "football",
+        "basketball",
+        "baseball",
+        "hockey",
+        "tennis",
+        "cricket",
+        "esports",
+        "cfb",
+        "cbb",
+        "ncaa",
+        "ncaa-basketball",
+        "college-football",
+        "college-basketball",
+        "super-bowl",
+        "nba-finals",
+        "nba-tip-off",
+        "nfl-gameday",
+        "nfl-team-futures",
+        "stanley-cup",
+        "world-series",
+        "atp",
+        "wta",
+        "ao",
+        "wimbledon",
+        "f1",
+        "formula-1",
+        "golf",
+        "pga",
+        "boxing",
+        "olympics",
+        "premier-league",
+        "champions-league",
+        "world-cup",
+        "la-liga",
+        "serie-a",
+        "bundesliga",
+        "ligue-1",
+        "mls",
+        "wnba",
+        "rugby",
+        "dota",
+        "dota-2",
+        "csgo",
+        "cs2",
+        "lol",
+        "league-of-legends",
+        "valorant",
+        # Entertainment, pop culture, social media count gambling
+        "pop-culture",
+        "entertainment",
+        "movies",
+        "music",
+        "celebrities",
+        "tv",
+        "awards",
+        "oscars",
+        "grammys",
+        "emmys",
+        "reality-tv",
+        "box-office",
+        "tweets-markets",
+        "elon-tweets",
+        "social-media",
+        "streaming",
+        "youtube",
+        "culture",
+        # Pure short-term crypto price gambling & weather
+        "crypto-prices",
+        "hit-price",
+        "multi-strikes",
+        "crypto-culture",
+        "memecoins",
+        "nft",
+        "weather",
+        "temperature",
+    }
+)
+
+EXCLUDED_SLUG_PREFIXES: tuple[str, ...] = (
+    "nba-",
+    "nfl-",
+    "nhl-",
+    "mlb-",
+    "ufc-",
+    "mma-",
+    "cfb-",
+    "cbb-",
+    "ncaa-",
+    "atp-",
+    "wta-",
+    "epl-",
+    "ucl-",
+    "mls-",
+    "f1-",
+    "pga-",
+    "wnba-",
+    "soccer-",
+    "tennis-",
+    "cricket-",
+    "esports-",
+    "lol-",
+    "cs2-",
+    "dota-",
+    "val-",
+    "boxing-",
+    "pro-football-",
+    "elon-musk-of-tweets",
+    "what-price-will-bitcoin",
+    "what-price-will-ethereum",
+    "what-price-will-solana",
+    "what-price-will-xrp",
+    "what-price-will-hyperliquid",
+    "bitcoin-above-",
+    "ethereum-above-",
+    "solana-above-",
+)
+
+EXCLUDED_TEXT_RE = re.compile(
+    r"(?i)"
+    r"(?:\bvs\.?\b"
+    r"|\b(nba|nfl|nhl|mlb|ufc|mma|wnba|ncaa|cfb|cbb|atp|wta|pga|lpga|nascar|fifa|uefa|epl|mls|"
+    r"esports|dota|valorant|cs2|csgo|ipl|kbo|npb|rugby|cricket|tennis|soccer|hockey|baseball|"
+    r"basketball|football|golf|boxing|badminton|volleyball)\b"
+    r"|\b(super\s*bowl|world\s*series|stanley\s*cup|nba\s*finals|march\s*madness|grand\s*slam|"
+    r"australian\s*open|french\s*open|us\s*open|wimbledon|champions\s*league|premier\s*league|"
+    r"world\s*cup|playoffs|heisman|ballon\s*d'?or|cy\s*young|pro\s*football|mens?\s*singles|"
+    r"womens?\s*singles|heavyweight|welterweight|lightweight)\b"
+    r"|\b(tweets?|#\s*tweets|truth\s*social\s*posts?|box\s*office|highest\s*grossing|"
+    r"oscars?|academy\s*awards?|grammys?|emmys?|golden\s*globes?|billboard|spotify|album|"
+    r"movie|film|netflix|reality\s*tv|eurovision|american\s*idol|love\s*island|survivor|"
+    r"big\s*brother|miss\s*universe|celebrity|taylor\s*swift|beyonce|kardashian|mrbeast|"
+    r"gta\s*(?:vi|6))\b"
+    r"|\b(what\s+price\s+will\s+(?:bitcoin|btc|ethereum|eth|solana|sol|xrp|doge|dogecoin|hyperliquid|hype)|"
+    r"(?:bitcoin|btc|ethereum|eth|solana|sol)\s+(?:above|below|reach|dip|hit)\b|"
+    r"satoshi\s+move|memecoin|highest\s+temperature|rainfall|snowfall)\b)"
+)
+
+# Category taxonomy (ordered by specificity when classifying matched events)
+CATEGORY_TAGS: dict[str, frozenset[str]] = {
+    "AI科技": frozenset(
+        {
+            "tech",
+            "technology",
+            "ai",
+            "artificial-intelligence",
+            "ai-rankings",
+            "openai",
+            "anthropic",
+            "google",
+            "deepmind",
+            "xai",
+            "grok",
+            "meta",
+            "nvidia",
+            "apple",
+            "microsoft",
+            "amazon",
+            "tesla",
+            "spacex",
+            "tsmc",
+            "semiconductors",
+            "chips",
+            "deepseek",
+            "gpt-releases",
+            "opus",
+            "claude",
+            "gemini",
+            "llm",
+            "robotics",
+            "big-tech",
+            "tiktok",
+            "starlink",
+            "science",
+            "quantum",
+        }
+    ),
+    "宏观利率": frozenset(
+        {
+            "fed",
+            "fomc",
+            "fed-rates",
+            "global-rates",
+            "interest-rates",
+            "economy",
+            "macro",
+            "macro-indicators",
+            "economic-policy",
+            "inflation",
+            "cpi",
+            "gdp",
+            "recession",
+            "central-banks",
+            "ecb",
+            "boj",
+            "pboc",
+            "treasury",
+            "debt-ceiling",
+            "fiscal-policy",
+            "unemployment",
+            "jobs",
+            "finance",
+            "markets",
+            "stocks",
+            "wall-street",
+            "business",
+            "oil",
+            "energy",
+        }
+    ),
+    "关税贸易": frozenset(
+        {
+            "tariffs",
+            "tariff",
+            "trade",
+            "trade-war",
+            "sanctions",
+            "shipping",
+            "supply-chain",
+            "antitrust",
+            "export-controls",
+        }
+    ),
+    "地缘政经": frozenset(
+        {
+            "politics",
+            "geopolitics",
+            "macro-geopolitics",
+            "world",
+            "world-affairs",
+            "foreign-policy",
+            "elections",
+            "world-elections",
+            "global-elections",
+            "us-presidential-election",
+            "main-election",
+            "primaries",
+            "2028-election",
+            "congress",
+            "senate",
+            "supreme-court",
+            "white-house",
+            "trump",
+            "china",
+            "taiwan",
+            "iran",
+            "israel",
+            "middle-east",
+            "ukraine",
+            "russia",
+            "europe",
+            "eu",
+            "nato",
+            "military",
+            "military-action",
+            "military-strikes",
+            "diplomacy",
+            "diplomacy-ceasefire",
+            "ceasefire",
+            "peace-deal",
+            "blockade",
+            "venezuela",
+            "cuba",
+            "france",
+            "french-election",
+            "french-elections",
+            "uk",
+            "germany",
+            "japan",
+            "korea",
+            "india",
+            "canada",
+            "mexico",
+        }
+    ),
+}
+
+CATEGORY_TEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "AI科技",
+        re.compile(
+            r"(?i)\b(openai|anthropic|claude|gpt-?\d|chatgpt|gemini|deepmind|nvidia|tsmc|"
+            r"apple|microsoft|google|meta|amazon|tesla|spacex|starlink|deepseek|xai|grok|"
+            r"tiktok|semiconductor|ai\s+model|best\s+ai|artificial\s+intelligence|agi|"
+            r"chip\s+ban|robotics|quantum|antitrust|ipo)\b"
+        ),
+    ),
+    (
+        "关税贸易",
+        re.compile(
+            r"(?i)\b(tariffs?|trade\s+war|trade\s+deal|export\s+control|sanctions?|"
+            r"embargo|blockade|wto|customs\s+duty)\b"
+        ),
+    ),
+    (
+        "宏观利率",
+        re.compile(
+            r"(?i)\b(fed|fomc|federal\s+reserve|interest\s+rates?|rate\s+cut|rate\s+hike|"
+            r"bps|basis\s+points?|inflation|cpi|pce|gdp|recession|unemployment|payroll|"
+            r"treasury|yield|ecb|boj|central\s+bank|government\s+shutdown|debt\s+ceiling|"
+            r"s&p\s*500|nasdaq|gold|crude\s+oil)\b"
+        ),
+    ),
+    (
+        "地缘政经",
+        re.compile(
+            r"(?i)\b(president|presidential|election|nominee|prime\s+minister|chancellor|"
+            r"congress|senate|supreme\s+court|white\s+house|trump|biden|vance|rubio|"
+            r"xi\s+jinping|putin|zelensky|macron|le\s+pen|netanyahu|khamenei|"
+            r"china|taiwan|iran|israel|russia|ukraine|nato|european\s+union|ceasefire|"
+            r"invade|invasion|military\s+strike|regime|diplomacy|peace\s+deal|cuba|venezuela)\b"
+        ),
+    ),
+)
+
+PLACEHOLDER_OUTCOME_RE = re.compile(
+    r"(?i)^(?:person\s+[a-z0-9]+|candidate\s+[a-z0-9]+|other|field|none\s+of\s+the\s+above)$"
+)
+
+MONTH_MAP: dict[str, int] = {
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
+    "may": 5,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sep": 9,
+    "sept": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
+}
+
+COUNTRY_ZH: dict[str, str] = {
+    "us": "美国",
+    "u.s.": "美国",
+    "u.s": "美国",
+    "usa": "美国",
+    "united states": "美国",
+    "american": "美国",
+    "china": "中国",
+    "chinese": "中国",
+    "taiwan": "台湾",
+    "iran": "伊朗",
+    "iranian": "伊朗",
+    "israel": "以色列",
+    "israeli": "以色列",
+    "russia": "俄罗斯",
+    "russian": "俄罗斯",
+    "ukraine": "乌克兰",
+    "ukrainian": "乌克兰",
+    "france": "法国",
+    "french": "法国",
+    "germany": "德国",
+    "german": "德国",
+    "uk": "英国",
+    "u.k.": "英国",
+    "british": "英国",
+    "britain": "英国",
+    "japan": "日本",
+    "japanese": "日本",
+    "korea": "韩国",
+    "south korea": "韩国",
+    "north korea": "朝鲜",
+    "india": "印度",
+    "canada": "加拿大",
+    "canadian": "加拿大",
+    "mexico": "墨西哥",
+    "mexican": "墨西哥",
+    "cuba": "古巴",
+    "cuban": "古巴",
+    "venezuela": "委内瑞拉",
+    "venezuelan": "委内瑞拉",
+    "eu": "欧盟",
+    "europe": "欧洲",
+    "european": "欧洲",
+    "nato": "北约",
+    "greenland": "格陵兰",
+    "gaza": "加沙",
+    "lebanon": "黎巴嫩",
+    "syria": "叙利亚",
+    "brazil": "巴西",
+    "australia": "澳大利亚",
+}
+
+BILATERAL_SHORT: dict[tuple[str, str], str] = {
+    ("us", "china"): "中美",
+    ("china", "us"): "中美",
+    ("us", "iran"): "美伊",
+    ("iran", "us"): "美伊",
+    ("us", "cuba"): "美古",
+    ("cuba", "us"): "美古",
+    ("us", "russia"): "美俄",
+    ("russia", "us"): "美俄",
+    ("russia", "ukraine"): "俄乌",
+    ("ukraine", "russia"): "俄乌",
+    ("israel", "iran"): "以伊",
+    ("iran", "israel"): "以伊",
+    ("israel", "hamas"): "巴以",
+    ("china", "taiwan"): "台海",
+}
+
+SHORT_PERSON_MAP: dict[str, str] = {
+    "donald trump": "Trump",
+    "trump": "Trump",
+    "j.d. vance": "JD Vance",
+    "jd vance": "JD Vance",
+    "marco rubio": "Rubio",
+    "ron desantis": "DeSantis",
+    "gavin newsom": "Newsom",
+    "jon ossoff": "Ossoff",
+    "kamala harris": "Harris",
+    "pete buttigieg": "Buttigieg",
+    "josh shapiro": "Shapiro",
+    "joe biden": "Biden",
+    "elon musk": "Musk",
+    "jerome powell": "Powell",
+    "kevin warsh": "Warsh",
+    "marine le pen": "Le Pen",
+    "emmanuel macron": "Macron",
+    "xi jinping": "习近平",
+    "vladimir putin": "Putin",
+    "volodymyr zelensky": "Zelensky",
+    "benjamin netanyahu": "Netanyahu",
+    "miguel diaz-canel": "古巴领导人",
+    "miguel díaz-canel": "古巴领导人",
+    "nicolas maduro": "Maduro",
+    "nicolás maduro": "Maduro",
+    "sam altman": "Altman",
+    "jensen huang": "黄仁勋",
+}
+
+
+# ---------------------------------------------------------------------------
+# Low-level parsers & formatters
+# ---------------------------------------------------------------------------
+
+def parse_json_list(raw: Any) -> list[Any]:
+    """Decode Polymarket JSON-encoded string arrays (or pass through lists)."""
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            raise ValueError("Empty JSON list string")
+        parsed = json.loads(text)
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected JSON list, got {type(parsed).__name__}")
+        return parsed
+    raise ValueError(f"Unsupported list payload type: {type(raw).__name__}")
+
+
+def parse_finite_float(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val):
+        return None
+    return val
+
+
+def format_volume_usd(volume: float) -> str:
+    if not math.isfinite(volume) or volume <= 0:
+        raise ValueError(f"Volume must be positive finite number, got {volume!r}")
+    if volume >= 1_000_000_000:
+        return f"${volume / 1_000_000_000:.1f}B"
+    if volume >= 1_000_000:
+        return f"${volume / 1_000_000:.1f}M"
+    if volume >= 100_000:
+        return f"${volume / 1_000:.0f}K"
+    if volume >= 1_000:
+        return f"${volume / 1_000:.1f}K"
+    return f"${volume:.0f}"
+
+
+def format_probability_pct(prob: float) -> str:
+    if not math.isfinite(prob) or not (0.0 <= prob <= 1.0):
+        raise ValueError(f"Probability must be within [0, 1], got {prob!r}")
+    pct = prob * 100.0
+    if pct == 0.0:
+        return "0%"
+    if pct == 100.0:
+        return "100%"
+    if pct < 0.5:
+        return "<1%"
+    if pct < 1.0:
+        return f"{pct:.1f}%"
+    if pct > 99.5:
+        return ">99%"
+    return f"{int(math.floor(pct + 0.5))}%"
+
+
+def format_delta_pct(delta_ratio: float | None) -> tuple[float, str, str]:
+    """Convert Polymarket oneDayPriceChange (-1..1) to (delta_pp, label, direction)."""
+    if delta_ratio is None:
+        return 0.0, "0%", "flat"
+    if not math.isfinite(delta_ratio) or abs(delta_ratio) > 1.0:
+        raise ValueError(f"oneDayPriceChange out of valid [-1, 1] range: {delta_ratio!r}")
+    pp = round(delta_ratio * 100.0, 2)
+    if abs(pp) < 0.1:
+        return 0.0, "0%", "flat"
+    direction = "up" if pp > 0 else "down"
+    if abs(pp) >= 1.0:
+        rounded = int(round(pp))
+        if rounded == 0:
+            return 0.0, "0%", "flat"
+        return round(pp, 1), f"{rounded:+d}%", direction
+    return round(pp, 1), f"{pp:+.1f}%", direction
+
+
+def _visual_weight(text: str) -> float:
+    weight = 0.0
+    for ch in text:
+        if ord(ch) > 127:
+            weight += 1.0
+        elif ch.isspace():
+            weight += 0.35
+        else:
+            weight += 0.58
+    return weight
+
+
+def truncate_title_zh(text: str, max_weight: float = MAX_TITLE_WEIGHT) -> str:
+    cleaned = re.sub(r"\s+", " ", text).strip(" ？?!。，,·-—")
+    if _visual_weight(cleaned) <= max_weight:
+        return cleaned
+    out: list[str] = []
+    acc = 0.0
+    limit = max_weight - 1.0
+    for ch in cleaned:
+        w = 1.0 if ord(ch) > 127 else (0.35 if ch.isspace() else 0.58)
+        if acc + w > limit:
+            break
+        out.append(ch)
+        acc += w
+    return "".join(out).rstrip(" ：:·-—，,") + "…"
+
+
+# ---------------------------------------------------------------------------
+# Domain filtering
+# ---------------------------------------------------------------------------
+
+def extract_tag_slugs(event: dict[str, Any]) -> set[str]:
+    slugs: set[str] = set()
+    for tag in event.get("tags") or []:
+        if isinstance(tag, dict):
+            for key in ("slug", "label"):
+                raw = str(tag.get(key) or "").strip().lower()
+                if raw:
+                    slugs.add(raw)
+        elif isinstance(tag, str) and tag.strip():
+            slugs.add(tag.strip().lower())
+    return slugs
+
+
+def classify_event_domain(event: dict[str, Any]) -> tuple[bool, str | None, str]:
+    """Return ``(keep, category_zh, reason)`` for a Polymarket event."""
+    slug = str(event.get("slug") or "").strip().lower()
+    title = str(event.get("title") or "").strip()
+    tags = extract_tag_slugs(event)
+    combined = f"{title} {slug.replace('-', ' ')}"
+
+    matched_excluded_tags = sorted(tags & EXCLUDED_TAGS)
+    if matched_excluded_tags:
+        return False, None, f"excluded_tag:{matched_excluded_tags[0]}"
+
+    for prefix in EXCLUDED_SLUG_PREFIXES:
+        if slug.startswith(prefix):
+            return False, None, f"excluded_slug_prefix:{prefix}"
+
+    if EXCLUDED_TEXT_RE.search(combined):
+        return False, None, "excluded_text_pattern"
+
+    # Positive domain classification (tag priority, then text regex fallback)
+    for category, cat_tags in CATEGORY_TAGS.items():
+        if tags & cat_tags:
+            return True, category, f"tag_match:{category}"
+
+    for category, pattern in CATEGORY_TEXT_PATTERNS:
+        if pattern.search(combined):
+            return True, category, f"text_match:{category}"
+
+    return False, None, "out_of_domain"
+
+
+# ---------------------------------------------------------------------------
+# Market parsing & primary market selection
+# ---------------------------------------------------------------------------
+
+def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
+    """Parse a single Polymarket sub-market, including secondary JSON decoding."""
+    outcomes = parse_json_list(market.get("outcomes"))
+    raw_prices = parse_json_list(market.get("outcomePrices"))
+
+    if len(outcomes) < 2 or len(outcomes) != len(raw_prices):
+        raise ValueError(
+            f"Mismatched outcomes/outcomePrices lengths: {len(outcomes)} vs {len(raw_prices)}"
+        )
+
+    prices: list[float] = []
+    for raw_p in raw_prices:
+        val = parse_finite_float(raw_p)
+        if val is None or not (0.0 <= val <= 1.0):
+            raise ValueError(f"Invalid outcome price: {raw_p!r}")
+        prices.append(val)
+
+    normalized_outcomes = [str(o).strip() for o in outcomes]
+    yes_index: int | None = None
+    for idx, label in enumerate(normalized_outcomes):
+        if label.lower() == "yes":
+            yes_index = idx
+            break
+
+    if yes_index is not None:
+        prob = prices[yes_index]
+        chosen_outcome = str(market.get("groupItemTitle") or "").strip() or "Yes"
+        is_binary_yes_no = True
+    else:
+        best_idx = max(range(len(prices)), key=lambda i: prices[i])
+        prob = prices[best_idx]
+        chosen_outcome = normalized_outcomes[best_idx]
+        is_binary_yes_no = False
+
+    raw_delta = market.get("oneDayPriceChange")
+    if raw_delta is None or raw_delta == "":
+        delta_ratio: float | None = None
+    else:
+        delta_ratio = parse_finite_float(raw_delta)
+        if delta_ratio is None or abs(delta_ratio) > 1.0:
+            raise ValueError(f"Invalid oneDayPriceChange: {raw_delta!r}")
+
+    market_vol24 = parse_finite_float(market.get("volume24hr"))
+    if market_vol24 is None or market_vol24 < 0:
+        market_vol24 = 0.0
+
+    return {
+        "market_id": str(market.get("id") or ""),
+        "question": str(market.get("question") or "").strip(),
+        "group_item_title": str(market.get("groupItemTitle") or "").strip(),
+        "outcome_label": chosen_outcome,
+        "is_binary_yes_no": is_binary_yes_no,
+        "probability": prob,
+        "one_day_price_change": delta_ratio,
+        "market_volume_24hr": market_vol24,
+    }
+
+
+def _is_categorical_event(event: dict[str, Any], parsed_markets: list[dict[str, Any]]) -> bool:
+    if event.get("negRisk") is True:
+        return True
+    title_l = str(event.get("title") or "").lower()
+    if any(
+        cue in title_l
+        for cue in ("which ", "who will", "winner", "nominee", "decision", "leader", "next ")
+    ):
+        # Exclude pure date ladders ("... by ...?", "... through ...?")
+        if not re.search(r"\b(by|through|before)\s*\.{2,}\??$", title_l):
+            return True
+    return False
+
+
+def select_primary_market(event: dict[str, Any]) -> dict[str, Any]:
+    """Select the most representative active market from an event."""
+    raw_markets = event.get("markets")
+    if not isinstance(raw_markets, list) or not raw_markets:
+        raise ValueError(f"Event {event.get('slug')!r} has no markets")
+
+    parsed_markets: list[dict[str, Any]] = []
+    parse_errors: list[str] = []
+    for market in raw_markets:
+        if not isinstance(market, dict):
+            continue
+        if market.get("closed") is True or market.get("active") is False:
+            continue
+        if market.get("outcomePrices") is None and market.get("active") is not True:
+            continue
+        try:
+            parsed_markets.append(parse_market_odds(market))
+        except (ValueError, json.JSONDecodeError) as exc:
+            parse_errors.append(str(exc))
+
+    if not parsed_markets:
+        detail = parse_errors[0] if parse_errors else "no active markets with valid prices"
+        raise ValueError(f"Event {event.get('slug')!r} has no valid active markets: {detail}")
+
+    if len(parsed_markets) == 1:
+        return parsed_markets[0]
+
+    non_placeholder = [
+        m
+        for m in parsed_markets
+        if not PLACEHOLDER_OUTCOME_RE.match(m["group_item_title"] or m["outcome_label"])
+    ]
+    pool = non_placeholder or parsed_markets
+
+    if _is_categorical_event(event, pool):
+        # Mutually exclusive candidates: lead by YES probability so we report the
+        # consensus favorite (e.g. Fed 25bps, OpenAI, JD Vance) rather than a 0.2% tail.
+        traded = [m for m in pool if m["market_volume_24hr"] > 0]
+        candidates = traded or pool
+        return max(candidates, key=lambda m: (m["probability"], m["market_volume_24hr"]))
+
+    # Date or threshold ladder: prefer live contested rungs (3%–96%) with top 24h volume.
+    contested = [m for m in pool if 0.03 <= m["probability"] <= 0.96]
+    candidates = contested or pool
+    return max(candidates, key=lambda m: (m["market_volume_24hr"], m["probability"]))
+
+
+# ---------------------------------------------------------------------------
+# Pure rule-based Chinese short title mapper (+ optional LLM polish)
+# ---------------------------------------------------------------------------
+
+def _shorten_person(name: str) -> str:
+    raw = name.strip()
+    key = raw.lower()
+    if key in SHORT_PERSON_MAP:
+        return SHORT_PERSON_MAP[key]
+    parts = raw.split()
+    if len(parts) >= 2 and all(re.fullmatch(r"[A-Za-zÀ-ÿ.'-]+", p) for p in parts):
+        return parts[-1]
+    return raw
+
+
+def _country_zh(name: str) -> str:
+    key = re.sub(r"\s+", " ", name.strip().lower()).rstrip(".")
+    if key in COUNTRY_ZH:
+        return COUNTRY_ZH[key]
+    if f"{key}." in COUNTRY_ZH:
+        return COUNTRY_ZH[f"{key}."]
+    return name.strip()
+
+
+def _format_date_zh(text: str) -> str:
+    raw = text.strip()
+    m = re.search(
+        r"(?i)\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|"
+        r"july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)"
+        r"\s+(\d{1,2})(?:,?\s*(20\d{2}))?\b",
+        raw,
+    )
+    if m:
+        month = MONTH_MAP[m.group(1).lower()]
+        day = int(m.group(2))
+        if month == 12 and day == 31:
+            return f"{m.group(3)}年底" if m.group(3) else "12月底"
+        return f"{month}月{day}日"
+    m_month = re.search(
+        r"(?i)\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|"
+        r"july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\b",
+        raw,
+    )
+    if m_month:
+        return f"{MONTH_MAP[m_month.group(1).lower()]}月"
+    m_year = re.search(r"\b(20\d{2})\b", raw)
+    if m_year:
+        return f"{m_year.group(1)}年"
+    return raw
+
+
+def _format_fed_outcome_zh(outcome: str) -> str:
+    lower = outcome.lower()
+    m_bps = re.search(r"(\d+\+?)\s*bps?", lower)
+    bps = m_bps.group(1) if m_bps else ""
+    if "no change" in lower or "hold" in lower or "unchanged" in lower:
+        return "按兵不动"
+    if "decrease" in lower or "cut" in lower:
+        return f"降息{bps}bp" if bps else "降息"
+    if "increase" in lower or "hike" in lower:
+        return f"加息{bps}bp" if bps else "加息"
+    return outcome.strip()
+
+
+def _bilateral_zh(a: str, b: str) -> str:
+    ka = re.sub(r"[^a-z]", "", a.lower())
+    kb = re.sub(r"[^a-z]", "", b.lower())
+    if ka == "unitedstates":
+        ka = "us"
+    if kb == "unitedstates":
+        kb = "us"
+    if (ka, kb) in BILATERAL_SHORT:
+        return BILATERAL_SHORT[(ka, kb)]
+    return f"{_country_zh(a)}与{_country_zh(b)}"
+
+
+def build_rule_title_zh(
+    event_title: str,
+    outcome_label: str = "",
+    *,
+    is_multi_market: bool = False,
+    question: str = "",
+) -> str:
+    """Map an English Polymarket event title into a crisp, card-safe Chinese headline."""
+    title = re.sub(r"\s+", " ", (event_title or "").strip())
+    outcome = (outcome_label or "").strip()
+    if outcome.lower() in {"yes", "no"}:
+        outcome = ""
+    title_l = title.lower()
+
+    # 1. Fed rate decision
+    m = re.search(r"(?i)\bfed(?:eral reserve)?\s+(?:rate\s+)?decision(?:\s+in\s+([a-z]+))?", title)
+    if m:
+        month_zh = _format_date_zh(m.group(1)) if m.group(1) else ""
+        action = _format_fed_outcome_zh(outcome) if outcome else "利率决议"
+        return truncate_title_zh(f"Fed {month_zh}议息：{action}".replace("  ", " "))
+
+    m = re.search(r"(?i)\bfed\s+(?:cut|decrease|hike|increase)\s+interest\s+rates?", title)
+    if m:
+        verb = "降息" if any(k in title_l for k in ("cut", "decrease")) else "加息"
+        when = _format_date_zh(title)
+        prefix = f"{when}" if when and when != title else ""
+        return truncate_title_zh(f"Fed {prefix}{verb}".replace("  ", " "))
+
+    # 2. Best AI model
+    if re.search(r"(?i)\bbest\s+ai\s+model\b", title):
+        year_m = re.search(r"\b(20\d{2})\b", title)
+        year = year_m.group(1) if year_m else ""
+        leader = f"：{outcome}领跑" if outcome else ""
+        return truncate_title_zh(f"{year}最强AI模型{leader}")
+
+    # 3. US Presidential Nominee / Winner
+    m = re.search(r"(?i)\b(republican|democratic)\s+presidential\s+nominee\s*(20\d{2})?", title)
+    if m:
+        party = "共和党" if m.group(1).lower() == "republican" else "民主党"
+        year = m.group(2) or ""
+        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        return truncate_title_zh(f"{year}{party}提名{leader}")
+
+    m = re.search(r"(?i)\b(?:us\s+)?presidential\s+election\s+winner\s*(20\d{2})?", title)
+    if m and not re.search(r"(?i)\b(french|france|brazil|mexico|korean|taiwan|polish|german)\b", title):
+        year = m.group(1) or ""
+        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        return truncate_title_zh(f"{year}美国总统大选{leader}")
+
+    # 4. International Elections
+    m = re.search(r"(?i)^([A-Za-z.\s]+?)\s+(?:presidential|general|parliamentary)?\s*election(?:\s+winner)?", title)
+    if m:
+        country = _country_zh(m.group(1))
+        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        return truncate_title_zh(f"{country}大选{leader}")
+
+    # 5. Effective ceasefire continues through ...
+    m = re.search(r"(?i)^([A-Za-z.\s]+?)\s*[-x×]\s*([A-Za-z.\s]+?)\s+(?:effective\s+)?ceasefire", title)
+    if m:
+        pair = _bilateral_zh(m.group(1), m.group(2))
+        until = _format_date_zh(outcome) if outcome else ""
+        suffix = f"至{until}" if until else ""
+        return truncate_title_zh(f"{pair}停火维持{suffix}")
+
+    # 6. End of blockade / sanctions / tariff
+    m = re.search(r"(?i)(?:us|u\.s\.)\s+announces?\s+end\s+of\s+([a-z]+)\s+blockade", title)
+    if m:
+        target = _country_zh(m.group(1))
+        until = _format_date_zh(outcome) if outcome else ""
+        suffix = f"({until})" if until else ""
+        return truncate_title_zh(f"美国解除{target}封锁{suffix}")
+
+    if "tariff" in title_l:
+        target = ""
+        for key, zh in (("china", "对华"), ("eu", "对欧"), ("europe", "对欧"), ("canada", "对加"), ("mexico", "对墨"), ("chip", "芯片"), ("semiconductor", "芯片")):
+            if key in title_l:
+                target = zh
+                break
+        if "china" in title_l and "cut" in title_l or "lower" in title_l or "drop" in title_l:
+            return truncate_title_zh(f"美国下调{target}关税")
+        if "supreme court" in title_l:
+            return truncate_title_zh("美最高法裁决Trump关税")
+        return truncate_title_zh(f"美国{target}关税落地" if target else "Trump新一轮关税落地")
+
+    # 7. Conflict / Invasion (neutral analytical phrasing)
+    m = re.search(
+        r"(?i)will\s+(?:the\s+)?(u\.s\.?|us|china|russia|israel|iran)\s+(?:invade|strike|attack)\s+([A-Za-z.\s]+?)(?:\s+(by|before|in)\s+(.+?))?\??$",
+        title,
+    )
+    if m:
+        actor_a, actor_b = m.group(1), m.group(2).strip()
+        prep = (m.group(3) or "").lower()
+        timing = (m.group(4) or "").strip()
+        pair = _bilateral_zh(actor_a, actor_b)
+        date_zh = _format_date_zh(timing) if timing else ""
+        if date_zh and prep in {"before", "by"} and not date_zh.endswith("前"):
+            date_zh = f"{date_zh}前"
+        if pair == "台海":
+            return truncate_title_zh(f"{date_zh}台海冲突风险" if date_zh else "台海冲突风险")
+        prefix = f"{date_zh}" if date_zh and date_zh != timing else ""
+        return truncate_title_zh(f"{prefix}{pair}军事冲突风险")
+
+    # 8. Recession / Inflation / Shutdown
+    if "recession" in title_l:
+        year_m = re.search(r"\b(20\d{2})\b", title)
+        year = f"{year_m.group(1)}" if year_m else ""
+        country = "美国" if re.search(r"(?i)\b(us|u\.s\.|united states)\b", title) else ""
+        return truncate_title_zh(f"{year}{country}经济陷入衰退")
+
+    if "government shutdown" in title_l or "us shutdown" in title_l:
+        when = _format_date_zh(outcome or title)
+        prefix = when if when and when != title else ""
+        return truncate_title_zh(f"{prefix}美国政府停摆")
+
+    # 9. Leadership / Regime change / Custody
+    m = re.search(r"(?i)^([A-Za-z\s.'-]+?)\s+regime\s+falls?", title)
+    if m:
+        country = _country_zh(m.group(1))
+        until = _format_date_zh(outcome) if outcome else ""
+        suffix = f"({until})" if until else ""
+        return truncate_title_zh(f"{country}政局变动风险{suffix}")
+
+    m = re.search(r"(?i)^(.+?)\s+in\s+(?:u\.s\.|us)\s+custody(?:\s+(?:by|before)\s*(.*?))?\??$", title)
+    if m:
+        raw_who = re.sub(r"(?i)^[a-z]+\s+leader\s+", "", m.group(1)).strip()
+        who = _shorten_person(raw_who)
+        raw_when = outcome or (m.group(2) or "").strip(". ")
+        when = _format_date_zh(raw_when) if raw_when else ""
+        prefix = f"{when}前" if when and when != raw_when else ""
+        return truncate_title_zh(f"{prefix}{who}遭美方拘押")
+
+    m = re.search(r"(?i)^(.+?)\s+out\s+(?:as\s+.+?)?\s*(?:before|by|in)\s*(.+?)\??$", title)
+    if m:
+        who = _shorten_person(m.group(1))
+        raw_when = outcome or m.group(2).strip(". ")
+        when = _format_date_zh(raw_when) if raw_when else ""
+        prefix = f"{when}前" if when and when != raw_when else ""
+        return truncate_title_zh(f"{prefix}{who}离任")
+
+    m = re.search(r"(?i)^([A-Za-z.\s]+?)\s+leader\s+(?:end\s+of|in)\s+(20\d{2})", title)
+    if m:
+        country = _country_zh(m.group(1))
+        year = m.group(2)
+        who = f"：{_shorten_person(outcome)}" if outcome else ""
+        return truncate_title_zh(f"{year}年底{country}掌权者{who}")
+
+    # 10. Big Tech / AI company milestones
+    m = re.search(
+        r"(?i)\b(openai|anthropic|nvidia|apple|google|microsoft|meta|tesla|spacex|tiktok|tsmc|deepseek|xai)\b",
+        title,
+    )
+    if m:
+        brand = {
+            "openai": "OpenAI",
+            "anthropic": "Anthropic",
+            "nvidia": "Nvidia",
+            "apple": "Apple",
+            "google": "Google",
+            "microsoft": "Microsoft",
+            "meta": "Meta",
+            "tesla": "Tesla",
+            "spacex": "SpaceX",
+            "tiktok": "TikTok",
+            "tsmc": "TSMC",
+            "deepseek": "DeepSeek",
+            "xai": "xAI",
+        }[m.group(1).lower()]
+        if "largest company" in title_l or "market cap" in title_l:
+            return truncate_title_zh(f"{brand}登顶全球市值第一")
+        if "ipo" in title_l:
+            return truncate_title_zh(f"{brand}启动IPO上市")
+        if "ban" in title_l:
+            return truncate_title_zh(f"{brand}美国禁令落地")
+        if "release" in title_l or "launch" in title_l:
+            model_m = re.search(r"(?i)\b(gpt-?[\d.]+|claude\s*[\d.]+|gemini\s*[\d.]+|grok\s*[\d.]+|r2|v4|fsd|starship|robotaxi)\b", title)
+            model = model_m.group(1).upper() if model_m else "重磅新品"
+            return truncate_title_zh(f"{brand}发布{model}")
+
+    # 11. General rule-based glossary cleaner (fallback for arbitrary unseen events)
+    translated = title
+    translated = re.sub(r"(?i)^will\s+(?:the\s+)?", "", translated)
+    translated = re.sub(r"\?+$", "", translated).strip()
+
+    glossary: tuple[tuple[str, str], ...] = (
+        (r"(?i)\bUnited States\b|\bU\.S\.A?\.?\b", "美国"),
+        (r"(?i)\bFederal Reserve\b", "Fed"),
+        (r"(?i)\bChina\b", "中国"),
+        (r"(?i)\bTaiwan\b", "台湾"),
+        (r"(?i)\bIran\b", "伊朗"),
+        (r"(?i)\bIsrael\b", "以色列"),
+        (r"(?i)\bRussia\b", "俄罗斯"),
+        (r"(?i)\bUkraine\b", "乌克兰"),
+        (r"(?i)\bCuba\b", "古巴"),
+        (r"(?i)\bVenezuela\b", "委内瑞拉"),
+        (r"(?i)\bFrance\b|\bFrench\b", "法国"),
+        (r"(?i)\bGermany\b|\bGerman\b", "德国"),
+        (r"(?i)\bJapan\b|\bJapanese\b", "日本"),
+        (r"(?i)\bEuropean Union\b", "欧盟"),
+        (r"(?i)\bSupreme Court\b", "美最高法"),
+        (r"(?i)\binterest rates?\b", "利率"),
+        (r"(?i)\brate cut\b", "降息"),
+        (r"(?i)\brate hike\b", "加息"),
+        (r"(?i)\btariffs?\b", "关税"),
+        (r"(?i)\binflation\b", "通胀"),
+        (r"(?i)\brecession\b", "衰退"),
+        (r"(?i)\bceasefire\b", "停火"),
+        (r"(?i)\bsanctions?\b", "制裁"),
+        (r"(?i)\belection\b", "大选"),
+        (r"(?i)\bpresident(?:ial)?\b", "总统"),
+        (r"(?i)\bsemiconductors?\b|\bchips?\b", "芯片"),
+        (r"(?i)\bin\s+us\s+custody\b", "遭美方拘押"),
+        (r"(?i)\bpeace\s+deal\b", "和平协议"),
+        (r"(?i)\bnuclear\s+deal\b", "核协议"),
+        (r"(?i)\bby\s+end\s+of\s+(20\d{2})\b", r"\1年底前"),
+        (r"(?i)\bbefore\s+(20\d{2})\b", r"\1年前"),
+        (r"(?i)\bin\s+(20\d{2})\b", r"\1年"),
+    )
+    for pattern, repl in glossary:
+        translated = re.sub(pattern, repl, translated)
+
+    translated = re.sub(r"\s+", " ", translated).strip(" .…")
+    if is_multi_market and outcome and outcome.lower() not in translated.lower():
+        short_out = _shorten_person(outcome) if not re.search(r"\d", outcome) else _format_date_zh(outcome)
+        translated = f"{translated}：{short_out}"
+    return truncate_title_zh(translated)
+
+
+def maybe_polish_titles_with_llm(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Optionally polish Chinese titles using an OpenAI-compatible LLM when a key is set.
+
+    Guarantees zero network calls when no API key is configured, and silently falls back
+    to deterministic rule-based titles on any error or malformed response.
+    """
+    if os.environ.get("DISABLE_LLM_TITLES", "").strip().lower() in {"1", "true", "yes"}:
+        return items, False
+
+    api_key = (
+        os.environ.get("LLM_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or ""
+    ).strip()
+    if not api_key:
+        return items, False
+
+    base_url = (
+        os.environ.get("LLM_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or "https://api.openai.com/v1"
+    ).strip().rstrip("/")
+    model = (os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
+
+    prompt_items = [
+        {
+            "id": item["id"],
+            "title_en": item["title_en"],
+            "outcome": item["outcome_label"],
+            "rule_title_zh": item["title_zh"],
+            "probability": item["probability_label"],
+        }
+        for item in items
+    ]
+    payload = {
+        "model": model,
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "你是财经科技短视频编辑。把给定 Polymarket 英文盘口改写为精准、克制、新闻快讯风的"
+                    "中文短标题（每条不超过16个汉字宽度，保留 Fed/OpenAI/Nvidia/Trump 等常见专有名词）。"
+                    "返回严格 JSON：{\"titles\": {\"<id>\": \"<中文短标题>\"}}。"
+                ),
+            },
+            {"role": "user", "content": json.dumps(prompt_items, ensure_ascii=False)},
+        ],
+    }
+
+    try:
+        response = http_utils.post_json(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json_body=payload,
+            timeout=DEFAULT_LLM_TIMEOUT,
+            max_attempts=2,
+        )
+        content = response["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        titles_map = parsed.get("titles") if isinstance(parsed, dict) else None
+        if not isinstance(titles_map, dict):
+            return items, False
+        applied = False
+        for item in items:
+            candidate = titles_map.get(item["id"])
+            if isinstance(candidate, str) and candidate.strip():
+                item["title_zh"] = truncate_title_zh(candidate.strip())
+                applied = True
+        return items, applied
+    except Exception as exc:
+        print(
+            f"WARNING: Optional LLM title polish failed ({exc}); keeping deterministic rule titles.",
+            file=sys.stderr,
+        )
+        return items, False
+
+
+# ---------------------------------------------------------------------------
+# Ranking, topic diversity & fail-closed quality gate
+# ---------------------------------------------------------------------------
+
+def _topic_cluster_key(event: dict[str, Any]) -> str:
+    slug = str(event.get("slug") or "").lower()
+    title = str(event.get("title") or "").lower()
+    tags = extract_tag_slugs(event)
+    if "cuba" in slug or "cuba" in tags or "diaz-canel" in slug:
+        return "cuba"
+    if "taiwan" in slug or "taiwan" in title:
+        return "taiwan"
+    if "iran" in slug or "iran" in tags:
+        return "iran"
+    if "2028-election" in tags or ("2028" in slug and ("presidential" in slug or "nominee" in slug)):
+        return "us-2028"
+    if "fed" in tags or "fomc" in tags or "fed-" in slug:
+        return "fed"
+    if "ai-rankings" in tags or "best-ai-model" in slug:
+        return "best-ai"
+    return slug
+
+
+def compute_rank_score(
+    volume_24hr: float,
+    delta_pp: float,
+    probability: float,
+    *,
+    max_volume: float,
+) -> float:
+    """Blend log-scaled 24h volume with 24h absolute probability movement.
+
+    Slightly penalizes near-settled dust markets (<2% or >98%) so genuinely active
+    prediction markets take precedence when ranking the Top 5 board.
+    """
+    log_vol = math.log10(max(volume_24hr, 1.0))
+    log_max = math.log10(max(max_volume, 10.0))
+    vol_norm = min(1.0, max(0.0, log_vol / log_max)) if log_max > 0 else 0.0
+    move_norm = min(1.5, abs(delta_pp) / 15.0)
+    liveness = 0.25 if 0.02 <= probability <= 0.98 else -0.45
+    return round(0.55 * vol_norm + 0.45 * move_norm + liveness, 4)
+
+
+def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any]:
+    """Normalize a domain-matched Polymarket event into a validated record."""
+    primary = select_primary_market(event)
+
+    ev_vol = parse_finite_float(event.get("volume24hr"))
+    mkt_vol = primary["market_volume_24hr"]
+    volume_24hr = ev_vol if (ev_vol is not None and ev_vol > 0) else mkt_vol
+    if volume_24hr is None or not math.isfinite(volume_24hr) or volume_24hr <= 0:
+        raise ValueError(f"Event {event.get('slug')!r} missing valid positive volume24hr")
+
+    prob = primary["probability"]
+    if not math.isfinite(prob) or not (0.0 <= prob <= 1.0):
+        raise ValueError(f"Event {event.get('slug')!r} has out-of-range probability: {prob!r}")
+
+    delta_pp, delta_label, delta_direction = format_delta_pct(primary["one_day_price_change"])
+    raw_markets = event.get("markets") or []
+    is_multi = len(raw_markets) > 1
+    title_en = str(event.get("title") or "").strip()
+    if not title_en:
+        raise ValueError(f"Event {event.get('id')!r} has empty title")
+
+    outcome_for_title = primary["group_item_title"] or (
+        "" if primary["is_binary_yes_no"] else primary["outcome_label"]
+    )
+    title_zh = build_rule_title_zh(
+        title_en,
+        outcome_for_title,
+        is_multi_market=is_multi,
+        question=primary["question"],
+    )
+
+    return {
+        "id": str(event.get("id") or event.get("slug") or ""),
+        "slug": str(event.get("slug") or ""),
+        "category": category_zh,
+        "title_en": title_en,
+        "title_zh": title_zh,
+        "question_en": primary["question"],
+        "outcome_label": outcome_for_title or primary["outcome_label"],
+        "probability": round(prob, 4),
+        "probability_pct": round(prob * 100.0, 1),
+        "probability_label": format_probability_pct(prob),
+        "delta_24h_pp": delta_pp,
+        "delta_label": delta_label,
+        "delta_direction": delta_direction,
+        "volume_24hr": round(volume_24hr, 2),
+        "volume_label": format_volume_usd(volume_24hr),
+        "cluster_key": _topic_cluster_key(event),
+        "tags": sorted(extract_tag_slugs(event)),
+    }
+
+
+def select_top_events(
+    candidates: list[dict[str, Any]],
+    *,
+    top_n: int = TOP_N,
+    max_per_cluster: int = 1,
+) -> list[dict[str, Any]]:
+    if not candidates:
+        return []
+    max_vol = max(item["volume_24hr"] for item in candidates)
+    scored: list[dict[str, Any]] = []
+    for item in candidates:
+        copy = dict(item)
+        copy["rank_score"] = compute_rank_score(
+            item["volume_24hr"],
+            item["delta_24h_pp"],
+            item["probability"],
+            max_volume=max_vol,
+        )
+        scored.append(copy)
+
+    scored.sort(
+        key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"]), x["slug"]),
+        reverse=True,
+    )
+
+    selected: list[dict[str, Any]] = []
+    overflow: list[dict[str, Any]] = []
+    cluster_counts: dict[str, int] = {}
+
+    for item in scored:
+        cluster = item["cluster_key"]
+        if cluster_counts.get(cluster, 0) < max_per_cluster:
+            selected.append(item)
+            cluster_counts[cluster] = cluster_counts.get(cluster, 0) + 1
+        else:
+            overflow.append(item)
+        if len(selected) >= top_n:
+            break
+
+    # If strict 1-per-cluster yielded fewer than top_n, backfill from highest-scoring overflow.
+    for item in overflow:
+        if len(selected) >= top_n:
+            break
+        selected.append(item)
+
+    selected.sort(
+        key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"])),
+        reverse=True,
+    )
+    for rank, item in enumerate(selected, start=1):
+        item["rank"] = rank
+    return selected
+
+
+def validate_quality_gate(
+    events: list[dict[str, Any]],
+    *,
+    min_events: int = MIN_VALID_EVENTS,
+    fetched_count: int = 0,
+    domain_matched_count: int = 0,
+    malformed_errors: list[str] | None = None,
+) -> dict[str, Any]:
+    """Fail-closed publication quality gate for tech-pol-odds."""
+    issues: list[str] = []
+    if len(events) < min_events:
+        issues.append(
+            f"Only {len(events)} valid politics/macro/tech events available "
+            f"(minimum required: {min_events}; fetched={fetched_count}, "
+            f"domain_matched={domain_matched_count})"
+        )
+
+    for idx, item in enumerate(events, start=1):
+        prob = parse_finite_float(item.get("probability"))
+        vol = parse_finite_float(item.get("volume_24hr"))
+        delta = parse_finite_float(item.get("delta_24h_pp"))
+        if prob is None or not (0.0 <= prob <= 1.0):
+            issues.append(f"Event #{idx} ({item.get('slug')}) has invalid probability: {item.get('probability')!r}")
+        if vol is None or vol <= 0:
+            issues.append(f"Event #{idx} ({item.get('slug')}) has invalid volume_24hr: {item.get('volume_24hr')!r}")
+        if delta is None or abs(delta) > 100.0:
+            issues.append(f"Event #{idx} ({item.get('slug')}) has invalid delta_24h_pp: {item.get('delta_24h_pp')!r}")
+        if not str(item.get("title_zh") or "").strip():
+            issues.append(f"Event #{idx} ({item.get('slug')}) is missing title_zh")
+
+    if issues:
+        err_tail = ""
+        if malformed_errors:
+            err_tail = f"; malformed_samples={malformed_errors[:3]}"
+        raise RuntimeError("Quality gate failed (fail-closed): " + "; ".join(issues) + err_tail)
+
+    return {
+        "status": "pass",
+        "fetched_count": fetched_count,
+        "domain_matched_count": domain_matched_count,
+        "valid_count": len(events),
+        "minimum_required": min_events,
+        "malformed_skipped": len(malformed_errors or []),
+    }
+
+
+def fetch_raw_events(
+    *,
+    url: str = POLYMARKET_EVENTS_URL,
+    params: dict[str, Any] | None = None,
+    timeout: float = 20.0,
+) -> list[dict[str, Any]]:
+    payload = http_utils.get_json(url, params=params or POLYMARKET_QUERY_PARAMS, timeout=timeout)
+    if not isinstance(payload, list):
+        raise RuntimeError(f"Unexpected Polymarket API payload type: {type(payload).__name__}")
+    return [ev for ev in payload if isinstance(ev, dict)]
+
+
+def build_daily_payload(
+    raw_events: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    source_mode: str = "live",
+) -> dict[str, Any]:
+    """Full single-source-of-truth transform from raw Polymarket events to standardized JSON."""
+    current = (now or datetime.now(CHANNEL_TZ)).astimezone(CHANNEL_TZ)
+    market_date = current.date().isoformat()
+
+    domain_events: list[tuple[dict[str, Any], str]] = []
+    filtered_out = 0
+    for ev in raw_events:
+        keep, category, _reason = classify_event_domain(ev)
+        if keep and category:
+            domain_events.append((ev, category))
+        else:
+            filtered_out += 1
+
+    valid_records: list[dict[str, Any]] = []
+    malformed_errors: list[str] = []
+    for ev, category in domain_events:
+        try:
+            valid_records.append(build_event_record(ev, category))
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            malformed_errors.append(f"{ev.get('slug') or ev.get('id')}: {exc}")
+
+    # Validate before trimming to top_n so <4 valid domain events always fail closed.
+    if len(valid_records) < MIN_VALID_EVENTS:
+        validate_quality_gate(
+            valid_records,
+            min_events=MIN_VALID_EVENTS,
+            fetched_count=len(raw_events),
+            domain_matched_count=len(domain_events),
+            malformed_errors=malformed_errors,
+        )
+
+    top_events = select_top_events(valid_records, top_n=TOP_N, max_per_cluster=1)
+    top_events, llm_polished = maybe_polish_titles_with_llm(top_events)
+
+    quality_gate = validate_quality_gate(
+        top_events,
+        min_events=MIN_VALID_EVENTS,
+        fetched_count=len(raw_events),
+        domain_matched_count=len(domain_events),
+        malformed_errors=malformed_errors,
+    )
+
+    total_top_volume = round(sum(e["volume_24hr"] for e in top_events), 2)
+    biggest_mover = max(top_events, key=lambda e: (abs(e["delta_24h_pp"]), e["volume_24hr"]))
+    hottest_volume = max(top_events, key=lambda e: e["volume_24hr"])
+    lead_event = top_events[0]
+
+    return {
+        "channel": "tech-pol-odds",
+        "channel_name": "科技政经吐槽局",
+        "board_title": "每日政经/科技 · 真金白银概率榜",
+        "market_date": market_date,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": "Polymarket Gamma API",
+        "source_mode": source_mode,
+        "source_disclaimer": "Polymarket 实时预测市场 · 非投资建议",
+        "llm_polished": llm_polished,
+        "summary": {
+            "event_count": len(top_events),
+            "total_volume_24hr": total_top_volume,
+            "total_volume_label": format_volume_usd(total_top_volume),
+            "filtered_out_count": filtered_out,
+            "lead_event_id": lead_event["id"],
+            "biggest_mover_id": biggest_mover["id"],
+            "hottest_volume_id": hottest_volume["id"],
+        },
+        "events": top_events,
+        "quality_gate": quality_gate,
+    }
+
+
+def demo_raw_events() -> list[dict[str, Any]]:
+    """Deterministic offline Polymarket-shaped fixture (including sports traps to verify filtering)."""
+    return [
+        {
+            "id": "demo-sports-nba",
+            "slug": "nba-lal-bos-2026-12-30",
+            "title": "Lakers vs. Celtics",
+            "volume24hr": 4_200_000.0,
+            "tags": [{"slug": "sports"}, {"slug": "nba"}, {"slug": "basketball"}],
+            "markets": [
+                {
+                    "id": "m-nba",
+                    "question": "Lakers vs. Celtics",
+                    "outcomes": '["Lakers", "Celtics"]',
+                    "outcomePrices": '["0.61", "0.39"]',
+                    "oneDayPriceChange": 0.19,
+                    "volume24hr": 2_900_000.0,
+                    "active": True,
+                    "closed": False,
+                }
+            ],
+        },
+        {
+            "id": "demo-fed-jan",
+            "slug": "fed-decision-in-january-2027",
+            "title": "Fed Decision in January?",
+            "volume24hr": 12_400_000.0,
+            "negRisk": True,
+            "tags": [{"slug": "fed"}, {"slug": "fomc"}, {"slug": "economy"}, {"slug": "fed-rates"}],
+            "markets": [
+                {
+                    "id": "m-fed-hold",
+                    "question": "Will there be no change in Fed interest rates after the January meeting?",
+                    "groupItemTitle": "No change",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.74", "0.26"]',
+                    "oneDayPriceChange": 0.08,
+                    "volume24hr": 7_800_000.0,
+                    "active": True,
+                    "closed": False,
+                },
+                {
+                    "id": "m-fed-cut25",
+                    "question": "Will the Fed decrease interest rates by 25 bps after the January meeting?",
+                    "groupItemTitle": "25 bps decrease",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.23", "0.77"]',
+                    "oneDayPriceChange": -0.07,
+                    "volume24hr": 3_400_000.0,
+                    "active": True,
+                    "closed": False,
+                },
+            ],
+        },
+        {
+            "id": "demo-best-ai",
+            "slug": "which-company-has-best-ai-model-2027",
+            "title": "Which company has best AI model end of 2027?",
+            "volume24hr": 5_650_000.0,
+            "negRisk": True,
+            "tags": [{"slug": "tech"}, {"slug": "ai"}, {"slug": "openai"}, {"slug": "anthropic"}],
+            "markets": [
+                {
+                    "id": "m-ai-openai",
+                    "question": "Will OpenAI have the best AI model at the end of 2027?",
+                    "groupItemTitle": "OpenAI",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.62", "0.38"]',
+                    "oneDayPriceChange": 0.14,
+                    "volume24hr": 2_400_000.0,
+                    "active": True,
+                    "closed": False,
+                },
+                {
+                    "id": "m-ai-google",
+                    "question": "Will Google have the best AI model at the end of 2027?",
+                    "groupItemTitle": "Google",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.27", "0.73"]',
+                    "oneDayPriceChange": -0.09,
+                    "volume24hr": 1_800_000.0,
+                    "active": True,
+                    "closed": False,
+                },
+            ],
+        },
+        {
+            "id": "demo-tariff-china",
+            "slug": "us-china-tariff-increase-q1-2027",
+            "title": "Will Trump raise tariffs on China in Q1 2027?",
+            "volume24hr": 3_820_000.0,
+            "tags": [{"slug": "tariffs"}, {"slug": "trade"}, {"slug": "china"}, {"slug": "trump"}],
+            "markets": [
+                {
+                    "id": "m-tariff",
+                    "question": "Will Trump raise tariffs on China in Q1 2027?",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.46", "0.54"]',
+                    "oneDayPriceChange": -0.11,
+                    "volume24hr": 3_820_000.0,
+                    "active": True,
+                    "closed": False,
+                }
+            ],
+        },
+        {
+            "id": "demo-ceasefire-iran",
+            "slug": "us-iran-effective-ceasefire-continues-through",
+            "title": "US-Iran effective ceasefire continues through...?",
+            "volume24hr": 2_450_000.0,
+            "negRisk": False,
+            "tags": [{"slug": "geopolitics"}, {"slug": "iran"}, {"slug": "diplomacy-ceasefire"}],
+            "markets": [
+                {
+                    "id": "m-iran-jan31",
+                    "question": "US x Iran effective ceasefire continues through January 31, 2027?",
+                    "groupItemTitle": "January 31, 2027",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.58", "0.42"]',
+                    "oneDayPriceChange": 0.06,
+                    "volume24hr": 1_310_000.0,
+                    "active": True,
+                    "closed": False,
+                }
+            ],
+        },
+        {
+            "id": "demo-nvidia-cap",
+            "slug": "nvidia-largest-company-by-market-cap-2027",
+            "title": "Will Nvidia be the largest company by market cap in 2027?",
+            "volume24hr": 1_940_000.0,
+            "tags": [{"slug": "tech"}, {"slug": "nvidia"}, {"slug": "stocks"}],
+            "markets": [
+                {
+                    "id": "m-nvda",
+                    "question": "Will Nvidia be the largest company by market cap in 2027?",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.53", "0.47"]',
+                    "oneDayPriceChange": -0.04,
+                    "volume24hr": 1_940_000.0,
+                    "active": True,
+                    "closed": False,
+                }
+            ],
+        },
+        {
+            "id": "demo-tweets-trap",
+            "slug": "elon-musk-of-tweets-december-2026",
+            "title": "Elon Musk # tweets December 28 - December 30, 2026?",
+            "volume24hr": 9_500_000.0,
+            "tags": [{"slug": "pop-culture"}, {"slug": "politics"}, {"slug": "tweets-markets"}],
+            "markets": [
+                {
+                    "id": "m-tweets",
+                    "question": "Will Elon Musk post 100-119 tweets?",
+                    "groupItemTitle": "100-119",
+                    "outcomes": '["Yes", "No"]',
+                    "outcomePrices": '["0.42", "0.58"]',
+                    "oneDayPriceChange": 0.25,
+                    "volume24hr": 4_100_000.0,
+                    "active": True,
+                    "closed": False,
+                }
+            ],
+        },
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Fetch Polymarket politics/macro/tech Top 5 odds.")
+    parser.add_argument(
+        "--output",
+        default=str(DEFAULT_OUTPUT_PATH),
+        help="Path to write standardized latest_data.json.",
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Use deterministic offline demo data instead of querying Polymarket API.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.demo:
+        raw_events = demo_raw_events()
+        source_mode = "demo"
+    else:
+        raw_events = fetch_raw_events()
+        source_mode = "live"
+
+    payload = build_daily_payload(raw_events, source_mode=source_mode)
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    print(
+        f"Wrote {len(payload['events'])} events ({source_mode}) for {payload['market_date']} to {out_path}"
+    )
+    for item in payload["events"]:
+        print(
+            f"  #{item['rank']} [{item['category']}] {item['title_zh']} | "
+            f"{item['probability_label']} ({item['delta_label']}) | 24h {item['volume_label']}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

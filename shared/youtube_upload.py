@@ -645,6 +645,16 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Expected YouTube channel ID (overrides EXPECTED_YOUTUBE_CHANNEL_ID env var).",
     )
+    parser.add_argument(
+        "--category-id",
+        default=None,
+        help="Optional YouTube categoryId override (defaults to upload_video's 27).",
+    )
+    parser.add_argument(
+        "--tags",
+        default=None,
+        help="Optional comma-separated YouTube snippet tags override.",
+    )
     args = parser.parse_args(argv)
 
     data_path = Path(args.data_path)
@@ -716,8 +726,15 @@ def main(argv: list[str] | None = None) -> None:
 
     print(f"Uploading as Shorts-compatible portrait video: {video_path}")
     print(f"Title: {title}")
+    upload_kwargs: dict[str, object] = {}
+    if args.category_id and args.category_id.strip():
+        upload_kwargs["category_id"] = args.category_id.strip()
+    if args.tags and args.tags.strip():
+        parsed_tags = [tag.strip() for tag in args.tags.split(",") if tag.strip()]
+        if parsed_tags:
+            upload_kwargs["tags"] = parsed_tags
     try:
-        video_id = upload_video(youtube, video_path, title, description, privacy)
+        video_id = upload_video(youtube, video_path, title, description, privacy, **upload_kwargs)
     except Exception as exc:
         if _is_definitive_pre_upload_rejection(exc):
             try:

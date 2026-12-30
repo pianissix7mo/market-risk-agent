@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store, http_utils, state_sync, youtube_upload
+from shared import bind_youtube_channel, history_store, http_utils, state_sync, youtube_upload
 
 
 def _completed(
@@ -831,5 +831,157 @@ class HistoryStoreTests(unittest.TestCase):
             self.assertIn("finance:2026-12-30", mr_state["uploads"])
 
 
+class BindYouTubeChannelTests(unittest.TestCase):
+    def test_prefix_and_secret_var_name_derivation(self) -> None:
+        self.assertEqual(
+            bind_youtube_channel.secret_and_var_names("tech-pol-odds"),
+            ("TECH_POL_ODDS", "TECH_POL_ODDS_REFRESH_TOKEN", "TECH_POL_ODDS_CHANNEL_ID"),
+        )
+        self.assertEqual(
+            bind_youtube_channel.secret_and_var_names("tech-pol-odds", prefix_override="custom_ch"),
+            ("CUSTOM_CH", "CUSTOM_CH_REFRESH_TOKEN", "CUSTOM_CH_CHANNEL_ID"),
+        )
+        for bad in ("", "---", "123bad"):
+            with self.assertRaises(ValueError):
+                bind_youtube_channel.derive_prefix(bad)
+
+    def test_load_client_credentials_from_installed_and_web_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "desktop.json"
+            p1.write_text(
+                json.dumps({"installed": {"client_id": "cid-1", "client_secret": "csec-1"}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(bind_youtube_channel.load_client_credentials_from_file(p1), ("cid-1", "csec-1"))
+
+            p2 = Path(tmp) / "web.json"
+            p2.write_text(
+                json.dumps({"web": {"client_id": "cid-2", "client_secret": "csec-2"}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(bind_youtube_channel.load_client_credentials_from_file(p2), ("cid-2", "csec-2"))
+
+    def test_build_auth_url_includes_pkce_offline_consent_select_account_and_scopes(self) -> None:
+        verifier, challenge = bind_youtube_channel.generate_pkce_pair()
+        self.assertTrue(len(verifier) >= 43)
+        self.assertNotEqual(verifier, challenge)
+        url = bind_youtube_channel.build_auth_url(
+            "cid-shared",
+            "http://127.0.0.1:45678/callback",
+            state="st-123",
+            code_challenge=challenge,
+        )
+        self.assertIn("access_type=offline", url)
+        self.assertIn("prompt=consent+select_account", url)
+        self.assertIn("code_challenge_method=S256", url)
+        self.assertIn("youtube.upload", url)
+        self.assertIn("youtube.readonly", url)
+        self.assertIn("state=st-123", url)
+
+    def test_fetch_authenticated_channel_parses_single_channel_and_fails_closed_otherwise(self) -> None:
+        valid_cid = "UC" + "A" * 22
+
+        class _FakeResp:
+            def __init__(self, body: dict):
+                self._raw = json.dumps(body).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        good_payload = {
+            "items": [
+                {"id": valid_cid, "snippet": {"title": "科技政经吐槽局", "customUrl": "@techpolodds"}}
+            ]
+        }
+        with mock.patch.object(bind_youtube_channel, "urlopen", return_value=_FakeResp(good_payload)):
+            info = bind_youtube_channel.fetch_authenticated_channel("tok-123")
+        self.assertEqual(info, {"id": valid_cid, "title": "科技政经吐槽局", "custom_url": "@techpolodds"})
+
+        for bad_payload in ({"items": []}, {"items": [{"id": valid_cid}, {"id": valid_cid}]}):
+            with mock.patch.object(bind_youtube_channel, "urlopen", return_value=_FakeResp(bad_payload)):
+                with self.assertRaisesRegex(RuntimeError, "Expected exactly 1 YouTube channel"):
+                    bind_youtube_channel.fetch_authenticated_channel("tok-123")
+
+    def test_write_to_github_passes_secrets_via_stdin_never_argv(self) -> None:
+        calls: list[tuple[list[str], str | None]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("input")))
+            return _completed(cmd, returncode=0)
+
+        with mock.patch.object(bind_youtube_channel.subprocess, "run", side_effect=fake_run):
+            bind_youtube_channel.write_to_github(
+                repo="owner/repo",
+                secret_name="TECH_POL_ODDS_REFRESH_TOKEN",
+                refresh_token="1//super-secret-refresh-token",
+                var_name="TECH_POL_ODDS_CHANNEL_ID",
+                channel_id="UC" + "B" * 22,
+                shared_client=("shared-cid", "shared-csec"),
+            )
+
+        self.assertEqual(len(calls), 4)
+        for cmd, stdin_val in calls[:3]:
+            self.assertEqual(cmd[:3], ["gh", "secret", "set"])
+            self.assertNotIn("1//super-secret-refresh-token", cmd)
+            self.assertNotIn("shared-csec", cmd)
+            self.assertTrue(stdin_val)
+        self.assertEqual(
+            calls[2],
+            (["gh", "secret", "set", "TECH_POL_ODDS_REFRESH_TOKEN", "--repo", "owner/repo"], "1//super-secret-refresh-token"),
+        )
+        self.assertEqual(
+            calls[3][0],
+            ["gh", "variable", "set", "TECH_POL_ODDS_CHANNEL_ID", "--repo", "owner/repo", "--body", "UC" + "B" * 22],
+        )
+
+    def test_main_confirmation_writes_on_yes_and_aborts_on_no(self) -> None:
+        valid_cid = "UC" + "C" * 22
+        with mock.patch.object(bind_youtube_channel, "ensure_gh_authenticated"):
+            with mock.patch.object(bind_youtube_channel, "resolve_github_repo", return_value="owner/repo"):
+                with mock.patch.object(
+                    bind_youtube_channel,
+                    "wait_for_oauth_callback",
+                    return_value=("auth-code", "http://127.0.0.1:9999/callback", "verifier-1"),
+                ):
+                    with mock.patch.object(
+                        bind_youtube_channel,
+                        "exchange_code_for_tokens",
+                        return_value={"access_token": "acc-1", "refresh_token": "ref-1"},
+                    ):
+                        with mock.patch.object(
+                            bind_youtube_channel,
+                            "fetch_authenticated_channel",
+                            return_value={"id": valid_cid, "title": "科技政经吐槽局", "custom_url": "@tpo"},
+                        ):
+                            with mock.patch.object(bind_youtube_channel, "write_to_github") as write_mock:
+                                rc_cancel = bind_youtube_channel.main(
+                                    ["tech-pol-odds", "--client-id", "cid", "--client-secret", "csec"],
+                                    prompt_input=lambda _p: "n",
+                                )
+                                self.assertEqual(rc_cancel, 1)
+                                write_mock.assert_not_called()
+
+                                rc_ok = bind_youtube_channel.main(
+                                    ["tech-pol-odds", "--client-id", "cid", "--client-secret", "csec"],
+                                    prompt_input=lambda _p: "y",
+                                )
+                                self.assertEqual(rc_ok, 0)
+                                write_mock.assert_called_once_with(
+                                    repo="owner/repo",
+                                    secret_name="TECH_POL_ODDS_REFRESH_TOKEN",
+                                    refresh_token="ref-1",
+                                    var_name="TECH_POL_ODDS_CHANNEL_ID",
+                                    channel_id=valid_cid,
+                                    shared_client=None,
+                                )
+
+
 if __name__ == "__main__":
     unittest.main()
+
