@@ -20,6 +20,11 @@ on:
         type: boolean
         required: false
         default: false
+      anime_atlas_demo:
+        description: "Run Anime Lore Atlas Short in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -40,6 +45,7 @@ jobs:
           SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
           AI_DEMO: ${{ inputs.ai_demo }}
           TECH_POL_ODDS_DEMO: ${{ inputs.tech_pol_odds_demo }}
+          ANIME_ATLAS_DEMO: ${{ inputs.anime_atlas_demo }}
           DISPATCH_STAGGER_SECONDS: "10"
         shell: bash
         run: |
@@ -48,6 +54,7 @@ jobs:
           skip="${SKIP_IF_DELIVERED:-true}"
           ai_demo="${AI_DEMO:-false}"
           tech_pol_odds_demo="${TECH_POL_ODDS_DEMO:-false}"
+          anime_atlas_demo="${ANIME_ATLAS_DEMO:-false}"
           stagger="${DISPATCH_STAGGER_SECONDS:-10}"
 
           dispatched=0
@@ -87,7 +94,13 @@ jobs:
             -f "inputs[demo]=${tech_pol_odds_demo}" \
             -f "inputs[skip_if_delivered]=${skip}"
 
-          # Future channels (4..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
+          # 4. Anime Lore Atlas Studio (daily, Mon-Sun; upload-state deduplicates per Toronto date)
+          echo "Queueing anime-atlas.yml (demo=${anime_atlas_demo}, skip_if_delivered=${skip})..."
+          dispatch_workflow "anime-atlas.yml" \
+            -f "inputs[demo]=${anime_atlas_demo}" \
+            -f "inputs[skip_if_delivered]=${skip}"
+
+          # Future channels (5..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
           # Each dispatch after the first automatically staggers by DISPATCH_STAGGER_SECONDS (10s).
 
           exit "$failed"

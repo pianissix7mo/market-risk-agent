@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 3 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 4 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -43,13 +43,20 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  anime-atlas/                   # 频道 4：Anime Lore Atlas Studio · Today's Top 5 Trending Anime（全英文每日 16 秒 Short）
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
   daily-risk-morning-recovery.yml # 美股频道次日早间补跑（外部触发，文件名禁止改动）
   ai-ranking.yml                 # AI 频道工作流（由 publish-all.yml 触发 + push demo）
   tech-pol-odds.yml              # 科技政经概率榜工作流（仓库级前缀 Secrets/Variables，由 publish-all.yml 每日触发）
-  validate.yml                   # shared、market-risk 与 tech-pol-odds 的 PR/push 离线校验与契约测试
+  anime-atlas.yml                # Anime Lore Atlas Studio 工作流（独立 Environment anime-atlas，由 publish-all.yml 每日触发）
+  validate.yml                   # shared、market-risk、tech-pol-odds 与 anime-atlas 的 PR/push 离线校验与契约测试
 ```
 
 ---
@@ -63,9 +70,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）与 `tech-pol-odds.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml` 与 `tech-pol-odds.yml`；
-  - 各频道独立运行、互不影响；未来接入第 4–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）与 `anime-atlas.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml` 与 `anime-atlas.yml`；
+  - 各频道独立运行、互不影响；未来接入第 5–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -110,13 +117,23 @@ channels/
 
 ---
 
-## 如何新增第 4–9 个频道与一键绑定 YouTube
+## 频道 4：Anime Lore Atlas Studio（Today's Top 5 Trending Anime · 全英文每日动漫热度榜）
+
+位于 `channels/anime-atlas/`，每日通过 AniList 官方公开 GraphQL API（免 API Key）拉取当前在播热门新番（`RELEASING` / `TRENDING_DESC` / `isAdult: false`），过滤成人内容并与 `upload-state` 分支 `history/anime-atlas.json` 中的昨日快照对比，自动计算 24h 排名变化（`▲ +3` / `▼ -2` / `—` / `NEW`），生成全英文 16 秒深夜霓虹紫/靛蓝风格 9:16 Short。
+
+- **独立 Environment 与工作流**：`.github/workflows/anime-atlas.yml` 绑定独立 GitHub Environment `anime-atlas` 与独立 `concurrency.group`（`anime-atlas-short`），支持 `demo` 离线模式，并在 `publish-all.yml` 中配置周一至周日每日派发；上传前强校验 `EXPECTED_YOUTUBE_CHANNEL_ID`，调用 `shared/youtube_upload.py --channel anime-atlas` 写入 `state/anime-atlas.json`。
+- **历史快照对比**：通过 `shared/history_store.py` 读写 `upload-state` 分支的 `history/anime-atlas.json`（保留 30 天 TTL 快照），确保当天重跑仍严格与前一日快照对比。
+- **音频回退**：优先加载 `shared/assets/audio/anime_atlas_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3` 并打印 warning。
+
+---
+
+## 如何新增第 5–9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
    - 媒体编码与校验：`from shared import video_utils`（共享 BT.709 编码、`assert_faststart`、`shared/assets/audio/` 与 `shared/assets/fonts/`）。
    - YouTube 上传与防重：调用 `python -u shared/youtube_upload.py --channel <new-channel> --data-path ... --media-dir ...`，账本自动隔离在 `upload-state` 分支的 `state/<new-channel>.json`，互不冲突。
-3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group` 与 `workflow_dispatch`，复用仓库级 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，并引用频道专属前缀 `secrets.<PREFIX>_REFRESH_TOKEN` 与 `vars.<PREFIX>_CHANNEL_ID`，再把文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
+3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group` 与 `workflow_dispatch`，复用仓库级 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，并引用频道专属凭据（独立 Environment 或前缀 `secrets.<PREFIX>_REFRESH_TOKEN` / `vars.<PREFIX>_CHANNEL_ID`），再把文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
 4. **本地一键授权写入 GitHub（零额外依赖）**：
    ```bash
    # 在本机（已执行 gh auth login）一键完成浏览器授权、核对频道名与 Channel ID，并自动写入 GitHub
@@ -162,4 +179,17 @@ PYTHONPATH=".:channels/tech-pol-odds" python channels/tech-pol-odds/fetch_data.p
 PYTHONPATH=".:channels/tech-pol-odds" python channels/tech-pol-odds/generate_short.py \
   --input channels/tech-pol-odds/output/latest_data.json \
   --output-dir channels/tech-pol-odds/output/media
+```
+
+### Anime Lore Atlas Studio 频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/anime-atlas/requirements.txt
+PYTHONPATH=".:channels/anime-atlas" python -m unittest discover -s channels/anime-atlas/tests -v
+
+# 离线 Demo 或真实 AniList 抓取并渲染全英文 16 秒 Short
+PYTHONPATH=".:channels/anime-atlas" python channels/anime-atlas/fetch_data.py --demo
+PYTHONPATH=".:channels/anime-atlas" python channels/anime-atlas/generate_short.py \
+  --input channels/anime-atlas/output/latest_data.json \
+  --output-dir channels/anime-atlas/output/media
 ```

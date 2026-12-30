@@ -7,9 +7,11 @@ on:
       - "shared/**"
       - "channels/market-risk/**"
       - "channels/tech-pol-odds/**"
+      - "channels/anime-atlas/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
+      - ".github/workflows/anime-atlas.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
   push:
@@ -18,9 +20,11 @@ on:
       - "shared/**"
       - "channels/market-risk/**"
       - "channels/tech-pol-odds/**"
+      - "channels/anime-atlas/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
+      - ".github/workflows/anime-atlas.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
 
@@ -56,7 +60,9 @@ jobs:
             channels/market-risk/generate_media.py \
             channels/market-risk/generate_daily_short.py \
             channels/tech-pol-odds/fetch_data.py \
-            channels/tech-pol-odds/generate_short.py
+            channels/tech-pol-odds/generate_short.py \
+            channels/anime-atlas/fetch_data.py \
+            channels/anime-atlas/generate_short.py
 
       - name: Run offline unit tests
         run: |
@@ -66,6 +72,8 @@ jobs:
             python -m unittest discover -s channels/market-risk/tests -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/tech-pol-odds" \
             python -m unittest discover -s channels/tech-pol-odds/tests -v
+          PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/anime-atlas" \
+            python -m unittest discover -s channels/anime-atlas/tests -v
 
       - name: Run lightweight upstream invariants
         env:

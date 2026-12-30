@@ -1,0 +1,1141 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Driven by window.DATA from generate_short.view_model(). seek(t) freezes every CSS animation at second t. -->
+<style>
+@font-face {
+  font-family: Smiley;
+  src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
+}
+:root {
+  --bg: #070615;
+  --bg-grad:
+    radial-gradient(circle at 84% 12%, rgba(236, 72, 153, 0.24), transparent 40%),
+    radial-gradient(circle at 14% 34%, rgba(99, 102, 241, 0.26), transparent 46%),
+    radial-gradient(circle at 76% 78%, rgba(139, 92, 246, 0.24), transparent 48%),
+    radial-gradient(circle at 22% 90%, rgba(34, 211, 238, 0.14), transparent 42%),
+    linear-gradient(170deg, #070615 0%, #0d0a26 52%, #08071b 100%);
+  --card: rgba(18, 15, 44, 0.88);
+  --card-hi: rgba(28, 20, 64, 0.94);
+  --line: rgba(167, 139, 250, 0.24);
+  --line-bright: rgba(192, 132, 252, 0.56);
+  --violet: #a855f7;
+  --indigo: #6366f1;
+  --magenta: #f43f97;
+  --cyan: #22d3ee;
+  --gold: #fbbf24;
+  --up: #34f5a5;
+  --up-bg: rgba(52, 245, 165, 0.15);
+  --up-bd: rgba(52, 245, 165, 0.58);
+  --down: #ff5c8a;
+  --down-bg: rgba(255, 92, 138, 0.16);
+  --down-bd: rgba(255, 92, 138, 0.58);
+  --flat: #a5b4fc;
+  --flat-bg: rgba(165, 180, 252, 0.14);
+  --flat-bd: rgba(165, 180, 252, 0.36);
+  --new: #22d3ee;
+  --new-bg: rgba(34, 211, 238, 0.17);
+  --new-bd: rgba(34, 211, 238, 0.68);
+  --ink: #f8f7ff;
+  --lavender: #c7c2f0;
+  --muted: #9b95cc;
+  --dim: #6f699e;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: var(--bg);
+}
+body {
+  font-family: "Liberation Sans", "DejaVu Sans", "Noto Sans CJK JP", sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.disp {
+  font-family: Smiley, "Liberation Sans", "DejaVu Sans", sans-serif;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--bg-grad);
+}
+/* Cyber anime starfield & subtle diagonal speedlines (distinct from financial grids) */
+.cyber-bg {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.22) 1.5px, transparent 1.5px),
+    radial-gradient(rgba(192, 132, 252, 0.20) 1.5px, transparent 1.5px),
+    repeating-linear-gradient(
+      -24deg,
+      rgba(139, 92, 246, 0.032) 0px,
+      rgba(139, 92, 246, 0.032) 2px,
+      transparent 2px,
+      transparent 44px
+    );
+  background-size: 130px 130px, 190px 190px, 100% 100%;
+  background-position: 0 0, 65px 48px, 0 0;
+  pointer-events: none;
+}
+.neon-orb-a {
+  position: absolute;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  right: -180px;
+  top: 120px;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.22), transparent 68%);
+  pointer-events: none;
+}
+.neon-orb-b {
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  left: -170px;
+  bottom: 240px;
+  background: radial-gradient(circle, rgba(79, 70, 229, 0.26), transparent 68%);
+  pointer-events: none;
+}
+.top-stripe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 10px;
+  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 38%, var(--magenta) 72%, var(--cyan) 100%);
+  box-shadow: 0 0 24px rgba(168, 85, 247, 0.75);
+}
+.abs { position: absolute; white-space: nowrap; }
+
+/* Masthead & Footer inside Shorts-safe bounds */
+.head {
+  left: 48px;
+  top: 120px;
+  width: 964px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.92), rgba(244, 63, 151, 0.92));
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  box-shadow: 0 0 20px rgba(244, 63, 151, 0.45);
+}
+.live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 10px #fff;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.brand-name {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: var(--ink);
+  text-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+}
+.date-pill {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--cyan);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.12);
+  border: 1.5px solid rgba(34, 211, 238, 0.46);
+  letter-spacing: 1px;
+}
+.foot-bar {
+  left: 48px;
+  top: 1456px;
+  width: 964px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(167, 139, 250, 0.24);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.6px;
+}
+.foot-accent {
+  color: #d8b4fe;
+  font-weight: 700;
+}
+.ticker-wrap {
+  position: absolute;
+  left: 0;
+  top: 1576px;
+  width: 1080px;
+  height: 86px;
+  background: linear-gradient(90deg, rgba(79, 70, 229, 0.22), rgba(168, 85, 247, 0.24), rgba(244, 63, 151, 0.20));
+  border-top: 2px solid rgba(192, 132, 252, 0.48);
+  border-bottom: 2px solid rgba(34, 211, 238, 0.34);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker {
+  white-space: nowrap;
+  font-size: 38px;
+  color: rgba(216, 180, 254, 0.72);
+  letter-spacing: 3px;
+  animation: ticker 16s linear both;
+}
+
+/* Common Neon Pills & Badges */
+.ep-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 14px;
+  border-radius: 8px;
+  background: rgba(99, 102, 241, 0.28);
+  border: 1.5px solid rgba(129, 140, 248, 0.62);
+  color: #e0e7ff;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+.genre-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 14px;
+  border-radius: 8px;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.36);
+  color: #e9d5ff;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+.score-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.20), rgba(168, 85, 247, 0.20));
+  border: 1.5px solid rgba(251, 191, 36, 0.56);
+  color: #fde68a;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.16);
+}
+.delta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-weight: 800;
+  border: 2px solid transparent;
+  letter-spacing: 0.6px;
+}
+.delta.up {
+  color: var(--up);
+  background: var(--up-bg);
+  border-color: var(--up-bd);
+  box-shadow: 0 0 20px rgba(52, 245, 165, 0.24);
+}
+.delta.down {
+  color: var(--down);
+  background: var(--down-bg);
+  border-color: var(--down-bd);
+  box-shadow: 0 0 20px rgba(255, 92, 138, 0.22);
+}
+.delta.flat {
+  color: var(--flat);
+  background: var(--flat-bg);
+  border-color: var(--flat-bd);
+}
+.delta.new {
+  color: var(--new);
+  background: var(--new-bg);
+  border-color: var(--new-bd);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.34);
+}
+
+/* Cover Thumbnail Framing */
+.cover-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 2.5px solid var(--accent, var(--violet));
+  background: #130e2e;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.55),
+    0 0 22px color-mix(in srgb, var(--accent, #a855f7) 42%, transparent);
+  flex: none;
+}
+.cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Scene 1: #1 Spotlight */
+.eyebrow {
+  left: 48px;
+  top: 202px;
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--cyan);
+  letter-spacing: 2.5px;
+}
+.hero-title {
+  left: 48px;
+  top: 244px;
+  font-size: 76px;
+  line-height: 1.06;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+  text-shadow: 0 0 28px rgba(168, 85, 247, 0.52);
+}
+.hero-card {
+  position: absolute;
+  left: 48px;
+  top: 346px;
+  width: 964px;
+  height: 748px;
+  border-radius: 28px;
+  background: linear-gradient(155deg, rgba(32, 22, 74, 0.94) 0%, rgba(14, 11, 36, 0.94) 76%);
+  border: 2px solid rgba(192, 132, 252, 0.48);
+  padding: 30px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.62),
+    0 0 40px rgba(139, 92, 246, 0.22);
+}
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.crown-pill {
+  padding: 8px 20px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--magenta), var(--violet));
+  color: #fff;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  box-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
+}
+.hero-delta-pill {
+  padding: 8px 22px;
+  font-size: 32px;
+}
+.hero-split {
+  display: flex;
+  align-items: stretch;
+  gap: 32px;
+  height: 468px;
+}
+.hero-poster {
+  width: 318px;
+  height: 468px;
+  border-radius: 20px;
+}
+.hero-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+.hero-rank-row {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+.hero-rank-glow {
+  font-size: 112px;
+  line-height: 0.92;
+  color: #fff;
+  text-shadow:
+    0 0 18px rgba(244, 63, 151, 0.92),
+    0 0 42px rgba(168, 85, 247, 0.85);
+}
+.hero-rank-sub {
+  font-size: 24px;
+  font-weight: 800;
+  color: #e9d5ff;
+  letter-spacing: 2px;
+}
+.hero-anime-name {
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1.16;
+  color: #fff;
+  white-space: nowrap;
+}
+.hero-meta-pills {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hero-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.hero-stat-box {
+  border-radius: 18px;
+  background: rgba(11, 9, 28, 0.78);
+  border: 1.5px solid rgba(167, 139, 250, 0.30);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hero-stat-label {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 1.4px;
+}
+.hero-score-val {
+  font-size: 56px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 22px rgba(251, 191, 36, 0.40);
+}
+.hero-heat-val {
+  font-size: 56px;
+  line-height: 1;
+  color: var(--cyan);
+  text-shadow: 0 0 22px rgba(34, 211, 238, 0.42);
+}
+.hero-foot-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hero-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 23px;
+  font-weight: 700;
+  color: var(--lavender);
+}
+.track {
+  position: relative;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(192, 132, 252, 0.24);
+}
+.track-lg { height: 22px; }
+.track-sm { height: 12px; }
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+.fill-neon {
+  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 46%, var(--magenta) 82%, var(--cyan) 100%);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.72);
+}
+.fill-violet {
+  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 60%, var(--cyan) 100%);
+  box-shadow: 0 0 14px rgba(99, 102, 241, 0.55);
+}
+
+.pulse-grid {
+  position: absolute;
+  left: 48px;
+  top: 1122px;
+  width: 964px;
+  height: 300px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.pulse-box {
+  border-radius: 22px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.pulse-label {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 1.6px;
+}
+.pulse-body {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.mini-cover {
+  width: 92px;
+  height: 134px;
+  border-radius: 12px;
+}
+.pulse-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pulse-big-delta {
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 800;
+}
+.pulse-big-score {
+  font-size: 62px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 20px rgba(251, 191, 36, 0.35);
+}
+.pulse-anime {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pulse-sub-meta {
+  font-size: 22px;
+  color: var(--lavender);
+  white-space: nowrap;
+}
+
+/* Scene 2: Full Top 5 Board */
+.board-title {
+  left: 48px;
+  top: 196px;
+  font-size: 68px;
+  line-height: 1.06;
+  color: var(--ink);
+  text-shadow: 0 0 26px rgba(168, 85, 247, 0.50);
+}
+.board-sub {
+  left: 48px;
+  top: 274px;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--lavender);
+  letter-spacing: 1.2px;
+}
+.board-list {
+  position: absolute;
+  left: 48px;
+  top: 326px;
+  width: 964px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.row-card {
+  height: 204px;
+  border-radius: 22px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+.row-card.top-rank {
+  background: linear-gradient(135deg, rgba(46, 22, 88, 0.94) 0%, rgba(21, 16, 52, 0.94) 72%);
+  border: 2px solid rgba(244, 63, 151, 0.62);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.52),
+    0 0 28px rgba(244, 63, 151, 0.22);
+}
+.rank-col {
+  width: 82px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.rank-glow {
+  font-size: 66px;
+  line-height: 1;
+  color: #e9d5ff;
+  text-shadow:
+    0 0 14px rgba(139, 92, 246, 0.88),
+    0 0 30px rgba(99, 102, 241, 0.62);
+}
+.row-card.top-rank .rank-glow {
+  color: #fff;
+  text-shadow:
+    0 0 16px rgba(244, 63, 151, 0.95),
+    0 0 34px rgba(251, 191, 36, 0.72);
+}
+.row-cover {
+  width: 116px;
+  height: 166px;
+  border-radius: 14px;
+}
+.row-mid {
+  flex: 1;
+  min-width: 0;
+  height: 162px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.row-title {
+  font-size: 36px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.row-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.row-heat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row-heat-track {
+  flex: 1;
+}
+.row-heat-text {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--cyan);
+  flex: none;
+}
+.row-right {
+  width: 186px;
+  height: 162px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.row-score {
+  width: 172px;
+  height: 62px;
+  font-size: 34px;
+}
+.row-delta {
+  width: 172px;
+  height: 64px;
+  font-size: 32px;
+}
+
+/* Scene 3: Movers & CTA */
+.focus-eyebrow {
+  left: 48px;
+  top: 202px;
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--magenta);
+  letter-spacing: 2.5px;
+}
+.focus-title {
+  left: 48px;
+  top: 244px;
+  font-size: 70px;
+  line-height: 1.06;
+  color: var(--ink);
+  text-shadow: 0 0 26px rgba(168, 85, 247, 0.50);
+}
+.focus-stack {
+  position: absolute;
+  left: 48px;
+  top: 344px;
+  width: 964px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.focus-card {
+  border-radius: 24px;
+  background: var(--card);
+  border: 2px solid var(--line);
+  padding: 26px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.50);
+}
+.focus-card.mover {
+  height: 416px;
+  border-color: rgba(34, 211, 238, 0.48);
+  background: linear-gradient(150deg, rgba(24, 22, 68, 0.94) 0%, rgba(13, 12, 38, 0.94) 72%);
+}
+.focus-card.rated {
+  height: 368px;
+  border-color: rgba(251, 191, 36, 0.46);
+  background: linear-gradient(150deg, rgba(35, 22, 66, 0.94) 0%, rgba(15, 12, 38, 0.94) 72%);
+}
+.focus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.focus-tag-cyan {
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--indigo), var(--cyan));
+  color: #060614;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.focus-tag-gold {
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  color: #090617;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.focus-body {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.focus-cover-lg {
+  width: 176px;
+  height: 256px;
+  border-radius: 16px;
+}
+.focus-cover-md {
+  width: 150px;
+  height: 218px;
+  border-radius: 16px;
+}
+.focus-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.focus-anime-title {
+  font-size: 44px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.focus-metric-row {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.focus-big-delta {
+  padding: 12px 26px;
+  font-size: 74px;
+  line-height: 1;
+}
+.focus-big-score {
+  font-size: 86px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 28px rgba(251, 191, 36, 0.45);
+}
+.focus-meta-line {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--lavender);
+  white-space: nowrap;
+}
+.focus-meta-line b {
+  color: #fff;
+}
+.cta-box {
+  height: 212px;
+  border-radius: 24px;
+  background: linear-gradient(110deg, rgba(99, 102, 241, 0.34), rgba(168, 85, 247, 0.34), rgba(244, 63, 151, 0.30));
+  border: 2px solid rgba(192, 132, 252, 0.62);
+  padding: 30px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 0 34px rgba(168, 85, 247, 0.25);
+}
+.cta-main {
+  font-size: 48px;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
+}
+.cta-sub {
+  font-size: 29px;
+  font-weight: 700;
+  color: #e0e7ff;
+  white-space: nowrap;
+}
+
+/* Animations */
+.up { animation: up .55s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.pop { animation: pop .48s cubic-bezier(.22, 1.35, .45, 1) both; animation-delay: var(--d, 0s); }
+.slam { animation: slam .50s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.grow { animation: grow .85s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-1600px); } }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+@keyframes up { from { opacity: 0; transform: translateY(42px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.65); } to { opacity: 1; transform: scale(1); } }
+@keyframes slam { from { opacity: 0; transform: translateX(-90px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+</style>
+<body>
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[ch]));
+
+const deltaColor = dir => ({
+  up: 'var(--up)',
+  down: 'var(--down)',
+  new: 'var(--new)',
+  flat: 'var(--flat)',
+}[dir] || 'var(--flat)');
+
+function heatPct(trending, maxTrending) {
+  const ratio = maxTrending > 0 ? (Number(trending) / Number(maxTrending)) * 100 : 50;
+  return Math.max(18, Math.min(100, ratio)).toFixed(1);
+}
+
+function moverTagLabel(item) {
+  if (item.delta_direction === 'up') return 'BIGGEST 24H CLIMBER';
+  if (item.delta_direction === 'new') return 'HOTTEST NEW ENTRY';
+  return '24H RANK RADAR';
+}
+
+function shell(inner) {
+  const tickerLine = '★ TODAY\'S TOP 5 TRENDING ANIME · ANILIST LIVE CHART · ANIME LORE ATLAS STUDIO · '.repeat(4);
+  return `<section class="scene">
+    <div class="cyber-bg"></div>
+    <div class="neon-orb-a"></div>
+    <div class="neon-orb-b"></div>
+    <div class="top-stripe"></div>
+    <div class="abs head">
+      <div class="brand-row">
+        <span class="live-pill" data-t><span class="live-dot"></span>ANILIST LIVE</span>
+        <span class="brand-name disp" data-t data-fit="440">${esc(D.brand_short)}</span>
+      </div>
+      <span class="date-pill" data-t>${esc(D.date_label)}</span>
+    </div>
+    ${inner}
+    <div class="abs foot-bar">
+      <span data-t data-fit="650">${esc(D.source_disclaimer)}</span>
+      <span class="foot-accent" data-t>TOP ${D.anime.length} AIRING</span>
+    </div>
+    <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
+  </section>`;
+}
+
+function compactTitle(s, maxLen = 28) {
+  const text = String(s ?? '').trim();
+  if (text.length <= maxLen) return text;
+  let cut = text.slice(0, maxLen - 1).replace(/[\s:;,\-—/|]+$/, '');
+  const space = cut.lastIndexOf(' ');
+  if (space > Math.floor(maxLen / 2)) {
+    cut = cut.slice(0, space).replace(/[\s:;,\-—/|]+$/, '');
+  }
+  return `${cut}…`;
+}
+
+function sceneSpotlight() {
+  const lead = D.lead;
+  const mover = D.biggest_mover;
+  const rated = D.highest_rated;
+  const scorePct = lead.average_score ? Math.max(15, Math.min(100, lead.average_score)) : 75;
+  return shell(`
+    <div class="abs eyebrow slam" data-t data-fit="940">DAILY ANIME CHART · CURRENTLY AIRING</div>
+    <div class="abs hero-title disp slam" style="--d:.08s" data-t data-fit="950">TODAY'S TOP 5 TRENDING ANIME</div>
+
+    <div class="hero-card up" style="--d:.16s">
+      <div class="hero-top-row">
+        <div class="brand-row">
+          <span class="crown-pill" data-t>#1 TRENDING TODAY</span>
+          <span class="ep-pill" data-t>${esc(lead.episode_label)}</span>
+        </div>
+        <span class="delta ${esc(lead.delta_direction)} hero-delta-pill pop" style="--d:.26s" data-t>24H ${esc(lead.delta_label)}</span>
+      </div>
+
+      <div class="hero-split">
+        <div class="cover-frame hero-poster pop" style="--d:.20s;--accent:${esc(lead.accent_color)}">
+          <img class="cover-img" src="${esc(lead.cover_src)}" alt="${esc(lead.title)}">
+        </div>
+        <div class="hero-info">
+          <div class="hero-rank-row">
+            <span class="hero-rank-glow disp pop" style="--d:.24s" data-t>#01</span>
+            <span class="hero-rank-sub" data-t>AIRING SPOTLIGHT</span>
+          </div>
+          <div class="hero-anime-name" data-t data-fit="540">${esc(lead.short_title)}</div>
+          <div class="hero-meta-pills">
+            <span class="genre-pill" data-t data-fit="380">${esc(lead.genre_label)}</span>
+          </div>
+          <div class="hero-stat-grid">
+            <div class="hero-stat-box pop" style="--d:.32s">
+              <div class="hero-stat-label" data-t>ANILIST SCORE</div>
+              <div class="hero-score-val disp" data-t data-fit="210">★ ${esc(lead.score_label)}</div>
+            </div>
+            <div class="hero-stat-box pop" style="--d:.38s">
+              <div class="hero-stat-label" data-t>TRENDING HEAT</div>
+              <div class="hero-heat-val disp" data-t data-fit="210">${esc(lead.trending_label)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-foot-bar">
+        <div class="hero-bar-labels">
+          <span data-t>COMMUNITY SCORE METER</span>
+          <span data-t>${esc(lead.popularity_label)} FANS TRACKING</span>
+        </div>
+        <div class="track track-lg">
+          <div class="fill fill-neon grow" style="--d:.36s;width:${scorePct}%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pulse-grid">
+      <div class="pulse-box up" style="--d:.46s">
+        <div class="pulse-label" data-t>${esc(moverTagLabel(mover))}</div>
+        <div class="pulse-body">
+          <div class="cover-frame mini-cover" style="--accent:${esc(mover.accent_color)}">
+            <img class="cover-img" src="${esc(mover.cover_src)}" alt="${esc(mover.title)}">
+          </div>
+          <div class="pulse-right">
+            <div class="pulse-big-delta disp" style="color:${deltaColor(mover.delta_direction)}" data-t data-fit="290">${esc(mover.delta_label)}</div>
+            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(mover.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="290">NOW #0${mover.rank} · ${esc(mover.episode_label)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pulse-box up" style="--d:.54s">
+        <div class="pulse-label" data-t>HIGHEST RATED IN TOP 5</div>
+        <div class="pulse-body">
+          <div class="cover-frame mini-cover" style="--accent:${esc(rated.accent_color)}">
+            <img class="cover-img" src="${esc(rated.cover_src)}" alt="${esc(rated.title)}">
+          </div>
+          <div class="pulse-right">
+            <div class="pulse-big-score disp" data-t data-fit="290">★ ${esc(rated.score_label)}</div>
+            <div class="pulse-anime" data-t data-fit="290">${esc(compactTitle(rated.short_title, 26))}</div>
+            <div class="pulse-sub-meta" data-t data-fit="290">RANK #0${rated.rank} · ${esc(rated.episode_label)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneLeaderboard() {
+  const maxTrend = Math.max(...D.anime.map(a => Number(a.trending) || 1), 1);
+  const rows = D.anime.map((item, idx) => {
+    const isTop = idx === 0;
+    const cardDelay = (0.08 + idx * 0.13).toFixed(2);
+    const barDelay = (0.42 + idx * 0.13).toFixed(2);
+    const rankStr = String(item.rank).padStart(2, '0');
+    return `<div class="row-card ${isTop ? 'top-rank' : ''} up" style="--d:${cardDelay}s">
+      <div class="rank-col">
+        <div class="rank-glow disp" data-t>${rankStr}</div>
+      </div>
+      <div class="cover-frame row-cover" style="--accent:${esc(item.accent_color)}">
+        <img class="cover-img" src="${esc(item.cover_src)}" alt="${esc(item.title)}">
+      </div>
+      <div class="row-mid">
+        <div class="row-title" data-t data-fit="460">${esc(item.short_title)}</div>
+        <div class="row-pills">
+          <span class="ep-pill" data-t>${esc(item.episode_label)}</span>
+          <span class="genre-pill" data-t data-fit="280">${esc(item.genre_label)}</span>
+        </div>
+        <div class="row-heat-row">
+          <div class="row-heat-track">
+            <div class="track track-sm">
+              <div class="fill ${isTop ? 'fill-neon' : 'fill-violet'} grow" style="--d:${barDelay}s;width:${heatPct(item.trending, maxTrend)}%"></div>
+            </div>
+          </div>
+          <span class="row-heat-text" data-t>HEAT ${esc(item.trending_label)}</span>
+        </div>
+      </div>
+      <div class="row-right">
+        <div class="score-pill row-score pop" style="--d:${barDelay}s" data-t data-fit="154">★ ${esc(item.score_label)}</div>
+        <div class="delta ${esc(item.delta_direction)} row-delta pop" style="--d:${barDelay}s" data-t data-fit="154">${esc(item.delta_label)}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="abs board-title disp slam" data-t data-fit="950">TODAY'S TOP 5 TRENDING ANIME</div>
+    <div class="abs board-sub up" style="--d:.08s" data-t data-fit="950">24H RANK DELTA · ANILIST SCORE · LATEST EPISODE</div>
+    <div class="board-list">${rows}</div>
+  `);
+}
+
+function sceneMovers() {
+  const mover = D.biggest_mover;
+  const rated = D.highest_rated;
+  return shell(`
+    <div class="abs focus-eyebrow slam" data-t>24H RANK RADAR · MOMENTUM CHECK</div>
+    <div class="abs focus-title disp slam" style="--d:.08s" data-t data-fit="950">WHO'S SURGING TODAY?</div>
+
+    <div class="focus-stack">
+      <div class="focus-card mover up" style="--d:.16s">
+        <div class="focus-head">
+          <span class="focus-tag-cyan" data-t>${esc(moverTagLabel(mover))}</span>
+          <div class="brand-row">
+            <span class="ep-pill" data-t>${esc(mover.episode_label)}</span>
+            <span class="genre-pill" data-t>RANK #0${mover.rank}</span>
+          </div>
+        </div>
+        <div class="focus-body">
+          <div class="cover-frame focus-cover-lg" style="--accent:${esc(mover.accent_color)}">
+            <img class="cover-img" src="${esc(mover.cover_src)}" alt="${esc(mover.title)}">
+          </div>
+          <div class="focus-info">
+            <div class="focus-anime-title" data-t data-fit="650">${esc(mover.short_title)}</div>
+            <div class="focus-metric-row">
+              <div class="delta ${esc(mover.delta_direction)} focus-big-delta disp pop" style="--d:.30s" data-t data-fit="320">${esc(mover.delta_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="300">Score <b>★ ${esc(mover.score_label)}</b></div>
+            </div>
+            <div class="focus-meta-line" data-t data-fit="650">${esc(mover.genre_label)} · Heat <b>${esc(mover.trending_label)}</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="focus-card rated up" style="--d:.34s">
+        <div class="focus-head">
+          <span class="focus-tag-gold" data-t>TOP RATED IN TODAY'S TOP 5</span>
+          <div class="brand-row">
+            <span class="ep-pill" data-t>${esc(rated.episode_label)}</span>
+            <span class="genre-pill" data-t>RANK #0${rated.rank}</span>
+          </div>
+        </div>
+        <div class="focus-body">
+          <div class="cover-frame focus-cover-md" style="--accent:${esc(rated.accent_color)}">
+            <img class="cover-img" src="${esc(rated.cover_src)}" alt="${esc(rated.title)}">
+          </div>
+          <div class="focus-info">
+            <div class="focus-anime-title" data-t data-fit="680">${esc(rated.short_title)}</div>
+            <div class="focus-metric-row">
+              <div class="focus-big-score disp pop" style="--d:.44s" data-t data-fit="320">★ ${esc(rated.score_label)}</div>
+              <div class="focus-meta-line" data-t data-fit="330"><b>${esc(rated.popularity_label)}</b> fans · 24h ${esc(rated.delta_label)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cta-box up" style="--d:.52s">
+        <div class="cta-main disp" data-t data-fit="880">WHICH ANIME IS YOUR #1 THIS SEASON?</div>
+        <div class="cta-sub" data-t data-fit="880">Drop your pick in the comments · Daily Top 5 updates every day!</div>
+      </div>
+    </div>
+  `);
+}
+
+document.body.innerHTML = sceneSpotlight() + sceneLeaderboard() + sceneMovers();
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    const isContinuous = a.effect.target.closest('.ticker') || a.effect.target.classList.contains('live-dot');
+    a.currentTime = (isContinuous ? t : Math.max(0, t - start)) * 1000;
+  });
+};
+
+// Shrink [data-fit] text into its slot, then verify Shorts-safe bounds and zero overlaps.
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  const problems = [];
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const limit = Number(e.dataset.fit);
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().width;
+    };
+    while (measure() > limit && size > 14) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+    const finalWidth = measure();
+    if (finalWidth > limit + 4) {
+      problems.push(`text "${e.textContent.trim().slice(0, 20)}" exceeds fit limit (${Math.round(finalWidth)} > ${limit})`);
+    }
+  });
+  const imgs = [...document.querySelectorAll('img.cover-img')];
+  imgs.forEach((img, idx) => {
+    if (!img.complete || img.naturalWidth <= 0) {
+      problems.push(`cover image #${idx + 1} failed to load (${img.alt})`);
+    }
+  });
+  scenes.forEach((scene, k) => {
+    scene.style.visibility = 'visible';
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const r = range.getBoundingClientRect();
+      const trim = r.height * 0.10;
+      return {
+        name: e.textContent.trim().slice(0, 20),
+        l: r.left,
+        r: r.right,
+        t: r.top + trim,
+        b: r.bottom - trim,
+      };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+        problems.push(
+          `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
+        );
+      }
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
+          problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+        }
+      });
+    });
+  });
+  window.seek(0);
+  return problems;
+};
+</script>
