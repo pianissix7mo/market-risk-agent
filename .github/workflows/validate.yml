@@ -9,11 +9,13 @@ on:
       - "channels/tech-pol-odds/**"
       - "channels/anime-atlas/**"
       - "channels/space-archive/**"
+      - "channels/world-anomalies/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
       - ".github/workflows/anime-atlas.yml"
       - ".github/workflows/space-archive.yml"
+      - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
   push:
@@ -24,11 +26,13 @@ on:
       - "channels/tech-pol-odds/**"
       - "channels/anime-atlas/**"
       - "channels/space-archive/**"
+      - "channels/world-anomalies/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
       - ".github/workflows/anime-atlas.yml"
       - ".github/workflows/space-archive.yml"
+      - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
 
@@ -68,7 +72,9 @@ jobs:
             channels/anime-atlas/fetch_data.py \
             channels/anime-atlas/generate_short.py \
             channels/space-archive/fetch_data.py \
-            channels/space-archive/generate_short.py
+            channels/space-archive/generate_short.py \
+            channels/world-anomalies/fetch_data.py \
+            channels/world-anomalies/generate_short.py
 
       - name: Ensure ffmpeg for offline media tests
         run: |
@@ -89,6 +95,8 @@ jobs:
             python -m unittest discover -s channels/anime-atlas/tests -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/space-archive" \
             python -m unittest discover -s channels/space-archive/tests -v
+          PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/world-anomalies" \
+            python -m unittest discover -s channels/world-anomalies/tests -v
 
       - name: Run lightweight upstream invariants
         env:

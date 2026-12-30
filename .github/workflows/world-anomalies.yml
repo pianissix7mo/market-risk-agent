@@ -1,0 +1,204 @@
+name: Daily World Anomalies Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "Use synthetic offline USGS/EONET anomaly fixture and skip YouTube upload"
+        type: boolean
+        required: false
+        default: false
+      skip_if_delivered:
+        description: "Skip if World Anomalies Short was already confirmed in upload-state for today"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: world-anomalies-short
+  cancel-in-progress: false
+
+jobs:
+  generate-short:
+    environment: world-anomalies
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: channels/world-anomalies/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r channels/world-anomalies/requirements.txt
+
+      - name: Add Monorepo paths to PYTHONPATH
+        run: echo "PYTHONPATH=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/world-anomalies" >> "$GITHUB_ENV"
+
+      - name: Validate Python sources
+        run: |
+          python -m py_compile \
+            shared/state_sync.py \
+            shared/http_utils.py \
+            shared/video_utils.py \
+            shared/youtube_upload.py \
+            channels/world-anomalies/fetch_data.py \
+            channels/world-anomalies/generate_short.py
+
+      - name: Fetch 24h global anomaly telemetry (USGS GeoJSON + NASA EONET v3)
+        env:
+          DEMO_MODE: ${{ inputs.demo }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$DEMO_MODE" = "true" ]; then
+            python -u channels/world-anomalies/fetch_data.py --demo
+          else
+            python -u channels/world-anomalies/fetch_data.py
+          fi
+
+      - name: Validate latest_data.json and quality gate
+        run: |
+          python -m json.tool channels/world-anomalies/output/latest_data.json > /dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("channels/world-anomalies/output/latest_data.json").read_text(encoding="utf-8"))
+          assert data.get("channel") == "world-anomalies", data
+          assert data.get("market_date"), data
+          gate = data.get("quality_gate") or {}
+          assert gate.get("status") == "pass", gate
+          assert gate.get("usgs_ok") is True, gate
+          assert int(gate.get("valid_modules", 0)) >= 1, gate
+          eq = data.get("earthquakes") or {}
+          strongest = eq.get("strongest") or {}
+          assert eq.get("available") is True and strongest.get("mag") is not None, eq
+          print(
+              f"Validated world-anomalies JSON (max={strongest['mag_label']}, "
+              f"m45={eq['m45_count']}, level={eq['activity_level']}, "
+              f"valid_modules={gate['valid_modules']}/2, gate=pass)."
+          )
+          PY
+
+      - name: Check upload ledger for market_date
+        id: upload-check
+        if: inputs.demo != true
+        env:
+          UPLOAD_STATE_CHANNEL: world-anomalies
+          YOUTUBE_CHANNEL_KEY: world-anomalies
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          summary="$(python shared/youtube_upload.py --check-only --channel world-anomalies --data-path channels/world-anomalies/output/latest_data.json)"
+          echo "Upload ledger check: $summary"
+          status="$(python - "$summary" <<'PY'
+          import json, sys
+          print(json.loads(sys.argv[1])["status"])
+          PY
+          )"
+          if [ "$status" = "confirmed" ] && [ "$SKIP_IF_DELIVERED" = "true" ]; then
+            echo "Market date already confirmed in upload-state; skipping redundant render and upload."
+            echo "already_delivered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_delivered=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ensure system media tools
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        shell: bash
+        run: |
+          packages=()
+          command -v ffmpeg >/dev/null 2>&1 || packages+=(ffmpeg)
+          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Sans CJK"; then
+            packages+=(fonts-noto-cjk)
+          fi
+          if (( ${#packages[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          else
+            echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            python -m playwright install --with-deps chromium
+          fi
+
+      - name: Render cards, metadata, and 16-second Short
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        run: |
+          rm -rf channels/world-anomalies/output/media
+          mkdir -p channels/world-anomalies/output/media
+          python -u channels/world-anomalies/generate_short.py \
+            --input channels/world-anomalies/output/latest_data.json \
+            --output-dir channels/world-anomalies/output/media
+          test -s channels/world-anomalies/output/media/title_description.txt
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-anomalies-failure-debug-${{ github.run_id }}
+          path: channels/world-anomalies/output/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload rendered media artifact
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-anomalies-media-${{ github.run_number }}
+          path: |
+            channels/world-anomalies/output/latest_data.json
+            channels/world-anomalies/output/media/*.png
+            channels/world-anomalies/output/media/*.mp4
+            channels/world-anomalies/output/media/title_description.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Short to YouTube
+        if: inputs.demo != true && steps.upload-check.outputs.already_delivered != 'true'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.WORLD_ANOMALIES_REFRESH_TOKEN || secrets.YOUTUBE_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.EXPECTED_YOUTUBE_CHANNEL_ID || vars.WORLD_ANOMALIES_CHANNEL_ID || '' }}
+          YOUTUBE_PRIVACY_STATUS: public
+          UPLOAD_STATE_CHANNEL: world-anomalies
+          YOUTUBE_CHANNEL_KEY: world-anomalies
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
+            echo "::error::Missing EXPECTED_YOUTUBE_CHANNEL_ID. Configure vars.EXPECTED_YOUTUBE_CHANNEL_ID inside GitHub Environment 'world-anomalies' (or vars.WORLD_ANOMALIES_CHANNEL_ID) to prevent cross-channel uploads."
+            exit 1
+          fi
+          python -u shared/youtube_upload.py \
+            --channel world-anomalies \
+            --data-path channels/world-anomalies/output/latest_data.json \
+            --media-dir channels/world-anomalies/output/media \
+            --receipt-path channels/world-anomalies/output/upload_receipt.json \
+            --video-glob "World Anomalies *.mp4" \
+            --category-id "28" \
+            --tags "Shorts,世界异常档案,地震监测,全球地震,火山,野火,极端天气,USGS,NASA"

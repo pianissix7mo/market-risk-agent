@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 5 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 6 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -55,6 +55,12 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  world-anomalies/               # 频道 6：世界异常档案 · 24 小时地球异常监控雷达（USGS 强震 + NASA EONET 告警屏 16 秒 Short）
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -63,7 +69,8 @@ channels/
   tech-pol-odds.yml              # 科技政经概率榜工作流（仓库级前缀 Secrets/Variables，由 publish-all.yml 每日触发）
   anime-atlas.yml                # Anime Lore Atlas Studio 工作流（独立 Environment anime-atlas，由 publish-all.yml 每日触发）
   space-archive.yml              # 宇宙档案工作流（独立 Environment space-archive，由 publish-all.yml 每日触发）
-  validate.yml                   # shared、market-risk、tech-pol-odds、anime-atlas 与 space-archive 的 PR/push 离线校验与契约测试
+  world-anomalies.yml            # 世界异常档案工作流（独立 Environment world-anomalies，由 publish-all.yml 每日触发）
+  validate.yml                   # shared、market-risk、tech-pol-odds、anime-atlas、space-archive 与 world-anomalies 的 PR/push 离线校验与契约测试
 ```
 
 ---
@@ -77,9 +84,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）与 `space-archive.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml` 与 `space-archive.yml`；
-  - 各频道独立运行、互不影响；未来接入第 6–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）与 `world-anomalies.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml` 与 `world-anomalies.yml`；
+  - 各频道独立运行、互不影响；未来接入第 7–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -147,7 +154,19 @@ channels/
 
 ---
 
-## 如何新增第 6–9 个频道与一键绑定 YouTube
+## 频道 6：世界异常档案（World Anomalies · 24 小时地球异常监控雷达）
+
+位于 `channels/world-anomalies/`，每日聚合两大官方免费免 Key 科研数据源，生成 16 秒黑底 + 警示黄/熔岩红 + 等高线/经纬网格雷达动效的 9:16 中文告警屏 Short：
+
+- **两大官方数据源（全免 Key）**：
+  - **USGS Earthquake Hazards Program GeoJSON**：拉取 `all_day.geojson`，统计过去 24 小时全球 M4.5+ 地震总数，提取震级最大 Top 3（震级 M、中文/双语震中地点、震源深度 km、经纬度坐标），并计算当日地震活跃等级（`平稳` / `活跃` / `强震预警`）；
+  - **NASA EONET v3 Open Events**：拉取近 30 日活跃自然异常事件，按 4 大类别实时统计（活跃火山 `Volcanoes`、特大野火 `Wildfires`、极端风暴 `Severe Storms`、海冰/冰山异常 `Sea and Lake Ice`），并挑选最近更新的 2–3 条典型事件标题与经纬度坐标。
+- **质量闸门（fail-closed）**：USGS 与 EONET 至少成功 1 个且 USGS 为必选主信号（理想为 2/2 均成功）；EONET 异常时优雅降级并记录 `errors`。
+- **独立 Environment 与音频回退**：`.github/workflows/world-anomalies.yml` 绑定 GitHub Environment `world-anomalies` 与独立 `concurrency.group`（`world-anomalies-short`），由 `publish-all.yml` 每日派发；音频优先加载 `shared/assets/audio/world_anomalies_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
+
+---
+
+## 如何新增第 7–9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
@@ -225,4 +244,17 @@ PYTHONPATH=".:channels/space-archive" python channels/space-archive/fetch_data.p
 PYTHONPATH=".:channels/space-archive" python channels/space-archive/generate_short.py \
   --input channels/space-archive/output/latest_data.json \
   --output-dir channels/space-archive/output/media
+```
+
+### 世界异常档案（World Anomalies）频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/world-anomalies/requirements.txt
+PYTHONPATH=".:channels/world-anomalies" python -m unittest discover -s channels/world-anomalies/tests -v
+
+# 离线 Demo 或真实 USGS + NASA EONET 抓取并渲染 16 秒 Short
+PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/fetch_data.py --demo
+PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/generate_short.py \
+  --input channels/world-anomalies/output/latest_data.json \
+  --output-dir channels/world-anomalies/output/media
 ```

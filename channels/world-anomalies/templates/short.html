@@ -1,0 +1,1490 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Driven by window.DATA from generate_short.view_model(). seek(t) freezes every CSS animation at second t. -->
+<style>
+@font-face {
+  font-family: Smiley;
+  src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
+}
+:root {
+  --bg: #050507;
+  --bg-grad:
+    radial-gradient(circle at 86% 10%, rgba(239, 68, 68, 0.24), transparent 40%),
+    radial-gradient(circle at 12% 34%, rgba(250, 204, 21, 0.14), transparent 42%),
+    radial-gradient(circle at 82% 78%, rgba(234, 88, 12, 0.18), transparent 44%),
+    radial-gradient(circle at 18% 90%, rgba(185, 28, 28, 0.20), transparent 42%),
+    linear-gradient(174deg, #040406 0%, #0d0808 48%, #060507 100%);
+  --panel: rgba(16, 12, 12, 0.90);
+  --panel-hi: rgba(26, 16, 14, 0.94);
+  --panel-inner: rgba(9, 7, 8, 0.84);
+  --line: rgba(250, 204, 21, 0.30);
+  --line-red: rgba(239, 68, 68, 0.56);
+  --yellow: #facc15;
+  --amber: #f59e0b;
+  --amber-soft: #fde68a;
+  --orange: #f97316;
+  --lava: #ef4444;
+  --lava-bright: #f87171;
+  --lava-deep: #dc2626;
+  --ink: #fffbeb;
+  --sub: #fef3c7;
+  --muted: #d6c5a3;
+  --dim: #78716c;
+  --calm: #34d399;
+  --active: #facc15;
+  --warning: #ef4444;
+  --ice: #38bdf8;
+  --offline: #9ca3af;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: var(--bg);
+}
+body {
+  font-family: Smiley, "Noto Sans CJK SC", "Liberation Sans", sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", Smiley, monospace;
+}
+.disp {
+  font-family: Smiley, "Noto Sans CJK SC", sans-serif;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--bg-grad);
+}
+
+/* Lat/Lon tactical graticule grid backdrop */
+.latlon-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(250, 204, 21, 0.048) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(250, 204, 21, 0.048) 1px, transparent 1px),
+    linear-gradient(rgba(239, 68, 68, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(239, 68, 68, 0.025) 1px, transparent 1px);
+  background-size: 180px 180px, 180px 180px, 36px 36px, 36px 36px;
+  pointer-events: none;
+}
+
+/* Full-bleed topographic contour lines overlay */
+.topo-bg {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+/* Subtle tactical radar rings + rotating amber/red sweep in upper-right */
+.bg-radar {
+  position: absolute;
+  right: -210px;
+  top: 24px;
+  width: 780px;
+  height: 780px;
+  opacity: 0.42;
+  pointer-events: none;
+}
+.bg-radar-sweep {
+  transform-origin: 390px 390px;
+  animation: radarSpin 7.5s linear infinite;
+}
+.scan-beam {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, rgba(250, 204, 21, 0.55) 35%, rgba(239, 68, 68, 0.72) 65%, transparent 100%);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.65);
+  animation: scanDown 5.2s linear infinite;
+  pointer-events: none;
+}
+.top-stripe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 9px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #facc15 0px,
+    #facc15 24px,
+    #dc2626 24px,
+    #dc2626 48px
+  );
+  box-shadow: 0 0 26px rgba(239, 68, 68, 0.70);
+}
+.abs { position: absolute; white-space: nowrap; }
+
+/* Masthead & Footer strictly inside Shorts-safe bounds */
+.head {
+  left: 44px;
+  top: 108px;
+  width: 972px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.28);
+  border: 1.5px solid rgba(248, 113, 113, 0.85);
+  color: #fef2f2;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.42);
+}
+.live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 12px #facc15;
+  animation: pulse 1.1s ease-in-out infinite;
+}
+.brand-name {
+  font-size: 38px;
+  color: var(--ink);
+  letter-spacing: 2px;
+  text-shadow: 0 0 18px rgba(250, 204, 21, 0.42);
+}
+.brand-en {
+  font-size: 19px;
+  color: rgba(250, 204, 21, 0.76);
+  letter-spacing: 1.8px;
+}
+.date-pill {
+  font-size: 27px;
+  color: var(--yellow);
+  padding: 7px 18px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1.5px solid rgba(250, 204, 21, 0.52);
+  letter-spacing: 1px;
+}
+.foot-bar {
+  left: 44px;
+  top: 1458px;
+  width: 972px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(250, 204, 21, 0.30);
+  font-size: 22px;
+  color: rgba(254, 243, 199, 0.88);
+  letter-spacing: 0.6px;
+}
+.foot-status {
+  color: var(--yellow);
+  font-weight: 700;
+}
+.ticker-wrap {
+  position: absolute;
+  left: 0;
+  top: 1568px;
+  width: 1080px;
+  height: 82px;
+  background: linear-gradient(90deg, rgba(185, 28, 28, 0.24), rgba(245, 158, 11, 0.22), rgba(185, 28, 28, 0.24));
+  border-top: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-bottom: 1.5px solid rgba(239, 68, 68, 0.48);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker {
+  white-space: nowrap;
+  font-size: 35px;
+  color: rgba(254, 240, 138, 0.86);
+  letter-spacing: 2.2px;
+  animation: ticker 16s linear both;
+}
+
+/* Scene Headers */
+.eyebrow {
+  left: 44px;
+  top: 186px;
+  font-size: 22px;
+  color: var(--yellow);
+  letter-spacing: 2.4px;
+}
+.scene-title {
+  left: 44px;
+  top: 222px;
+  font-size: 72px;
+  line-height: 1.08;
+  color: var(--ink);
+  letter-spacing: 1px;
+  text-shadow: 0 0 28px rgba(239, 68, 68, 0.42);
+}
+
+/* Tactical Alert HUD Card Base */
+.hud-card {
+  position: relative;
+  border-radius: 20px;
+  background: linear-gradient(158deg, var(--panel-hi) 0%, var(--panel) 82%);
+  border: 1.5px solid var(--line);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(254, 240, 138, 0.14);
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.hud-card.accent-red {
+  border-color: var(--line-red);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.72),
+    0 0 32px rgba(239, 68, 68, 0.18),
+    inset 0 1px 0 rgba(248, 113, 113, 0.24);
+}
+.hud-card.accent-yellow {
+  border-color: rgba(250, 204, 21, 0.56);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.68),
+    0 0 26px rgba(250, 204, 21, 0.12),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22);
+}
+.hud-card.degraded {
+  border-style: dashed;
+  border-color: rgba(156, 163, 175, 0.45);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mod-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 24px;
+  color: var(--sub);
+  letter-spacing: 0.8px;
+}
+.mod-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.24);
+  border: 1px solid rgba(248, 113, 113, 0.56);
+  color: #fecaca;
+  font-size: 19px;
+  font-weight: 700;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1.5px solid rgba(250, 204, 21, 0.50);
+  color: var(--yellow);
+}
+.chip-red {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.78);
+  color: #fecaca;
+}
+.chip-orange {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.72);
+  color: #fed7aa;
+}
+.chip-yellow {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.70);
+  color: #fef08a;
+}
+.chip-calm {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+.chip-ice {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+.chip-offline {
+  background: rgba(156, 163, 175, 0.16);
+  border-color: rgba(156, 163, 175, 0.45);
+  color: #d1d5db;
+}
+
+.degraded-box {
+  flex: 1;
+  border-radius: 14px;
+  background: rgba(12, 10, 11, 0.78);
+  border: 1px dashed rgba(156, 163, 175, 0.40);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+}
+.degraded-title {
+  font-size: 32px;
+  color: #e5e7eb;
+}
+.degraded-sub {
+  font-size: 22px;
+  color: #9ca3af;
+}
+
+/* =========================================================
+   SCENE 1: GLOBAL ALERT OVERVIEW + LAT/LON RADAR MAP
+   ========================================================= */
+.s1-stack {
+  position: absolute;
+  left: 44px;
+  top: 318px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.s1-hero-card { height: 368px; }
+.s1-map-card { height: 414px; }
+.s1-counts-card { height: 302px; }
+
+.s1-hero-split {
+  display: flex;
+  align-items: stretch;
+  gap: 22px;
+  height: 228px;
+}
+.s1-mag-box {
+  width: 300px;
+  flex: none;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 42%, rgba(220, 38, 38, 0.28) 0%, rgba(12, 7, 8, 0.94) 76%);
+  border: 1.5px solid rgba(239, 68, 68, 0.62);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+.s1-mag-kicker {
+  font-size: 18px;
+  color: var(--amber-soft);
+  letter-spacing: 1.6px;
+}
+.s1-mag-num {
+  font-size: 98px;
+  line-height: 0.96;
+  font-weight: 800;
+  letter-spacing: -2px;
+  text-shadow: 0 0 30px rgba(239, 68, 68, 0.72);
+}
+.s1-mag-depth {
+  font-size: 21px;
+  color: #fed7aa;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(249, 115, 22, 0.16);
+  border: 1px solid rgba(251, 146, 60, 0.45);
+}
+
+.s1-hero-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.s1-place {
+  font-size: 40px;
+  line-height: 1.12;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 0 18px rgba(250, 204, 21, 0.26);
+}
+.s1-coord-box {
+  border-radius: 14px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.56);
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.s1-coord-lbl {
+  font-size: 21px;
+  color: var(--muted);
+}
+.s1-coord-val {
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--yellow);
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.48);
+}
+.s1-submetrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.s1-mini-pill {
+  border-radius: 12px;
+  background: var(--panel-inner);
+  border: 1px solid rgba(250, 204, 21, 0.24);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.s1-mini-k {
+  font-size: 19px;
+  color: var(--muted);
+}
+.s1-mini-v {
+  font-size: 27px;
+  font-weight: 800;
+  color: #fff;
+}
+.s1-comment {
+  font-size: 22px;
+  color: var(--amber-soft);
+  padding-top: 8px;
+  border-top: 1px solid rgba(250, 204, 21, 0.18);
+  white-space: nowrap;
+}
+
+/* Radar Map Box */
+.map-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 19px;
+  color: var(--muted);
+}
+.map-frame {
+  width: 924px;
+  height: 326px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 50%, rgba(28, 16, 12, 0.85) 0%, rgba(6, 5, 7, 0.98) 82%);
+  border: 1.5px solid rgba(250, 204, 21, 0.34);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.map-sweep-beam {
+  animation: mapScan 4.8s linear infinite;
+}
+.target-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ping 1.45s ease-out infinite;
+}
+
+/* 4-Tile Live Anomaly Counters */
+.counts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  height: 204px;
+}
+.count-tile {
+  border-radius: 16px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.24);
+  padding: 14px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+.count-tile.cat-volcanoes {
+  border-color: rgba(239, 68, 68, 0.54);
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.24), rgba(10, 7, 8, 0.90));
+}
+.count-tile.cat-wildfires {
+  border-color: rgba(249, 115, 22, 0.52);
+  background: linear-gradient(180deg, rgba(154, 52, 18, 0.22), rgba(10, 7, 8, 0.90));
+}
+.count-tile.cat-severeStorms {
+  border-color: rgba(250, 204, 21, 0.52);
+  background: linear-gradient(180deg, rgba(133, 77, 14, 0.22), rgba(10, 7, 8, 0.90));
+}
+.count-tile.cat-seaLakeIce {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(180deg, rgba(12, 74, 110, 0.22), rgba(10, 7, 8, 0.90));
+}
+.count-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  color: var(--sub);
+}
+.count-num {
+  font-size: 72px;
+  line-height: 1;
+  font-weight: 800;
+}
+.count-en {
+  font-size: 16px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+
+/* =========================================================
+   SCENE 2: 24H GLOBAL SEISMIC TOP 3 TELEMETRY
+   ========================================================= */
+.s2-stack {
+  position: absolute;
+  left: 44px;
+  top: 318px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.s2-summary-card { height: 256px; }
+.s2-top3-card { height: 846px; }
+
+.s2-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.s2-kpi {
+  border-radius: 14px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.26);
+  padding: 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.s2-kpi-lbl {
+  font-size: 19px;
+  color: var(--muted);
+}
+.s2-kpi-val {
+  font-size: 46px;
+  line-height: 1.05;
+  font-weight: 800;
+  color: #fff;
+}
+.s2-wave-wrap {
+  border-radius: 12px;
+  background: rgba(8, 6, 7, 0.90);
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wave-draw {
+  stroke-dasharray: 1200;
+  animation: waveDraw 1.2s cubic-bezier(.16, 1, .3, 1) both;
+  animation-delay: var(--d, .15s);
+}
+.s2-quake-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  justify-content: center;
+}
+.quake-row {
+  border-radius: 18px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.28);
+  padding: 18px 22px;
+  height: 232px;
+  display: flex;
+  align-items: stretch;
+  gap: 22px;
+}
+.quake-row.rank-1 {
+  border-color: rgba(239, 68, 68, 0.72);
+  background: linear-gradient(120deg, rgba(127, 29, 29, 0.32) 0%, rgba(15, 10, 10, 0.94) 60%);
+  box-shadow: 0 0 28px rgba(239, 68, 68, 0.20);
+}
+.quake-left {
+  width: 214px;
+  flex: none;
+  border-radius: 14px;
+  background: rgba(6, 5, 6, 0.78);
+  border: 1px solid rgba(250, 204, 21, 0.22);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+.quake-rank-pill {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--yellow);
+  letter-spacing: 1.5px;
+}
+.quake-mag {
+  font-size: 66px;
+  line-height: 1;
+  font-weight: 800;
+}
+.mag-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+}
+.mag-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+.quake-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.quake-top-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.quake-place-zh {
+  font-size: 38px;
+  line-height: 1.1;
+  color: #fff;
+  white-space: nowrap;
+}
+.quake-place-en {
+  font-size: 21px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.quake-meta-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+}
+.quake-meta-box {
+  border-radius: 12px;
+  background: rgba(18, 13, 12, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.24);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.quake-meta-lbl {
+  font-size: 18px;
+  color: var(--muted);
+}
+.quake-meta-val {
+  font-size: 27px;
+  font-weight: 800;
+  color: var(--yellow);
+}
+.quake-meta-val.depth-val {
+  color: #fed7aa;
+}
+
+/* =========================================================
+   SCENE 3: NASA EONET ANOMALIES + INTERACTIVE CTA
+   ========================================================= */
+.s3-stack {
+  position: absolute;
+  left: 44px;
+  top: 318px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.s3-eonet-card { height: 854px; }
+.s3-cta-card {
+  height: 248px;
+  background: linear-gradient(125deg, rgba(153, 27, 27, 0.42), rgba(180, 83, 9, 0.34), rgba(20, 12, 10, 0.94));
+  border: 2px solid rgba(250, 204, 21, 0.68);
+}
+
+.s3-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  height: 186px;
+}
+.s3-bar-tile {
+  border-radius: 14px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.25);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.s3-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.s3-bar-lbl {
+  font-size: 22px;
+  color: var(--sub);
+}
+.s3-bar-num {
+  font-size: 52px;
+  line-height: 1;
+  font-weight: 800;
+}
+.s3-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+}
+.s3-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+.s3-bar-en {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.s3-events-head {
+  font-size: 21px;
+  color: var(--yellow);
+  letter-spacing: 1.4px;
+  padding-top: 4px;
+}
+.s3-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.eonet-event-row {
+  border-radius: 16px;
+  background: var(--panel-inner);
+  border: 1.5px solid rgba(250, 204, 21, 0.26);
+  padding: 16px 20px;
+  height: 162px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.eonet-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.eonet-title-zh {
+  font-size: 36px;
+  line-height: 1.12;
+  color: #fff;
+  white-space: nowrap;
+}
+.eonet-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.eonet-coords {
+  font-size: 25px;
+  font-weight: 700;
+  color: var(--yellow);
+}
+.eonet-raw {
+  font-size: 20px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.cta-verdict {
+  font-size: 25px;
+  color: var(--yellow);
+  white-space: nowrap;
+}
+.cta-main {
+  font-size: 44px;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 0 22px rgba(239, 68, 68, 0.50);
+}
+.cta-sub {
+  font-size: 26px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+/* Animations */
+.up { animation: up .52s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.pop { animation: pop .46s cubic-bezier(.22, 1.35, .45, 1) both; animation-delay: var(--d, 0s); }
+.slam { animation: slam .48s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.grow-x { animation: growX .82s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-1680px); } }
+@keyframes radarSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes scanDown { from { transform: translateY(-20px); opacity: 0.45; } 50% { opacity: 0.85; } to { transform: translateY(1940px); opacity: 0.3; } }
+@keyframes mapScan { from { transform: translateX(-120px); } to { transform: translateX(960px); } }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.76); } }
+@keyframes ping { 0% { opacity: 0.92; transform: scale(0.65); } 100% { opacity: 0; transform: scale(2.35); } }
+@keyframes up { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.74); } to { opacity: 1; transform: scale(1); } }
+@keyframes slam { from { opacity: 0; transform: translateX(-76px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes waveDraw { from { stroke-dashoffset: 1200; } to { stroke-dashoffset: 0; } }
+</style>
+<body>
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[ch]));
+
+function activityColor(code) {
+  if (code === 'warning') return '#ef4444';
+  if (code === 'active') return '#facc15';
+  return '#34d399';
+}
+
+function activityChipClass(code) {
+  if (code === 'warning') return 'chip-red';
+  if (code === 'active') return 'chip-yellow';
+  return 'chip-calm';
+}
+
+function magColor(mag) {
+  const m = Number(mag) || 0;
+  if (m >= 6.5) return '#ef4444';
+  if (m >= 5.8) return '#f97316';
+  if (m >= 5.0) return '#facc15';
+  return '#fde047';
+}
+
+function catColor(catId) {
+  if (catId === 'volcanoes') return '#ef4444';
+  if (catId === 'wildfires') return '#f97316';
+  if (catId === 'severeStorms') return '#facc15';
+  if (catId === 'seaLakeIce') return '#38bdf8';
+  return '#facc15';
+}
+
+function catChipClass(catId) {
+  if (catId === 'volcanoes') return 'chip-red';
+  if (catId === 'wildfires') return 'chip-orange';
+  if (catId === 'severeStorms') return 'chip-yellow';
+  if (catId === 'seaLakeIce') return 'chip-ice';
+  return 'chip-yellow';
+}
+
+function catIconSvg(catId) {
+  const c = catColor(catId);
+  if (catId === 'volcanoes') {
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <path d="M4 20 L10 9 L14 9 L20 20 Z" stroke="${c}" stroke-width="2" fill="${c}33"/>
+      <path d="M12 3 L12 7 M9 5 L10.5 7.5 M15 5 L13.5 7.5" stroke="#facc15" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (catId === 'wildfires') {
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <path d="M12 3 C15 7 18 10 18 14 A6 6 0 1 1 6 14 C6 11 8 9 9.5 7.5 C9.8 10 11.2 10.5 12 8.5 C12.5 6.8 12.2 4.8 12 3 Z" stroke="${c}" stroke-width="2" fill="${c}33"/>
+    </svg>`;
+  }
+  if (catId === 'severeStorms') {
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="3.2" stroke="${c}" stroke-width="2" fill="${c}33"/>
+      <path d="M12 4 C17 4 20 8 18 13 M12 20 C7 20 4 16 6 11" stroke="${c}" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <path d="M4 17 L9 7 L13 12 L16 8 L20 17 Z" stroke="${c}" stroke-width="2" fill="${c}2e"/>
+    <line x1="3" y1="20" x2="21" y2="20" stroke="${c}" stroke-width="1.8"/>
+  </svg>`;
+}
+
+function topoContoursSvg() {
+  return `<svg class="topo-bg" viewBox="0 0 1080 1920" fill="none">
+    <g stroke="#facc15" stroke-opacity="0.13" stroke-width="1.5">
+      <path d="M-80 260 C 120 180, 260 340, 480 250 C 700 160, 880 310, 1160 220"/>
+      <path d="M-80 310 C 140 230, 280 390, 500 300 C 720 210, 900 360, 1160 270"/>
+      <path d="M-60 760 C 180 680, 340 850, 580 740 C 810 640, 940 820, 1160 730"/>
+      <path d="M-60 820 C 190 735, 360 910, 600 795 C 830 695, 960 875, 1160 790"/>
+      <path d="M-80 1320 C 160 1240, 360 1420, 620 1300 C 850 1190, 980 1360, 1160 1280"/>
+      <path d="M-80 1380 C 170 1300, 370 1480, 630 1360 C 860 1250, 990 1420, 1160 1340"/>
+      <path d="M-80 1720 C 180 1630, 410 1790, 700 1690 C 900 1620, 1020 1740, 1160 1690"/>
+    </g>
+    <g stroke="#ef4444" stroke-opacity="0.14" stroke-width="1.4">
+      <ellipse cx="180" cy="480" rx="220" ry="120" transform="rotate(-14 180 480)"/>
+      <ellipse cx="180" cy="480" rx="150" ry="76" transform="rotate(-14 180 480)"/>
+      <ellipse cx="920" cy="1120" rx="240" ry="135" transform="rotate(16 920 1120)"/>
+      <ellipse cx="920" cy="1120" rx="160" ry="86" transform="rotate(16 920 1120)"/>
+    </g>
+  </svg>`;
+}
+
+function bgRadarSvg() {
+  return `<svg class="bg-radar" viewBox="0 0 780 780" fill="none">
+    <defs>
+      <linearGradient id="bgSweep" x1="390" y1="390" x2="390" y2="30" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.34"/>
+        <stop offset="100%" stop-color="#facc15" stop-opacity="0.03"/>
+      </linearGradient>
+    </defs>
+    <circle cx="390" cy="390" r="350" stroke="#facc15" stroke-opacity="0.22" stroke-width="1.5"/>
+    <circle cx="390" cy="390" r="255" stroke="#ef4444" stroke-opacity="0.22" stroke-width="1.2" stroke-dasharray="10 10"/>
+    <circle cx="390" cy="390" r="160" stroke="#facc15" stroke-opacity="0.26" stroke-width="1.2"/>
+    <circle cx="390" cy="390" r="70" stroke="#ef4444" stroke-opacity="0.32" stroke-width="1"/>
+    <line x1="390" y1="20" x2="390" y2="760" stroke="#facc15" stroke-opacity="0.16" stroke-width="1"/>
+    <line x1="20" y1="390" x2="760" y2="390" stroke="#facc15" stroke-opacity="0.16" stroke-width="1"/>
+    <g class="bg-radar-sweep">
+      <path d="M390 390 L390 40 A350 350 0 0 1 638 142 Z" fill="url(#bgSweep)"/>
+      <line x1="390" y1="390" x2="390" y2="40" stroke="#facc15" stroke-opacity="0.78" stroke-width="2.4"/>
+    </g>
+  </svg>`;
+}
+
+function globalRadarMapSvg(topQuakes, featuredEvents) {
+  // Equirectangular projection into (x: 34..890, y: 20..304)
+  const x0 = 34, w = 856, y0 = 20, h = 284;
+  const px = lon => (x0 + ((Number(lon) + 180) / 360) * w);
+  const py = lat => (y0 + ((90 - Number(lat)) / 180) * h);
+
+  // Clean minimalist tactical world continent outlines in lon/lat projected to SVG coords
+  const poly = pts => pts.map(([lo, la], i) => `${i === 0 ? 'M' : 'L'}${px(lo).toFixed(1)},${py(la).toFixed(1)}`).join(' ') + ' Z';
+  const continents = [
+    // North America
+    [[-166,64],[-142,70],[-112,68],[-84,62],[-64,52],[-56,47],[-75,35],[-82,25],[-96,19],[-84,9],[-78,8],[-88,15],[-106,20],[-117,32],[-125,48],[-138,58],[-162,56]],
+    // Greenland
+    [[-52,60],[-42,60],[-20,72],[-24,81],[-54,78],[-56,68]],
+    // South America
+    [[-80,10],[-62,10],[-50,0],[-35,-6],[-39,-16],[-46,-24],[-58,-38],[-68,-54],[-74,-48],[-71,-30],[-72,-18],[-81,-4]],
+    // Eurasia
+    [[-10,36],[-8,44],[2,50],[12,56],[28,70],[60,70],[105,74],[145,70],[170,66],[162,56],[140,52],[132,42],[122,34],[118,22],[106,10],[100,14],[90,22],[78,8],[68,24],[56,24],[44,12],[34,30],[26,38],[14,42],[4,43]],
+    // Africa
+    [[-17,15],[-8,35],[10,37],[32,31],[43,12],[51,11],[41,-4],[35,-26],[20,-35],[14,-22],[9,4],[-8,5]],
+    // Australia
+    [[114,-22],[130,-12],[142,-11],[153,-26],[149,-37],[138,-35],[124,-34],[114,-32]],
+    // Japan / Indonesia / NZ accent islands
+    [[130,32],[141,36],[145,44],[140,42],[135,35]],
+    [[96,4],[106,-6],[122,-8],[130,-4],[120,0],[104,1]],
+    [[167,-46],[174,-41],[178,-37],[173,-36],[169,-43]],
+    // Antarctica strip
+    [[-180,-74],[-120,-72],[-60,-65],[0,-70],[60,-68],[120,-67],[180,-72],[180,-86],[-180,-86]],
+  ];
+
+  // Pacific Ring of Fire tectonic arcs (split cleanly at the 180° dateline)
+  const linePath = pts => pts.map(([lo, la], i) => `${i === 0 ? 'M' : 'L'}${px(lo).toFixed(1)},${py(la).toFixed(1)}`).join(' ');
+  const rofEast = linePath([[-72,-45],[-74,-18],[-84,8],[-106,20],[-124,44],[-154,57],[-179,52]]);
+  const rofWest = linePath([[179,53],[162,54],[144,38],[126,18],[126,-4],[152,-8],[174,-20],[176,-40]]);
+
+  const latLines = [60, 30, 0, -30, -60];
+  const lonLines = [-120, -60, 0, 60, 120];
+
+  const eventMarkers = (featuredEvents || []).slice(0, 3).map(ev => {
+    const x = px(ev.longitude).toFixed(1);
+    const y = py(ev.latitude).toFixed(1);
+    const c = catColor(ev.category_id);
+    return `
+      <polygon points="${x},${(Number(y)-7).toFixed(1)} ${(Number(x)+6.5).toFixed(1)},${(Number(y)+5).toFixed(1)} ${(Number(x)-6.5).toFixed(1)},${(Number(y)+5).toFixed(1)}"
+               fill="${c}" fill-opacity="0.92" stroke="#050507" stroke-width="1.4"/>
+    `;
+  }).join('');
+
+  const quakeMarkers = (topQuakes || []).slice(0, 3).map((q, idx) => {
+    const x = px(q.longitude);
+    const y = py(q.latitude);
+    const xs = x.toFixed(1);
+    const ys = y.toFixed(1);
+    const c = magColor(q.mag);
+    if (idx === 0) {
+      // Keep label cleanly inside map frame
+      const lx = x > 740 ? x - 116 : x + 16;
+      const ly = y < 56 ? y + 26 : y - 14;
+      return `
+        <circle cx="${xs}" cy="${ys}" r="22" stroke="#ef4444" stroke-width="2.2" class="target-ping"/>
+        <circle cx="${xs}" cy="${ys}" r="12" fill="rgba(239,68,68,0.34)" stroke="#f87171" stroke-width="2"/>
+        <circle cx="${xs}" cy="${ys}" r="5.2" fill="#fef08a"/>
+        <rect x="${lx.toFixed(1)}" y="${(ly - 18).toFixed(1)}" width="102" height="26" rx="6" fill="rgba(185,28,28,0.92)" stroke="#facc15" stroke-width="1.4"/>
+        <text x="${(lx + 51).toFixed(1)}" y="${(ly).toFixed(1)}" text-anchor="middle" fill="#fffbeb" font-size="16" font-weight="700" font-family="DejaVu Sans Mono, monospace">PEAK ${esc(q.mag_label)}</text>
+      `;
+    }
+    return `
+      <circle cx="${xs}" cy="${ys}" r="9" fill="${c}38" stroke="${c}" stroke-width="1.8"/>
+      <circle cx="${xs}" cy="${ys}" r="3.6" fill="#fffbeb"/>
+    `;
+  }).join('');
+
+  return `<svg width="924" height="326" viewBox="0 0 924 326" fill="none">
+    <defs>
+      <linearGradient id="mapSweepGrad" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#facc15" stop-opacity="0"/>
+        <stop offset="78%" stop-color="#facc15" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.48"/>
+      </linearGradient>
+      <clipPath id="mapViewportClip">
+        <rect x="${x0}" y="${y0}" width="${w}" height="${h}"/>
+      </clipPath>
+    </defs>
+
+    <!-- Graticule parallels & meridians -->
+    ${latLines.map(la => {
+      const y = py(la).toFixed(1);
+      const isEq = la === 0;
+      const lbl = la === 0 ? '0°' : (la > 0 ? `${la}N` : `${Math.abs(la)}S`);
+      return `
+        <line x1="${x0}" y1="${y}" x2="${x0+w}" y2="${y}" stroke="${isEq ? '#facc15' : '#f59e0b'}" stroke-opacity="${isEq ? 0.36 : 0.16}" stroke-width="${isEq ? 1.4 : 1}" stroke-dasharray="${isEq ? '6 5' : 'none'}"/>
+        <text x="6" y="${(Number(y)+4).toFixed(1)}" fill="#a8a29e" font-size="11" font-family="DejaVu Sans Mono, monospace">${lbl}</text>
+      `;
+    }).join('')}
+    ${lonLines.map(lo => {
+      const x = px(lo).toFixed(1);
+      const lbl = lo === 0 ? '0°' : (lo > 0 ? `${lo}E` : `${Math.abs(lo)}W`);
+      return `
+        <line x1="${x}" y1="${y0}" x2="${x}" y2="${y0+h}" stroke="#f59e0b" stroke-opacity="0.16" stroke-width="1"/>
+        <text x="${(Number(x)-14).toFixed(1)}" y="319" fill="#a8a29e" font-size="11" font-family="DejaVu Sans Mono, monospace">${lbl}</text>
+      `;
+    }).join('')}
+
+    <!-- World continents -->
+    <g fill="rgba(250,204,21,0.08)" stroke="rgba(250,204,21,0.34)" stroke-width="1.2">
+      ${continents.map(c => `<path d="${poly(c)}"/>`).join('')}
+    </g>
+
+    <!-- Pacific Ring of Fire seismic belt dashed guide (east & west arcs) -->
+    <path d="${rofEast}" stroke="#ef4444" stroke-opacity="0.38" stroke-width="1.8" stroke-dasharray="5 5"/>
+    <path d="${rofWest}" stroke="#ef4444" stroke-opacity="0.38" stroke-width="1.8" stroke-dasharray="5 5"/>
+
+    <!-- Animated tactical sweep beam clipped to map viewport -->
+    <g clip-path="url(#mapViewportClip)">
+      <g class="map-sweep-beam">
+        <rect x="0" y="${y0}" width="110" height="${h}" fill="url(#mapSweepGrad)"/>
+        <line x1="110" y1="${y0}" x2="110" y2="${y0+h}" stroke="#facc15" stroke-opacity="0.72" stroke-width="1.8"/>
+      </g>
+    </g>
+
+    <!-- EONET anomaly triangles & USGS earthquake epicenters -->
+    ${eventMarkers}
+    ${quakeMarkers}
+  </svg>`;
+}
+
+function seismographSvg(maxMag, code) {
+  const c = activityColor(code);
+  const amp = Math.min(26, Math.max(10, (Number(maxMag) - 3.0) * 7.2));
+  const pts = [];
+  for (let i = 0; i <= 76; i++) {
+    const x = 10 + i * 8.2;
+    let dy = Math.sin(i * 1.9) * 2.4;
+    // Primary P/S-wave burst near center
+    const d1 = Math.abs(i - 28);
+    if (d1 < 10) dy = Math.sin(i * 2.7) * amp * Math.exp(-d1 * 0.24);
+    const d2 = Math.abs(i - 54);
+    if (d2 < 8) dy = Math.sin(i * 2.3) * (amp * 0.62) * Math.exp(-d2 * 0.28);
+    pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${(32 + dy).toFixed(1)}`);
+  }
+  return `<svg width="640" height="64" viewBox="0 0 640 64" fill="none">
+    <line x1="6" y1="32" x2="634" y2="32" stroke="rgba(250,204,21,0.18)" stroke-width="1" stroke-dasharray="4 4"/>
+    <path d="${pts.join(' ')}" stroke="${c}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="wave-draw" style="--d:.22s"/>
+  </svg>`;
+}
+
+function shell(inner) {
+  const tickerLine = '▲ WORLD ANOMALIES · 24 小时地球异常监控雷达 · USGS 全球地震实时监测 · NASA EONET 活跃火山/野火/风暴/海冰 · '.repeat(3);
+  return `<section class="scene">
+    <div class="latlon-grid"></div>
+    ${topoContoursSvg()}
+    ${bgRadarSvg()}
+    <div class="scan-beam"></div>
+    <div class="top-stripe"></div>
+    <div class="abs head">
+      <div class="brand-row">
+        <span class="live-pill mono" data-t><span class="live-dot"></span>ALERT RADAR</span>
+        <span class="brand-name disp" data-t>${esc(D.channel_name)}</span>
+        <span class="brand-en mono" data-t>WORLD ANOMALIES</span>
+      </div>
+      <span class="date-pill" data-t>${esc(D.date_label)}</span>
+    </div>
+    ${inner}
+    <div class="abs foot-bar">
+      <span data-t data-fit="640">${esc(D.source_disclaimer)}</span>
+      <span class="foot-status mono" data-t>${esc(D.module_status_label)}</span>
+    </div>
+    <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
+  </section>`;
+}
+
+function sceneOverview() {
+  const eq = D.earthquakes;
+  const peak = eq.strongest;
+  const eo = D.eonet;
+  const actCol = activityColor(eq.activity_code);
+  const actChip = activityChipClass(eq.activity_code);
+
+  let countsInner;
+  if (eo.available && eo.categories.length) {
+    const tiles = eo.categories.map((cat, idx) => {
+      const col = catColor(cat.id);
+      const delay = (0.34 + idx * 0.08).toFixed(2);
+      return `<div class="count-tile cat-${esc(cat.id)} pop" style="--d:${delay}s">
+        <div class="count-top">
+          ${catIconSvg(cat.id)}
+          <span data-t>${esc(cat.short_zh === '海冰' ? '海冰/冰山' : cat.label_zh)}</span>
+        </div>
+        <div class="count-num mono" style="color:${col};text-shadow:0 0 20px ${col}55" data-t>${esc(cat.count)}</div>
+        <div class="count-en mono" data-t>${esc(cat.label_en.toUpperCase())}</div>
+      </div>`;
+    }).join('');
+    countsInner = `
+      <div class="card-head">
+        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>全球活跃自然异常实时计数</span></div>
+        <span class="chip mono" data-t>NASA EONET · 共 ${esc(eo.total_tracked)} 项</span>
+      </div>
+      <div class="counts-grid">${tiles}</div>
+    `;
+  } else {
+    countsInner = `
+      <div class="card-head">
+        <div class="mod-tag"><span class="mod-idx mono" data-t>03</span><span data-t>全球活跃自然异常实时计数</span></div>
+        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+      </div>
+      <div class="degraded-box">
+        <div class="degraded-title" data-t>NASA EONET 遥测暂缺 · 优雅降级</div>
+        <div class="degraded-sub" data-t data-fit="860">USGS 全球地震监测主信号在线并通过质量闸门</div>
+      </div>
+    `;
+  }
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">GLOBAL ALERT MONITOR · USGS / NASA EONET 实时监控屏</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">${esc(D.board_title)}</div>
+
+    <div class="s1-stack">
+      <div class="hud-card accent-red s1-hero-card up" style="--d:.12s">
+        <div class="card-head">
+          <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>今日最强地震告警 · 震中坐标锁定</span></div>
+          <span class="chip ${actChip}" data-t>地震活跃度：${esc(eq.activity_level)}</span>
+        </div>
+
+        <div class="s1-hero-split">
+          <div class="s1-mag-box pop" style="--d:.20s">
+            <div class="s1-mag-kicker mono" data-t>24H MAX MAGNITUDE</div>
+            <div class="s1-mag-num mono" style="color:${actCol}" data-t>${esc(peak.mag_label)}</div>
+            <div class="s1-mag-depth mono" data-t>深度 ${esc(peak.depth_label)} · ${esc(peak.depth_class)}</div>
+          </div>
+
+          <div class="s1-hero-right">
+            <div class="s1-place disp" data-t data-fit="585">${esc(peak.place_zh)}</div>
+            <div class="s1-coord-box pop" style="--d:.28s">
+              <span class="s1-coord-lbl" data-t>震中经纬度</span>
+              <span class="s1-coord-val mono" data-t data-fit="395">${esc(peak.coords_label)}</span>
+            </div>
+            <div class="s1-submetrics">
+              <div class="s1-mini-pill">
+                <span class="s1-mini-k" data-t>24H M4.5+ 总数</span>
+                <span class="s1-mini-v mono" style="color:#facc15" data-t>${esc(eq.m45_count)} 次</span>
+              </div>
+              <div class="s1-mini-pill">
+                <span class="s1-mini-k" data-t>发震时刻</span>
+                <span class="s1-mini-v mono" data-t>${esc(peak.time_short_label)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="s1-comment" data-t data-fit="915">${esc(eq.activity_commentary)}</div>
+      </div>
+
+      <div class="hud-card accent-yellow s1-map-card up" style="--d:.22s">
+        <div class="card-head">
+          <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球震中与自然异常经纬雷达</span></div>
+          <div class="map-legend">
+            <span style="color:#f87171" data-t>● 强震震中 TOP 3</span>
+            <span style="color:#facc15" data-t>▲ 活跃自然异常</span>
+          </div>
+        </div>
+        <div class="map-frame">
+          ${globalRadarMapSvg(eq.top_earthquakes, eo.featured_events)}
+        </div>
+      </div>
+
+      <div class="hud-card ${eo.available ? '' : 'degraded'} s1-counts-card up" style="--d:.30s">
+        ${countsInner}
+      </div>
+    </div>
+  `);
+}
+
+function sceneSeismicTop3() {
+  const eq = D.earthquakes;
+  const actCol = activityColor(eq.activity_code);
+  const actChip = activityChipClass(eq.activity_code);
+
+  const rowsHtml = eq.top_earthquakes.slice(0, 3).map((q, idx) => {
+    const isPeak = idx === 0;
+    const col = magColor(q.mag);
+    const barPct = Math.max(20, Math.min(100, ((Number(q.mag) - 3.0) / 5.5) * 100)).toFixed(1);
+    const delay = (0.24 + idx * 0.14).toFixed(2);
+    return `<div class="quake-row ${isPeak ? 'rank-1' : ''} up" style="--d:${delay}s">
+      <div class="quake-left">
+        <span class="quake-rank-pill mono" data-t>${isPeak ? '★ TOP 1 PEAK' : `TOP ${q.rank}`}</span>
+        <div class="quake-mag mono pop" style="--d:${(0.32 + idx * 0.14).toFixed(2)}s;color:${col};text-shadow:0 0 22px ${col}66" data-t>${esc(q.mag_label)}</div>
+        <div class="mag-bar-track">
+          <div class="mag-bar-fill grow-x" style="--d:${(0.36 + idx * 0.14).toFixed(2)}s;width:${barPct}%;background:${col}"></div>
+        </div>
+      </div>
+      <div class="quake-right">
+        <div class="quake-top-line">
+          <div class="quake-place-zh disp" data-t data-fit="540">${esc(q.place_zh)}</div>
+          <span class="chip ${isPeak ? 'chip-red' : 'chip-yellow'} mono" data-t>${esc(q.age_label)}</span>
+        </div>
+        <div class="quake-place-en mono" data-t data-fit="650">${esc(q.place)}</div>
+        <div class="quake-meta-grid">
+          <div class="quake-meta-box">
+            <span class="quake-meta-lbl" data-t>经纬度坐标 (LAT / LON)</span>
+            <span class="quake-meta-val mono" data-t data-fit="330">${esc(q.coords_label)}</span>
+          </div>
+          <div class="quake-meta-box">
+            <span class="quake-meta-lbl" data-t>震源深度 (${esc(q.depth_class)})</span>
+            <span class="quake-meta-val depth-val mono" data-t data-fit="245">${esc(q.depth_label)}</span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">USGS SEISMIC TELEMETRY · 过去 24 小时全球强震档案</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">24 小时全球强震 TOP 3</div>
+
+    <div class="s2-stack">
+      <div class="hud-card accent-red s2-summary-card up" style="--d:.12s">
+        <div class="s2-kpi-row">
+          <div class="s2-kpi">
+            <span class="s2-kpi-lbl" data-t>24H 全球 M4.5+ 总数</span>
+            <span class="s2-kpi-val mono" style="color:#facc15" data-t>${esc(eq.m45_count)} 次</span>
+          </div>
+          <div class="s2-kpi">
+            <span class="s2-kpi-lbl" data-t>24H 最大震级</span>
+            <span class="s2-kpi-val mono" style="color:${actCol}" data-t>${esc(eq.strongest.mag_label)}</span>
+          </div>
+          <div class="s2-kpi">
+            <span class="s2-kpi-lbl" data-t>当日地震活跃等级</span>
+            <span class="s2-kpi-val disp" style="color:${actCol}" data-t>${esc(eq.activity_level)}</span>
+          </div>
+        </div>
+
+        <div class="s2-wave-wrap">
+          ${seismographSvg(eq.strongest.mag, eq.activity_code)}
+          <span class="chip ${actChip} mono" data-t>M5+ ${esc(eq.m5_count)} · M6+ ${esc(eq.m6_count)}</span>
+        </div>
+      </div>
+
+      <div class="hud-card s2-top3-card up" style="--d:.20s">
+        <div class="card-head">
+          <div class="mod-tag"><span class="mod-idx mono" data-t>01</span><span data-t>全球震级 TOP 3 震中遥测</span></div>
+          <span class="chip mono" data-t>USGS GEOJSON LIVE</span>
+        </div>
+        <div class="s2-quake-list">
+          ${rowsHtml}
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneEonetAndCta() {
+  const eo = D.eonet;
+  let eonetBody;
+
+  if (eo.available && eo.categories.length) {
+    const maxCount = Math.max(1, ...eo.categories.map(c => Number(c.count) || 0));
+    const barsHtml = eo.categories.map((cat, idx) => {
+      const col = catColor(cat.id);
+      const pct = Math.max(14, Math.min(100, ((Number(cat.count) || 0) / maxCount) * 100)).toFixed(1);
+      const delay = (0.18 + idx * 0.08).toFixed(2);
+      return `<div class="s3-bar-tile up" style="--d:${delay}s;border-color:${col}66">
+        <div class="s3-bar-head">
+          <span class="s3-bar-lbl" data-t>${esc(cat.short_zh === '海冰' ? '海冰/冰山' : cat.label_zh)}</span>
+          ${catIconSvg(cat.id)}
+        </div>
+        <div class="s3-bar-num mono" style="color:${col}" data-t>${esc(cat.count)}</div>
+        <div class="s3-bar-track">
+          <div class="s3-bar-fill grow-x" style="--d:${(0.28 + idx * 0.08).toFixed(2)}s;width:${pct}%;background:${col}"></div>
+        </div>
+        <div class="s3-bar-en mono" data-t>${esc(cat.label_en.toUpperCase())}</div>
+      </div>`;
+    }).join('');
+
+    const evRows = eo.featured_events.slice(0, 3).map((ev, idx) => {
+      const col = catColor(ev.category_id);
+      const delay = (0.34 + idx * 0.12).toFixed(2);
+      return `<div class="eonet-event-row up" style="--d:${delay}s;border-left:5px solid ${col}">
+        <div class="eonet-row-top">
+          <span class="chip ${catChipClass(ev.category_id)}" data-t>${esc(ev.category_zh)}</span>
+          <span class="chip mono" data-t>更新 ${esc(ev.updated_label)}</span>
+        </div>
+        <div class="eonet-title-zh disp" data-t data-fit="865">${esc(ev.short_title)}</div>
+        <div class="eonet-row-bottom">
+          <span class="eonet-coords mono" data-t data-fit="390">坐标 ${esc(ev.coords_label)}</span>
+          <span class="eonet-raw mono" data-t data-fit="450">${esc(ev.title)}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    eonetBody = `
+      <div class="card-head">
+        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球活跃自然异常实时追踪</span></div>
+        <span class="chip mono" data-t>NASA EONET V3 · 共 ${esc(eo.total_tracked)} 项</span>
+      </div>
+      <div class="s3-bars-grid">${barsHtml}</div>
+      <div class="s3-events-head mono" data-t>RECENT TYPICAL ANOMALIES · 最近更新典型异常事件</div>
+      <div class="s3-events-list">${evRows}</div>
+    `;
+  } else {
+    eonetBody = `
+      <div class="card-head">
+        <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球活跃自然异常实时追踪</span></div>
+        <span class="chip chip-offline mono" data-t>SIGNAL OFFLINE</span>
+      </div>
+      <div class="degraded-box">
+        <div class="degraded-title" data-t>NASA EONET v3 数据暂缺 · 优雅降级</div>
+        <div class="degraded-sub" data-t data-fit="840">火山、野火、极端风暴与海冰/冰山实时追踪将在下次同步恢复</div>
+        <div class="degraded-sub" data-t data-fit="840">USGS 24 小时全球地震监测主信号已完整通过质量校验</div>
+      </div>
+    `;
+  }
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">NASA EONET V3 OPEN EVENTS · 火山 / 野火 / 风暴 / 海冰监控</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="950">全球活跃自然异常追踪</div>
+
+    <div class="s3-stack">
+      <div class="hud-card ${eo.available ? 'accent-yellow' : 'degraded'} s3-eonet-card up" style="--d:.12s">
+        ${eonetBody}
+      </div>
+
+      <div class="hud-card s3-cta-card up" style="--d:.44s">
+        <div class="cta-verdict" data-t data-fit="905">今日告警：${esc(D.headline)}</div>
+        <div class="cta-main disp" data-t data-fit="905">你的城市今天有震感或极端天气吗？评论区报坐标！</div>
+        <div class="cta-sub" data-t data-fit="905">关注「世界异常档案」· 每日 16 秒同步全球地震与自然异常监控雷达</div>
+      </div>
+    </div>
+  `);
+}
+
+document.body.innerHTML = sceneOverview() + sceneSeismicTop3() + sceneEonetAndCta();
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    const el = a.effect && a.effect.target;
+    const isContinuous = el && (
+      el.closest('.ticker')
+      || el.classList.contains('live-dot')
+      || el.classList.contains('bg-radar-sweep')
+      || el.classList.contains('map-sweep-beam')
+      || el.classList.contains('scan-beam')
+      || el.classList.contains('target-ping')
+    );
+    a.currentTime = (isContinuous ? t : Math.max(0, t - start)) * 1000;
+  });
+};
+
+// Shrink [data-fit] text into its slot, then verify Shorts-safe bounds and zero overlaps.
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  const problems = [];
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const limit = Number(e.dataset.fit);
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().width;
+    };
+    while (measure() > limit && size > 14) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+    const finalWidth = measure();
+    if (finalWidth > limit + 4) {
+      problems.push(`text "${e.textContent.trim().slice(0, 20)}" exceeds fit limit (${Math.round(finalWidth)} > ${limit})`);
+    }
+  });
+  scenes.forEach((scene, k) => {
+    scene.style.visibility = 'visible';
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const r = range.getBoundingClientRect();
+      const trim = r.height * 0.10;
+      return {
+        name: e.textContent.trim().slice(0, 20),
+        l: r.left,
+        r: r.right,
+        t: r.top + trim,
+        b: r.bottom - trim,
+      };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+        problems.push(
+          `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
+        );
+      }
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
+          problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+        }
+      });
+    });
+  });
+  window.seek(0);
+  return problems;
+};
+</script>
