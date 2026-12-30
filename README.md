@@ -33,11 +33,28 @@ channels/
     test_daily.py
     README.md
 .github/workflows/
-  daily-risk.yml                 # 美股频道主工作流（外部定时触发，文件名禁止改动）
-  daily-risk-morning-recovery.yml # 美股频道次日早间补跑（外部定时触发，文件名禁止改动）
-  ai-ranking.yml                 # AI 频道工作流（多伦多 08:17 定时 + push demo）
+  publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
+  daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
+  daily-risk-morning-recovery.yml # 美股频道次日早间补跑（外部触发，文件名禁止改动）
+  ai-ranking.yml                 # AI 频道工作流（由 publish-all.yml 触发 + push demo）
   validate.yml                   # shared 与 market-risk 的 PR/push 离线校验与契约测试
 ```
+
+---
+
+## 统一外部定时触发（每天晚上 19:00 America/Toronto）
+
+所有频道统一由外部定时服务（如 `cron-job.org`）**1 条每日任务**触发 `.github/workflows/publish-all.yml`：
+
+- **时间**：每天 `19:00 America/Toronto`（周一至周日）
+- **URL**：`POST https://api.github.com/repos/pianissix7mo/market-risk-agent/actions/workflows/publish-all.yml/dispatches`
+- **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
+- **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
+- **分发行为**：
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）与 `ai-ranking.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，仅派发 `ai-ranking.yml`；
+  - 各频道独立运行、互不影响；未来接入第 3 / 4 个频道只需在 `publish-all.yml` 追加一行派发即可。
+- **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
 
@@ -57,14 +74,6 @@ channels/
   - 最终有效指标数必须 ≥ 6 / 9，且 QQQ Trailing/Forward PE coverage 达标。
 - **交易日与收盘过滤**：工作日 16:00 ET 前自动过滤盘前/盘中未收盘 bar；丢弃 NYSE 法定假日及 `_NyseCalendar.AD_HOC_CLOSURES` 突发休市日；当 Yahoo 当日日线留空时，结合 `marketState` / `currentTradingPeriod` 兼容提前收盘日（13:00 ET）与 `15:59:59` 官方收盘价，并拒绝盘中未收盘报价。
 
-### 触发调度（外部定时触发）
-
-美股频道 **不使用 GitHub 内置 `schedule`**（规避 GitHub Actions 定时漂移与 60 天不活跃停用），而是由外部定时服务（如 `cron-job.org`）直接调用 `workflow_dispatch`：
-
-- **主生产触发**：`.github/workflows/daily-risk.yml`（周一至周五美东收盘后，例如 `17:00 America/Toronto`，传入 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
-- **次日早间补跑**：`.github/workflows/daily-risk-morning-recovery.yml`（周二至周六 `07:43 America/Toronto`，比上游 `weekly-etf-report` 早间补跑晚 30 分钟；若前一交易日已成功交付则直接跳过）
-- **重要**：外部定时服务按文件名调用 API，**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`。
-
 ### 防重账本与产物
 
 - 上传状态保存在 `upload-state` 分支的 `state/market-risk.json`（若新路径尚不存在，会自动回退读取历史根目录 `upload_state.json` 保留已确认记录，防重复上传）。
@@ -75,7 +84,7 @@ channels/
 
 ## 频道 2：Future Tech AI Shorts（未来科技 · AI 每日榜）
 
-位于 `channels/ai-ranking/`，使用独立工作流 `.github/workflows/ai-ranking.yml`（每天 `08:17 America/Toronto` 定时运行）、独立依赖文件 `channels/ai-ranking/requirements.txt` 与独立加密状态分支 `ai-ranking-state`（`ai-history.enc`），复用 `shared/assets/audio/a_night_alone_16s.mp3`。详细配置见 [channels/ai-ranking/README.md](channels/ai-ranking/README.md)。
+位于 `channels/ai-ranking/`，使用独立工作流 `.github/workflows/ai-ranking.yml`（由 `publish-all.yml` 每天 `19:00 America/Toronto` 统一派发）、独立依赖文件 `channels/ai-ranking/requirements.txt` 与独立加密状态分支 `ai-ranking-state`（`ai-history.enc`），复用 `shared/assets/audio/a_night_alone_16s.mp3`。详细配置见 [channels/ai-ranking/README.md](channels/ai-ranking/README.md)。
 
 ---
 
@@ -85,7 +94,7 @@ channels/
 2. **复用公共底座**：
    - 媒体编码与校验：`from shared import video_utils`（共享 BT.709 编码、`assert_faststart`、`shared/assets/audio/` 与 `shared/assets/fonts/`）。
    - YouTube 上传与防重：调用 `python -u shared/youtube_upload.py --channel <new-channel> --data-path ... --media-dir ...`，账本自动隔离在 `upload-state` 分支的 `state/<new-channel>.json`，互不冲突。
-3. **新增独立 Workflow**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group`、`paths`（包含 `channels/<new-channel>/**` 与 `shared/**`）以及该频道专属凭据。
+3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group`、`paths`（包含 `channels/<new-channel>/**` 与 `shared/**`）及 `workflow_dispatch`，再把该文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
 4. **凭据隔离（推荐）**：当扩展到 3–4 个频道时，建议在 GitHub 仓库 Settings → Environments 为每个频道创建独立 Environment（如 `market-risk`、`ai-ranking`、`channel-3`），把各频道的 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` 等 Secrets 放入对应 Environment，避免同名 Secret 混用或跨频道误传。
 
 ---
