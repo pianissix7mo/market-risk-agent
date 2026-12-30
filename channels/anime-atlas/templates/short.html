@@ -6,55 +6,127 @@
   font-family: Smiley;
   src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
 }
+
+/* Style 1 (default): compact — Sakura Crimson-Black (樱绯黑 · Dynamic Manga Magazine) */
 :root {
-  --bg: #070615;
+  --bg: #0b080d;
   --bg-grad:
-    radial-gradient(circle at 84% 12%, rgba(236, 72, 153, 0.24), transparent 40%),
-    radial-gradient(circle at 14% 34%, rgba(99, 102, 241, 0.26), transparent 46%),
-    radial-gradient(circle at 76% 78%, rgba(139, 92, 246, 0.24), transparent 48%),
-    radial-gradient(circle at 22% 90%, rgba(34, 211, 238, 0.14), transparent 42%),
-    linear-gradient(170deg, #070615 0%, #0d0a26 52%, #08071b 100%);
-  --card: rgba(18, 15, 44, 0.88);
-  --card-hi: rgba(28, 20, 64, 0.94);
-  --line: rgba(167, 139, 250, 0.24);
-  --line-bright: rgba(192, 132, 252, 0.56);
-  --violet: #a855f7;
-  --indigo: #6366f1;
-  --magenta: #f43f97;
-  --cyan: #22d3ee;
-  --gold: #fbbf24;
+    radial-gradient(circle at 86% 12%, rgba(244, 63, 94, 0.24), transparent 42%),
+    radial-gradient(circle at 14% 82%, rgba(251, 113, 133, 0.16), transparent 46%),
+    linear-gradient(168deg, #0b080d 0%, #160c16 54%, #09070b 100%);
+  --card: rgba(24, 15, 25, 0.92);
+  --card-hi: rgba(38, 17, 32, 0.95);
+  --panel-dark: rgba(12, 8, 15, 0.86);
+  --line: rgba(251, 113, 133, 0.28);
+  --line-bright: rgba(244, 63, 94, 0.68);
+  --primary: #f43f5e;
+  --secondary: #fb7185;
+  --accent-alt: #fbbf24;
+  --stripe: linear-gradient(90deg, #f43f5e 0%, #fb7185 52%, #fbbf24 100%);
+  --pill-bg: linear-gradient(90deg, #e11d48, #f43f5e);
+  --pill-ink: #ffffff;
+  --ink: #fff6f8;
+  --sub: #f5ccd6;
+  --muted: #b88c99;
   --up: #34f5a5;
   --up-bg: rgba(52, 245, 165, 0.15);
   --up-bd: rgba(52, 245, 165, 0.58);
   --down: #ff5c8a;
   --down-bg: rgba(255, 92, 138, 0.16);
   --down-bd: rgba(255, 92, 138, 0.58);
-  --flat: #a5b4fc;
-  --flat-bg: rgba(165, 180, 252, 0.14);
-  --flat-bd: rgba(165, 180, 252, 0.36);
-  --new: #22d3ee;
-  --new-bg: rgba(34, 211, 238, 0.17);
-  --new-bd: rgba(34, 211, 238, 0.68);
-  --ink: #f8f7ff;
-  --lavender: #c7c2f0;
-  --muted: #9b95cc;
-  --dim: #6f699e;
+  --flat: #e2b8c4;
+  --flat-bg: rgba(226, 184, 196, 0.14);
+  --flat-bd: rgba(226, 184, 196, 0.36);
+  --new: #fbbf24;
+  --new-bg: rgba(251, 191, 36, 0.18);
+  --new-bd: rgba(251, 191, 36, 0.68);
+  --dot-col: rgba(244, 63, 94, 0.22);
+  --speed-col: rgba(251, 113, 133, 0.045);
 }
+
+/* Style 2: versus — Electric Blue-White (电光蓝白 · Dual-Anime VS Matchup) */
+:root[data-style="versus"] {
+  --bg: #071124;
+  --bg-grad:
+    radial-gradient(circle at 18% 18%, rgba(37, 99, 235, 0.34), transparent 44%),
+    radial-gradient(circle at 84% 78%, rgba(56, 189, 248, 0.24), transparent 46%),
+    linear-gradient(168deg, #060f21 0%, #0b1c3d 52%, #071124 100%);
+  --card: rgba(13, 28, 58, 0.92);
+  --card-hi: rgba(18, 40, 82, 0.95);
+  --panel-dark: rgba(7, 16, 36, 0.88);
+  --line: rgba(96, 165, 250, 0.34);
+  --line-bright: rgba(56, 189, 248, 0.78);
+  --primary: #38bdf8;
+  --secondary: #60a5fa;
+  --accent-alt: #f8fafc;
+  --stripe: linear-gradient(90deg, #2563eb 0%, #38bdf8 52%, #ffffff 100%);
+  --pill-bg: linear-gradient(90deg, #2563eb, #0ea5e9);
+  --pill-ink: #ffffff;
+  --ink: #ffffff;
+  --sub: #dbeafe;
+  --muted: #93c5fd;
+  --up: #34f5a5;
+  --up-bg: rgba(52, 245, 165, 0.16);
+  --up-bd: rgba(52, 245, 165, 0.62);
+  --down: #fb7185;
+  --down-bg: rgba(251, 113, 133, 0.18);
+  --down-bd: rgba(251, 113, 133, 0.60);
+  --flat: #bfdbfe;
+  --flat-bg: rgba(191, 219, 254, 0.14);
+  --flat-bd: rgba(191, 219, 254, 0.38);
+  --new: #38bdf8;
+  --new-bg: rgba(56, 189, 248, 0.18);
+  --new-bd: rgba(56, 189, 248, 0.72);
+  --dot-col: rgba(56, 189, 248, 0.24);
+  --speed-col: rgba(96, 165, 250, 0.055);
+}
+
+/* Style 3: poster — Dark Gold Masthead (暗金刊头 · Masterpiece Immersive Poster) */
+:root[data-style="poster"] {
+  --bg: #0f0c08;
+  --bg-grad:
+    radial-gradient(circle at 82% 14%, rgba(234, 179, 8, 0.22), transparent 44%),
+    radial-gradient(circle at 18% 82%, rgba(180, 83, 9, 0.18), transparent 48%),
+    linear-gradient(168deg, #0f0c08 0%, #1b150d 52%, #0c0a07 100%);
+  --card: rgba(28, 22, 14, 0.92);
+  --card-hi: rgba(42, 32, 18, 0.95);
+  --panel-dark: rgba(14, 11, 7, 0.88);
+  --line: rgba(234, 179, 8, 0.30);
+  --line-bright: rgba(250, 204, 21, 0.72);
+  --primary: #eab308;
+  --secondary: #facc15;
+  --accent-alt: #fde68a;
+  --stripe: linear-gradient(90deg, #b45309 0%, #eab308 52%, #fef08a 100%);
+  --pill-bg: linear-gradient(90deg, #ca8a04, #eab308);
+  --pill-ink: #0f0c08;
+  --ink: #fefce8;
+  --sub: #fef08a;
+  --muted: #cbb987;
+  --up: #4ade80;
+  --up-bg: rgba(74, 222, 128, 0.16);
+  --up-bd: rgba(74, 222, 128, 0.56);
+  --down: #fb7185;
+  --down-bg: rgba(251, 113, 133, 0.18);
+  --down-bd: rgba(251, 113, 133, 0.58);
+  --flat: #d6c8a8;
+  --flat-bg: rgba(214, 200, 168, 0.14);
+  --flat-bd: rgba(214, 200, 168, 0.36);
+  --new: #facc15;
+  --new-bg: rgba(250, 204, 21, 0.18);
+  --new-bd: rgba(250, 204, 21, 0.68);
+  --dot-col: rgba(234, 179, 8, 0.20);
+  --speed-col: rgba(250, 204, 21, 0.042);
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
-  width: 1080px;
-  height: 1920px;
-  overflow: hidden;
-  background: var(--bg);
-}
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); }
 body {
   font-family: "Liberation Sans", "DejaVu Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", sans-serif;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.disp {
-  font-family: Smiley, "Liberation Sans", "DejaVu Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", sans-serif;
-}
+[data-fit] { white-space: nowrap; }
+.disp { font-family: Smiley, "Liberation Sans", "DejaVu Sans", sans-serif; }
 .scene {
   position: absolute;
   inset: 0;
@@ -62,42 +134,21 @@ body {
   visibility: hidden;
   background: var(--bg-grad);
 }
-/* Cyber anime starfield & subtle diagonal speedlines (distinct from financial grids) */
-.cyber-bg {
+
+/* Dynamic Manga Halftone & Diagonal Speedlines */
+.manga-bg {
   position: absolute;
   inset: 0;
   background-image:
-    radial-gradient(rgba(255, 255, 255, 0.22) 1.5px, transparent 1.5px),
-    radial-gradient(rgba(192, 132, 252, 0.20) 1.5px, transparent 1.5px),
+    radial-gradient(var(--dot-col) 2px, transparent 2px),
     repeating-linear-gradient(
-      -24deg,
-      rgba(139, 92, 246, 0.032) 0px,
-      rgba(139, 92, 246, 0.032) 2px,
-      transparent 2px,
-      transparent 44px
+      -28deg,
+      var(--speed-col) 0px,
+      var(--speed-col) 3px,
+      transparent 3px,
+      transparent 38px
     );
-  background-size: 130px 130px, 190px 190px, 100% 100%;
-  background-position: 0 0, 65px 48px, 0 0;
-  pointer-events: none;
-}
-.neon-orb-a {
-  position: absolute;
-  width: 560px;
-  height: 560px;
-  border-radius: 50%;
-  right: -180px;
-  top: 120px;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.22), transparent 68%);
-  pointer-events: none;
-}
-.neon-orb-b {
-  position: absolute;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  left: -170px;
-  bottom: 240px;
-  background: radial-gradient(circle, rgba(79, 70, 229, 0.26), transparent 68%);
+  background-size: 26px 26px, 100% 100%;
   pointer-events: none;
 }
 .top-stripe {
@@ -105,62 +156,51 @@ body {
   top: 0;
   left: 0;
   width: 1080px;
-  height: 10px;
-  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 38%, var(--magenta) 72%, var(--cyan) 100%);
-  box-shadow: 0 0 24px rgba(168, 85, 247, 0.75);
+  height: 11px;
+  background: var(--stripe);
 }
 .abs { position: absolute; white-space: nowrap; }
 
-/* Masthead & Footer inside Shorts-safe bounds */
+/* Manga Magazine Masthead & Footer inside Shorts-safe bounds */
 .head {
   left: 48px;
-  top: 120px;
+  top: 116px;
   width: 964px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.brand-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
+.brand-row { display: flex; align-items: center; gap: 14px; }
 .live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(168, 85, 247, 0.92), rgba(244, 63, 151, 0.92));
-  color: #fff;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 1.4px;
-  box-shadow: 0 0 20px rgba(244, 63, 151, 0.45);
+  gap: 9px;
+  padding: 7px 16px;
+  border-radius: 6px;
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
 }
 .live-dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 10px #fff;
+  background: currentColor;
   animation: pulse 1.2s ease-in-out infinite;
 }
-.brand-name {
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-  color: var(--ink);
-  text-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
-}
+.brand-name { font-size: 30px; font-weight: 800; letter-spacing: 1.4px; color: var(--ink); }
 .date-pill {
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--cyan);
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: rgba(34, 211, 238, 0.12);
-  border: 1.5px solid rgba(34, 211, 238, 0.46);
+  font-size: 25px;
+  font-weight: 800;
+  color: var(--secondary);
+  padding: 7px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid var(--line-bright);
   letter-spacing: 1px;
 }
 .foot-bar {
@@ -171,25 +211,21 @@ body {
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
-  border-top: 1.5px solid rgba(167, 139, 250, 0.24);
+  border-top: 2px solid var(--line);
   font-size: 20px;
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.5px;
-}
-.foot-accent {
-  color: #d8b4fe;
   font-weight: 700;
+  color: var(--muted);
 }
+.foot-accent { color: var(--secondary); font-weight: 800; }
 .ticker-wrap {
   position: absolute;
   left: 48px;
   top: 1506px;
   width: 852px;
   height: 68px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(79, 70, 229, 0.22), rgba(168, 85, 247, 0.24), rgba(244, 63, 151, 0.20));
-  border: 1.5px solid rgba(192, 132, 252, 0.48);
+  border-radius: 8px;
+  background: var(--panel-dark);
+  border: 2px solid var(--line-bright);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -197,293 +233,295 @@ body {
 .ticker {
   white-space: nowrap;
   font-size: 32px;
-  color: rgba(216, 180, 254, 0.78);
-  letter-spacing: 2.5px;
+  color: var(--secondary);
+  letter-spacing: 2.2px;
   animation: ticker 16s linear both;
 }
 
-/* Common Neon Pills & Badges */
+/* Badges & Pills */
 .ep-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 4px 12px;
-  border-radius: 8px;
-  background: rgba(99, 102, 241, 0.28);
-  border: 1.5px solid rgba(129, 140, 248, 0.62);
-  color: #e0e7ff;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1.5px solid var(--line-bright);
+  color: var(--ink);
   font-size: 21px;
   font-weight: 800;
-  letter-spacing: 0.6px;
 }
 .genre-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 4px 12px;
-  border-radius: 8px;
-  background: rgba(168, 85, 247, 0.16);
-  border: 1px solid rgba(192, 132, 252, 0.36);
-  color: #e9d5ff;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--sub);
   font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.4px;
+  font-weight: 700;
 }
 .score-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.20), rgba(168, 85, 247, 0.20));
-  border: 1.5px solid rgba(251, 191, 36, 0.56);
+  border-radius: 8px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1.5px solid rgba(250, 204, 21, 0.58);
   color: #fde68a;
   font-weight: 800;
-  box-shadow: 0 0 18px rgba(251, 191, 36, 0.16);
 }
 .delta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: 8px;
   font-weight: 800;
   border: 2px solid transparent;
   letter-spacing: 0.6px;
 }
-.delta.up {
-  color: var(--up);
-  background: var(--up-bg);
-  border-color: var(--up-bd);
-  box-shadow: 0 0 20px rgba(52, 245, 165, 0.24);
-}
-.delta.down {
-  color: var(--down);
-  background: var(--down-bg);
-  border-color: var(--down-bd);
-  box-shadow: 0 0 20px rgba(255, 92, 138, 0.22);
-}
-.delta.flat {
-  color: var(--flat);
-  background: var(--flat-bg);
-  border-color: var(--flat-bd);
-}
-.delta.new {
-  color: var(--new);
-  background: var(--new-bg);
-  border-color: var(--new-bd);
-  box-shadow: 0 0 22px rgba(34, 211, 238, 0.34);
-}
-.delta.countdown {
-  color: #67e8f9;
-  background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(99, 102, 241, 0.22));
-  border-color: rgba(34, 211, 238, 0.72);
-  box-shadow: 0 0 22px rgba(34, 211, 238, 0.34);
-}
-.delta.score {
-  color: #fde68a;
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.24), rgba(244, 63, 151, 0.18));
-  border-color: rgba(251, 191, 36, 0.68);
-  box-shadow: 0 0 22px rgba(251, 191, 36, 0.28);
-}
-.delta.gem {
-  color: #d8b4fe;
-  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(34, 211, 238, 0.16));
-  border-color: rgba(192, 132, 252, 0.72);
-  box-shadow: 0 0 22px rgba(168, 85, 247, 0.32);
-}
+.delta.up { color: var(--up); background: var(--up-bg); border-color: var(--up-bd); }
+.delta.down { color: var(--down); background: var(--down-bg); border-color: var(--down-bd); }
+.delta.flat { color: var(--flat); background: var(--flat-bg); border-color: var(--flat-bd); }
+.delta.new { color: var(--new); background: var(--new-bg); border-color: var(--new-bd); }
+.delta.countdown { color: #67e8f9; background: rgba(34, 211, 238, 0.18); border-color: rgba(34, 211, 238, 0.70); }
+.delta.score { color: #fde68a; background: rgba(251, 191, 36, 0.20); border-color: rgba(251, 191, 36, 0.68); }
+.delta.gem { color: var(--secondary); background: rgba(255, 255, 255, 0.10); border-color: var(--line-bright); }
 
-/* Cover Thumbnail Framing */
+/* Cover Framing */
 .cover-frame {
   position: relative;
   overflow: hidden;
-  border-radius: 16px;
-  border: 2.5px solid var(--accent, var(--violet));
-  background: #130e2e;
-  box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.55),
-    0 0 22px color-mix(in srgb, var(--accent, #a855f7) 42%, transparent);
+  border-radius: 12px;
+  border: 3px solid var(--line-bright);
+  background: var(--panel-dark);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
   flex: none;
 }
-.cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
+.cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-/* Scene 1: #1 Spotlight */
-.eyebrow {
-  left: 48px;
-  top: 202px;
-  font-size: 28px;
-  font-weight: 800;
-  color: var(--cyan);
-  letter-spacing: 2.5px;
-}
-.hero-title {
-  left: 48px;
-  top: 244px;
-  font-size: 76px;
-  line-height: 1.06;
-  letter-spacing: 0.5px;
-  color: var(--ink);
-  text-shadow: 0 0 28px rgba(168, 85, 247, 0.52);
-}
+/* Scene 1 Common Header */
+.eyebrow { left: 48px; top: 196px; font-size: 27px; font-weight: 800; color: var(--secondary); letter-spacing: 2px; }
+.hero-title { left: 48px; top: 238px; font-size: 74px; line-height: 1.06; color: var(--ink); }
+
+/* Style 1 (compact): Magazine Spotlight Card */
 .hero-card {
   position: absolute;
   left: 48px;
-  top: 344px;
+  top: 336px;
   width: 852px;
-  height: 744px;
-  border-radius: 28px;
-  background: linear-gradient(155deg, rgba(32, 22, 74, 0.94) 0%, rgba(14, 11, 36, 0.94) 76%);
-  border: 2px solid rgba(192, 132, 252, 0.48);
-  padding: 26px 28px;
+  height: 752px;
+  border-radius: 16px;
+  background: var(--card-hi);
+  border: 2px solid var(--line-bright);
+  border-left: 10px solid var(--primary);
+  padding: 24px 26px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.62),
-    0 0 40px rgba(139, 92, 246, 0.22);
 }
-.hero-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
+.hero-top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .crown-pill {
-  padding: 7px 16px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, var(--magenta), var(--violet));
-  color: #fff;
-  font-size: 24px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font-size: 23px;
   font-weight: 800;
   letter-spacing: 1px;
-  box-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
 }
-.hero-delta-pill {
-  padding: 7px 18px;
-  font-size: 28px;
-}
-.hero-split {
-  display: flex;
-  align-items: stretch;
-  gap: 24px;
-  height: 452px;
-}
-.hero-poster {
-  width: 282px;
-  height: 452px;
-  border-radius: 20px;
-}
+.hero-delta-pill { padding: 6px 16px; font-size: 27px; }
+.hero-split { display: flex; align-items: stretch; gap: 22px; height: 462px; }
+.hero-poster { width: 286px; height: 462px; border-radius: 12px; }
 .hero-info {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
   padding: 4px 0;
 }
-.hero-rank-row {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-}
-.hero-rank-glow {
-  font-size: 98px;
-  line-height: 0.92;
-  color: #fff;
-  text-shadow:
-    0 0 18px rgba(244, 63, 151, 0.92),
-    0 0 42px rgba(168, 85, 247, 0.85);
-}
-.hero-rank-sub {
-  font-size: 22px;
-  font-weight: 800;
-  color: #e9d5ff;
-  letter-spacing: 1.6px;
-}
-.hero-anime-name {
-  font-size: 44px;
-  font-weight: 800;
-  line-height: 1.16;
-  color: #fff;
-  white-space: nowrap;
-}
-.hero-meta-pills {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.hero-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
+.hero-rank-row { display: flex; align-items: baseline; gap: 14px; }
+.hero-rank-glow { font-size: 96px; line-height: 0.92; color: var(--primary); }
+.hero-rank-sub { font-size: 22px; font-weight: 800; color: var(--sub); letter-spacing: 1.4px; }
+.hero-anime-name { font-size: 44px; font-weight: 800; line-height: 1.15; color: var(--ink); }
+.hero-meta-pills { display: flex; align-items: center; gap: 10px; }
+.hero-stat-grid { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .hero-stat-box {
-  border-radius: 16px;
-  background: rgba(11, 9, 28, 0.78);
-  border: 1.5px solid rgba(167, 139, 250, 0.30);
+  border-radius: 10px;
+  background: var(--panel-dark);
+  border: 1.5px solid var(--line);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
 }
-.hero-stat-label {
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 1.2px;
-}
-.hero-score-val {
-  font-size: 48px;
-  line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 22px rgba(251, 191, 36, 0.40);
-}
-.hero-heat-val {
-  font-size: 48px;
-  line-height: 1;
-  color: var(--cyan);
-  text-shadow: 0 0 22px rgba(34, 211, 238, 0.42);
-}
-.hero-foot-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.hero-bar-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--lavender);
-}
+.hero-stat-label { font-size: 18px; font-weight: 700; color: var(--muted); letter-spacing: 1px; }
+.hero-score-val { font-size: 46px; line-height: 1; color: #facc15; }
+.hero-heat-val { font-size: 46px; line-height: 1; color: var(--primary); }
+.hero-foot-bar { display: flex; flex-direction: column; gap: 10px; }
+.hero-bar-labels { display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; color: var(--sub); }
 .track {
   position: relative;
   width: 100%;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
   overflow: hidden;
-  border: 1px solid rgba(192, 132, 252, 0.24);
+  border: 1px solid var(--line);
 }
 .track-lg { height: 22px; }
 .track-sm { height: 12px; }
-.fill {
-  height: 100%;
-  border-radius: 999px;
-  transform-origin: left center;
-}
-.fill-neon {
-  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 46%, var(--magenta) 82%, var(--cyan) 100%);
-  box-shadow: 0 0 18px rgba(168, 85, 247, 0.72);
-}
-.fill-violet {
-  background: linear-gradient(90deg, var(--indigo) 0%, var(--violet) 60%, var(--cyan) 100%);
-  box-shadow: 0 0 14px rgba(99, 102, 241, 0.55);
-}
+.fill { height: 100%; transform-origin: left center; background: var(--stripe); }
 
+/* Style 2 (versus): Dual-Anime VS Matchup Card */
+.vs-arena {
+  position: absolute;
+  left: 48px;
+  top: 336px;
+  width: 852px;
+  height: 1078px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+.vs-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  height: 752px;
+}
+.vs-card {
+  border-radius: 16px;
+  background: var(--card-hi);
+  border: 2.5px solid var(--line-bright);
+  padding: 18px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.vs-card.right-side { border-color: #ffffff; }
+.vs-poster { width: 100%; height: 420px; border-radius: 10px; }
+.vs-name { font-size: 34px; font-weight: 800; color: var(--ink); }
+.vs-stat-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; }
+.vs-score { font-size: 46px; color: #facc15; }
+.vs-heat { font-size: 26px; font-weight: 800; color: var(--primary); }
+.vs-badge-mid {
+  position: absolute;
+  left: 50%;
+  top: 230px;
+  transform: translate(-50%, -50%);
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #071124;
+  border: 6px solid #2563eb;
+  display: grid;
+  place-items: center;
+  font-size: 52px;
+  font-weight: 900;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  z-index: 4;
+}
+.vs-bar-card {
+  height: 304px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 2px solid var(--line-bright);
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.vs-meter {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid var(--line-bright);
+}
+.vs-meter-a { height: 100%; background: #38bdf8; transform-origin: left center; }
+.vs-meter-b { height: 100%; background: #ffffff; transform-origin: right center; }
+
+/* Style 3 (poster): Immersive Full-Bleed Masterpiece Poster Card */
+.poster-stage {
+  position: absolute;
+  left: 48px;
+  top: 336px;
+  width: 852px;
+  height: 1078px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 3px solid var(--line-bright);
+  background: var(--panel-dark);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.72);
+}
+.poster-bleed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.poster-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 10, 7, 0.56) 0%,
+    rgba(12, 10, 7, 0.16) 36%,
+    rgba(12, 10, 7, 0.78) 64%,
+    rgba(12, 10, 7, 0.97) 100%
+  );
+}
+.poster-top-tags {
+  position: absolute;
+  top: 24px;
+  left: 26px;
+  right: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.poster-info-card {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  bottom: 26px;
+  border-radius: 14px;
+  background: rgba(18, 14, 9, 0.90);
+  border: 2px solid var(--line-bright);
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+.poster-kicker { font-size: 24px; font-weight: 800; color: var(--secondary); letter-spacing: 2px; }
+.poster-title { font-size: 56px; font-weight: 800; line-height: 1.1; color: var(--ink); }
+.poster-stats { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.poster-stat {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.poster-stat-k { font-size: 17px; color: var(--muted); font-weight: 700; }
+.poster-stat-v { font-size: 36px; color: var(--secondary); font-weight: 800; }
+
+/* Bottom pulse grid for Style 1 */
 .pulse-grid {
   position: absolute;
   left: 48px;
@@ -495,77 +533,34 @@ body {
   gap: 18px;
 }
 .pulse-box {
-  border-radius: 22px;
+  border-radius: 14px;
   background: var(--card);
   border: 1.5px solid var(--line);
-  padding: 20px 20px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
 }
-.pulse-label {
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--muted);
-  letter-spacing: 1.4px;
-}
-.pulse-body {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.mini-cover {
-  width: 84px;
-  height: 124px;
-  border-radius: 12px;
-}
+.pulse-label { font-size: 19px; font-weight: 800; color: var(--muted); letter-spacing: 1.2px; }
+.pulse-body { width: 100%; display: flex; align-items: center; gap: 14px; }
+.mini-cover { width: 82px; height: 122px; border-radius: 8px; }
 .pulse-right {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  align-items: flex-start;
+  gap: 8px;
 }
-.pulse-big-delta {
-  font-size: 48px;
-  line-height: 1;
-  font-weight: 800;
-}
-.pulse-big-score {
-  font-size: 54px;
-  line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 20px rgba(251, 191, 36, 0.35);
-}
-.pulse-anime {
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.pulse-sub-meta {
-  font-size: 20px;
-  color: var(--lavender);
-  white-space: nowrap;
-}
+.pulse-big-delta { font-size: 46px; line-height: 1; font-weight: 800; }
+.pulse-big-score { font-size: 52px; line-height: 1; color: #facc15; }
+.pulse-anime { font-size: 25px; font-weight: 700; color: var(--ink); }
+.pulse-sub-meta { font-size: 19px; color: var(--sub); }
 
-/* Scene 2: Full Top 5 Board */
-.board-title {
-  left: 48px;
-  top: 196px;
-  font-size: 68px;
-  line-height: 1.06;
-  color: var(--ink);
-  text-shadow: 0 0 26px rgba(168, 85, 247, 0.50);
-}
-.board-sub {
-  left: 48px;
-  top: 274px;
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--lavender);
-  letter-spacing: 1.2px;
-}
+/* Scene 2: Compact Magazine Leaderboard */
+.board-title { left: 48px; top: 196px; font-size: 66px; line-height: 1.06; color: var(--ink); }
+.board-sub { left: 48px; top: 274px; font-size: 25px; font-weight: 700; color: var(--sub); letter-spacing: 1px; }
 .board-list {
   position: absolute;
   left: 48px;
@@ -577,82 +572,38 @@ body {
 }
 .row-card {
   height: 204px;
-  border-radius: 22px;
+  border-radius: 14px;
   background: var(--card);
   border: 1.5px solid var(--line);
+  border-left: 7px solid var(--line-bright);
   padding: 14px 18px;
   display: flex;
   align-items: center;
   gap: 14px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
 }
 .row-card.top-rank {
-  background: linear-gradient(135deg, rgba(46, 22, 88, 0.94) 0%, rgba(21, 16, 52, 0.94) 72%);
-  border: 2px solid rgba(244, 63, 151, 0.62);
-  box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.52),
-    0 0 28px rgba(244, 63, 151, 0.22);
+  background: var(--card-hi);
+  border: 2px solid var(--line-bright);
+  border-left: 10px solid var(--primary);
 }
-.rank-col {
-  width: 68px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.rank-glow {
-  font-size: 58px;
-  line-height: 1;
-  color: #e9d5ff;
-  text-shadow:
-    0 0 14px rgba(139, 92, 246, 0.88),
-    0 0 30px rgba(99, 102, 241, 0.62);
-}
-.row-card.top-rank .rank-glow {
-  color: #fff;
-  text-shadow:
-    0 0 16px rgba(244, 63, 151, 0.95),
-    0 0 34px rgba(251, 191, 36, 0.72);
-}
-.row-cover {
-  width: 106px;
-  height: 158px;
-  border-radius: 14px;
-}
+.rank-col { width: 68px; flex: none; display: flex; justify-content: center; }
+.rank-glow { font-size: 58px; line-height: 1; color: var(--secondary); }
+.row-card.top-rank .rank-glow { color: var(--primary); }
+.row-cover { width: 106px; height: 158px; border-radius: 10px; }
 .row-mid {
   flex: 1;
   min-width: 0;
   height: 158px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
 }
-.row-title {
-  font-size: 34px;
-  font-weight: 800;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.row-pills {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.row-heat-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.row-heat-track {
-  flex: 1;
-}
-.row-heat-text {
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--cyan);
-  flex: none;
-}
+.row-title { font-size: 33px; font-weight: 800; color: var(--ink); }
+.row-pills { display: flex; align-items: center; gap: 8px; }
+.row-heat-row { width: 100%; display: flex; align-items: center; gap: 10px; }
+.row-heat-track { flex: 1; }
+.row-heat-text { font-size: 19px; font-weight: 700; color: var(--secondary); flex: none; }
 .row-right {
   width: 162px;
   height: 158px;
@@ -662,163 +613,74 @@ body {
   align-items: flex-end;
   justify-content: space-between;
 }
-.row-score {
-  width: 154px;
-  height: 60px;
-  font-size: 30px;
-}
-.row-delta {
-  width: 154px;
-  height: 62px;
-  font-size: 29px;
-}
+.row-score { width: 154px; height: 60px; font-size: 29px; }
+.row-delta { width: 154px; height: 62px; font-size: 28px; }
 
-/* Scene 3: Movers & CTA */
-.focus-eyebrow {
-  left: 48px;
-  top: 202px;
-  font-size: 28px;
-  font-weight: 800;
-  color: var(--magenta);
-  letter-spacing: 2.5px;
-}
-.focus-title {
-  left: 48px;
-  top: 244px;
-  font-size: 70px;
-  line-height: 1.06;
-  color: var(--ink);
-  text-shadow: 0 0 26px rgba(168, 85, 247, 0.50);
-}
+/* Scene 3: Standout Picks & CTA */
+.focus-eyebrow { left: 48px; top: 196px; font-size: 27px; font-weight: 800; color: var(--secondary); letter-spacing: 2px; }
+.focus-title { left: 48px; top: 238px; font-size: 68px; line-height: 1.06; color: var(--ink); }
 .focus-stack {
   position: absolute;
   left: 48px;
-  top: 342px;
+  top: 338px;
   width: 852px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
 }
 .focus-card {
-  border-radius: 24px;
+  border-radius: 16px;
   background: var(--card);
   border: 2px solid var(--line);
-  padding: 24px 26px;
+  border-left: 9px solid var(--primary);
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.50);
 }
-.focus-card.mover {
-  height: 414px;
-  border-color: rgba(34, 211, 238, 0.48);
-  background: linear-gradient(150deg, rgba(24, 22, 68, 0.94) 0%, rgba(13, 12, 38, 0.94) 72%);
-}
-.focus-card.rated {
-  height: 366px;
-  border-color: rgba(251, 191, 36, 0.46);
-  background: linear-gradient(150deg, rgba(35, 22, 66, 0.94) 0%, rgba(15, 12, 38, 0.94) 72%);
-}
-.focus-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.focus-tag-cyan {
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--indigo), var(--cyan));
-  color: #060614;
-  font-size: 22px;
+.focus-card.mover { height: 416px; background: var(--card-hi); border-color: var(--line-bright); }
+.focus-card.rated { height: 370px; }
+.focus-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.focus-tag {
+  padding: 6px 15px;
+  border-radius: 6px;
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font-size: 21px;
   font-weight: 800;
-  letter-spacing: 0.8px;
 }
-.focus-tag-gold {
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #f59e0b, #fde047);
-  color: #090617;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-}
-.focus-body {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-.focus-cover-lg {
-  width: 160px;
-  height: 238px;
-  border-radius: 16px;
-}
-.focus-cover-md {
-  width: 138px;
-  height: 204px;
-  border-radius: 16px;
-}
+.focus-tag.gold { background: linear-gradient(90deg, #eab308, #fde047); color: #0f0c08; }
+.focus-body { display: flex; align-items: center; gap: 22px; }
+.focus-cover-lg { width: 158px; height: 236px; border-radius: 10px; }
+.focus-cover-md { width: 136px; height: 202px; border-radius: 10px; }
 .focus-info {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  align-items: flex-start;
+  gap: 14px;
 }
-.focus-anime-title {
-  font-size: 42px;
-  font-weight: 800;
-  color: #fff;
-  white-space: nowrap;
-}
-.focus-metric-row {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-.focus-big-delta {
-  padding: 10px 22px;
-  font-size: 66px;
-  line-height: 1;
-}
-.focus-big-score {
-  font-size: 76px;
-  line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 28px rgba(251, 191, 36, 0.45);
-}
-.focus-meta-line {
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--lavender);
-  white-space: nowrap;
-}
-.focus-meta-line b {
-  color: #fff;
-}
+.focus-anime-title { font-size: 40px; font-weight: 800; color: var(--ink); }
+.focus-metric-row { display: flex; align-items: center; gap: 18px; }
+.focus-big-delta { padding: 10px 20px; font-size: 62px; line-height: 1; }
+.focus-big-score { font-size: 72px; line-height: 1; color: #facc15; }
+.focus-meta-line { font-size: 25px; font-weight: 600; color: var(--sub); }
+.focus-meta-line b { color: var(--ink); }
 .cta-box {
-  height: 210px;
-  border-radius: 24px;
-  background: linear-gradient(110deg, rgba(99, 102, 241, 0.34), rgba(168, 85, 247, 0.34), rgba(244, 63, 151, 0.30));
-  border: 2px solid rgba(192, 132, 252, 0.62);
-  padding: 26px 30px;
+  height: 214px;
+  border-radius: 16px;
+  background: var(--card-hi);
+  border: 2px solid var(--line-bright);
+  border-top: 6px solid var(--primary);
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
-  box-shadow: 0 0 34px rgba(168, 85, 247, 0.25);
 }
-.cta-main {
-  font-size: 44px;
-  color: #fff;
-  white-space: nowrap;
-  text-shadow: 0 0 22px rgba(244, 63, 151, 0.45);
-}
-.cta-sub {
-  font-size: 27px;
-  font-weight: 700;
-  color: #e0e7ff;
-  white-space: nowrap;
-}
+.cta-main { font-size: 43px; color: var(--ink); }
+.cta-sub { font-size: 26px; font-weight: 700; color: var(--sub); }
 
 /* Animations */
 .up { animation: up .55s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
@@ -827,15 +689,18 @@ body {
 .grow { animation: grow .85s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
 @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-1600px); } }
 @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
-@keyframes up { from { opacity: 0; transform: translateY(42px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes pop { from { opacity: 0; transform: scale(.65); } to { opacity: 1; transform: scale(1); } }
-@keyframes slam { from { opacity: 0; transform: translateX(-90px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes up { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.68); } to { opacity: 1; transform: scale(1); } }
+@keyframes slam { from { opacity: 0; transform: translateX(-85px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 </style>
 <body>
 <script>
 const D = window.DATA;
 const DURATIONS = D.durations;
+const STYLE = D.style || 'compact';
+const SMETA = D.style_meta || {};
+document.documentElement.dataset.style = STYLE;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -847,8 +712,8 @@ const badgeColor = tone => ({
   new: 'var(--new)',
   flat: 'var(--flat)',
   countdown: '#67e8f9',
-  score: 'var(--gold)',
-  gem: '#d8b4fe',
+  score: '#facc15',
+  gem: 'var(--secondary)',
 }[tone] || 'var(--flat)');
 
 function metricPct(value, maxValue) {
@@ -856,13 +721,22 @@ function metricPct(value, maxValue) {
   return Math.max(18, Math.min(100, ratio)).toFixed(1);
 }
 
+function compactTitle(s, maxLen = 26) {
+  const text = String(s ?? '').trim();
+  if (text.length <= maxLen) return text;
+  let cut = text.slice(0, maxLen - 1).replace(/[\s:;,\-—/|]+$/, '');
+  const space = cut.lastIndexOf(' ');
+  if (space > Math.floor(maxLen / 2)) {
+    cut = cut.slice(0, space).replace(/[\s:;,\-—/|]+$/, '');
+  }
+  return `${cut}…`;
+}
+
 function shell(inner) {
   const baseTicker = D.ticker_text || `★ ${D.board_title.toUpperCase()} · ANILIST CHART · ANIME LORE ATLAS STUDIO · `;
   const tickerLine = baseTicker.repeat(4);
   return `<section class="scene">
-    <div class="cyber-bg"></div>
-    <div class="neon-orb-a"></div>
-    <div class="neon-orb-b"></div>
+    <div class="manga-bg"></div>
     <div class="top-stripe"></div>
     <div class="abs head">
       <div class="brand-row">
@@ -880,18 +754,7 @@ function shell(inner) {
   </section>`;
 }
 
-function compactTitle(s, maxLen = 28) {
-  const text = String(s ?? '').trim();
-  if (text.length <= maxLen) return text;
-  let cut = text.slice(0, maxLen - 1).replace(/[\s:;,\-—/|]+$/, '');
-  const space = cut.lastIndexOf(' ');
-  if (space > Math.floor(maxLen / 2)) {
-    cut = cut.slice(0, space).replace(/[\s:;,\-—/|]+$/, '');
-  }
-  return `${cut}…`;
-}
-
-function sceneSpotlight() {
+function sceneSpotlightCompact() {
   const lead = D.lead;
   const card1 = D.featured_card1 || D.biggest_mover;
   const card2 = D.featured_card2 || D.highest_rated;
@@ -910,12 +773,12 @@ function sceneSpotlight() {
       </div>
 
       <div class="hero-split">
-        <div class="cover-frame hero-poster pop" style="--d:.20s;--accent:${esc(lead.accent_color)}">
+        <div class="cover-frame hero-poster pop" style="--d:.20s">
           <img class="cover-img" src="${esc(lead.cover_src)}" alt="${esc(lead.title)}">
         </div>
         <div class="hero-info">
           <div class="hero-rank-row">
-            <span class="hero-rank-glow disp pop" style="--d:.24s" data-t>#01</span>
+            <span class="hero-rank-glow disp pop" style="--d:.24s" data-t>#0${lead.rank}</span>
             <span class="hero-rank-sub" data-t data-fit="265">${esc(D.spotlight_sub)}</span>
           </div>
           <div class="hero-anime-name" data-t data-fit="475">${esc(lead.short_title)}</div>
@@ -941,7 +804,7 @@ function sceneSpotlight() {
           <span data-t data-fit="360">${esc(lead.popularity_label)} FANS TRACKING</span>
         </div>
         <div class="track track-lg">
-          <div class="fill fill-neon grow" style="--d:.36s;width:${scorePct}%"></div>
+          <div class="fill grow" style="--d:.36s;width:${scorePct}%"></div>
         </div>
       </div>
     </div>
@@ -950,7 +813,7 @@ function sceneSpotlight() {
       <div class="pulse-box up" style="--d:.46s">
         <div class="pulse-label" data-t data-fit="365">${esc(D.scene3_card1_tag)}</div>
         <div class="pulse-body">
-          <div class="cover-frame mini-cover" style="--accent:${esc(card1.accent_color)}">
+          <div class="cover-frame mini-cover">
             <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="pulse-right">
@@ -964,7 +827,7 @@ function sceneSpotlight() {
       <div class="pulse-box up" style="--d:.54s">
         <div class="pulse-label" data-t data-fit="365">${esc(D.scene3_card2_tag)}</div>
         <div class="pulse-body">
-          <div class="cover-frame mini-cover" style="--accent:${esc(card2.accent_color)}">
+          <div class="cover-frame mini-cover">
             <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="pulse-right">
@@ -978,6 +841,121 @@ function sceneSpotlight() {
   `);
 }
 
+function sceneSpotlightVersus() {
+  const pair = (D.versus_pair && D.versus_pair.length >= 2) ? D.versus_pair : D.anime.slice(0, 2);
+  const a = pair[0], b = pair[1];
+  const va = Math.max(1, Number(a.metric_bar_value) || 1);
+  const vb = Math.max(1, Number(b.metric_bar_value) || 1);
+  const pctA = Math.max(20, Math.min(80, Math.round((va / (va + vb)) * 100)));
+  const pctB = 100 - pctA;
+
+  return shell(`
+    <div class="abs eyebrow slam" data-t data-fit="940">${esc(SMETA.eyebrow_tag || 'HEAD-TO-HEAD ANIME DUEL')}</div>
+    <div class="abs hero-title disp slam" style="--d:.08s" data-t data-fit="950">${esc(D.board_title.toUpperCase())}</div>
+
+    <div class="vs-arena">
+      <div class="vs-grid">
+        <div class="vs-badge-mid disp pop" style="--d:.32s" data-t>VS</div>
+        <div class="vs-card up" style="--d:.14s">
+          <div class="hero-top-row" style="width:100%">
+            <span class="crown-pill" data-t>RANK #0${a.rank}</span>
+            <span class="ep-pill" data-t data-fit="165">${esc(a.episode_label)}</span>
+          </div>
+          <div class="cover-frame vs-poster">
+            <img class="cover-img" src="${esc(a.cover_src)}" alt="${esc(a.title)}">
+          </div>
+          <div class="vs-name" data-t data-fit="365">${esc(compactTitle(a.short_title, 24))}</div>
+          <span class="genre-pill" data-t data-fit="350">${esc(a.genre_label)}</span>
+          <div class="vs-stat-row">
+            <span class="vs-score disp" data-t data-fit="175">★ ${esc(a.score_label)}</span>
+            <span class="vs-heat" data-t data-fit="175">${esc(a.metric_bar_label)}</span>
+          </div>
+        </div>
+
+        <div class="vs-card right-side up" style="--d:.22s">
+          <div class="hero-top-row" style="width:100%">
+            <span class="crown-pill" style="background:#ffffff;color:#071124" data-t>RANK #0${b.rank}</span>
+            <span class="ep-pill" data-t data-fit="165">${esc(b.episode_label)}</span>
+          </div>
+          <div class="cover-frame vs-poster">
+            <img class="cover-img" src="${esc(b.cover_src)}" alt="${esc(b.title)}">
+          </div>
+          <div class="vs-name" data-t data-fit="365">${esc(compactTitle(b.short_title, 24))}</div>
+          <span class="genre-pill" data-t data-fit="350">${esc(b.genre_label)}</span>
+          <div class="vs-stat-row">
+            <span class="vs-score disp" data-t data-fit="175">★ ${esc(b.score_label)}</span>
+            <span class="vs-heat" style="color:#ffffff" data-t data-fit="175">${esc(b.metric_bar_label)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="vs-bar-card up" style="--d:.40s">
+        <div class="hero-top-row">
+          <span class="crown-pill" data-t>CLOSE-HEAT MATCHUP</span>
+          <span class="date-pill" data-t data-fit="340">${esc(a.badge_label)} vs ${esc(b.badge_label)}</span>
+        </div>
+        <div class="hero-bar-labels">
+          <span style="color:#38bdf8" data-t data-fit="370">${esc(compactTitle(a.short_title, 22))} · ${pctA}%</span>
+          <span style="color:#ffffff" data-t data-fit="370">${pctB}% · ${esc(compactTitle(b.short_title, 22))}</span>
+        </div>
+        <div class="vs-meter">
+          <div class="vs-meter-a grow" style="--d:.48s;width:${pctA}%"></div>
+          <div class="vs-meter-b grow" style="--d:.48s;width:${pctB}%"></div>
+        </div>
+        <div class="hero-bar-labels">
+          <span data-t data-fit="380">${esc(a.popularity_label)} FANS · SCORE ${esc(a.score_label)}</span>
+          <span data-t data-fit="380">SCORE ${esc(b.score_label)} · ${esc(b.popularity_label)} FANS</span>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneSpotlightPoster() {
+  const pick = D.poster_pick || D.highest_rated || D.lead;
+  const scorePct = pick.average_score ? Math.max(20, Math.min(100, pick.average_score)) : 82;
+  return shell(`
+    <div class="abs eyebrow slam" data-t data-fit="940">${esc(SMETA.eyebrow_tag || 'MASTERPIECE COVER ISSUE')}</div>
+    <div class="abs hero-title disp slam" style="--d:.08s" data-t data-fit="950">${esc(D.board_title.toUpperCase())}</div>
+
+    <div class="poster-stage up" style="--d:.16s">
+      <img class="cover-img poster-bleed" src="${esc(pick.cover_src)}" alt="${esc(pick.title)}">
+      <div class="poster-scrim"></div>
+      <div class="poster-top-tags">
+        <span class="crown-pill" data-t data-fit="300">COVER PICK · RANK #0${pick.rank}</span>
+        <span class="delta ${esc(pick.badge_tone)} hero-delta-pill pop" style="--d:.28s" data-t data-fit="210">${esc(pick.badge_label)}</span>
+      </div>
+      <div class="poster-info-card up" style="--d:.30s">
+        <div class="poster-kicker" data-t data-fit="740">${esc(pick.episode_label)} · ${esc(pick.genre_label.toUpperCase())}</div>
+        <div class="poster-title disp" data-t data-fit="740">${esc(pick.short_title)}</div>
+        <div class="poster-stats">
+          <div class="poster-stat">
+            <span class="poster-stat-k" data-t>ANILIST SCORE</span>
+            <span class="poster-stat-v disp" data-t data-fit="210">★ ${esc(pick.score_label)}</span>
+          </div>
+          <div class="poster-stat">
+            <span class="poster-stat-k" data-t>${esc(D.stat2_label)}</span>
+            <span class="poster-stat-v disp" data-t data-fit="210">${esc(pick.stat2_value)}</span>
+          </div>
+          <div class="poster-stat">
+            <span class="poster-stat-k" data-t>FANS TRACKING</span>
+            <span class="poster-stat-v disp" data-t data-fit="210">${esc(pick.popularity_label)}</span>
+          </div>
+        </div>
+        <div class="track track-lg" style="width:100%">
+          <div class="fill grow" style="--d:.44s;width:${scorePct}%"></div>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneSpotlight() {
+  if (STYLE === 'versus') return sceneSpotlightVersus();
+  if (STYLE === 'poster') return sceneSpotlightPoster();
+  return sceneSpotlightCompact();
+}
+
 function sceneLeaderboard() {
   const maxMetric = Math.max(...D.anime.map(a => Number(a.metric_bar_value) || 1), 1);
   const rows = D.anime.map((item, idx) => {
@@ -989,7 +967,7 @@ function sceneLeaderboard() {
       <div class="rank-col">
         <div class="rank-glow disp" data-t>${rankStr}</div>
       </div>
-      <div class="cover-frame row-cover" style="--accent:${esc(item.accent_color)}">
+      <div class="cover-frame row-cover">
         <img class="cover-img" src="${esc(item.cover_src)}" alt="${esc(item.title)}">
       </div>
       <div class="row-mid">
@@ -1001,7 +979,7 @@ function sceneLeaderboard() {
         <div class="row-heat-row">
           <div class="row-heat-track">
             <div class="track track-sm">
-              <div class="fill ${isTop ? 'fill-neon' : 'fill-violet'} grow" style="--d:${barDelay}s;width:${metricPct(item.metric_bar_value, maxMetric)}%"></div>
+              <div class="fill grow" style="--d:${barDelay}s;width:${metricPct(item.metric_bar_value, maxMetric)}%"></div>
             </div>
           </div>
           <span class="row-heat-text" data-t data-fit="150">${esc(item.metric_bar_label)}</span>
@@ -1031,14 +1009,14 @@ function sceneMovers() {
     <div class="focus-stack">
       <div class="focus-card mover up" style="--d:.16s">
         <div class="focus-head">
-          <span class="focus-tag-cyan" data-t data-fit="310">${esc(D.scene3_card1_tag)}</span>
+          <span class="focus-tag" data-t data-fit="310">${esc(D.scene3_card1_tag)}</span>
           <div class="brand-row">
             <span class="ep-pill" data-t data-fit="195">${esc(card1.episode_label)}</span>
             <span class="genre-pill" data-t>RANK #0${card1.rank}</span>
           </div>
         </div>
         <div class="focus-body">
-          <div class="cover-frame focus-cover-lg" style="--accent:${esc(card1.accent_color)}">
+          <div class="cover-frame focus-cover-lg">
             <img class="cover-img" src="${esc(card1.cover_src)}" alt="${esc(card1.title)}">
           </div>
           <div class="focus-info">
@@ -1054,14 +1032,14 @@ function sceneMovers() {
 
       <div class="focus-card rated up" style="--d:.34s">
         <div class="focus-head">
-          <span class="focus-tag-gold" data-t data-fit="310">${esc(D.scene3_card2_tag)}</span>
+          <span class="focus-tag gold" data-t data-fit="310">${esc(D.scene3_card2_tag)}</span>
           <div class="brand-row">
             <span class="ep-pill" data-t data-fit="195">${esc(card2.episode_label)}</span>
             <span class="genre-pill" data-t>RANK #0${card2.rank}</span>
           </div>
         </div>
         <div class="focus-body">
-          <div class="cover-frame focus-cover-md" style="--accent:${esc(card2.accent_color)}">
+          <div class="cover-frame focus-cover-md">
             <img class="cover-img" src="${esc(card2.cover_src)}" alt="${esc(card2.title)}">
           </div>
           <div class="focus-info">

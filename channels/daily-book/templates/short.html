@@ -6,7 +6,9 @@
   font-family: Smiley;
   src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
 }
-:root {
+:root,
+:root[data-style="hardcover"] {
+  /* Theme 2: 墨绿精装 (British Forest Cloth Hardcover & Antique Brass) */
   --bg-deep: #0e1814;
   --bg-study:
     radial-gradient(ellipse 68% 44% at 50% 37%, rgba(224, 178, 92, 0.16), transparent 64%),
@@ -18,6 +20,25 @@
   --walnut-card: linear-gradient(160deg, rgba(35, 24, 17, 0.90) 0%, rgba(18, 29, 24, 0.92) 100%);
   --green-card: linear-gradient(155deg, rgba(20, 39, 31, 0.92) 0%, rgba(24, 18, 13, 0.92) 100%);
   --parchment-card: linear-gradient(160deg, rgba(44, 31, 20, 0.92) 0%, rgba(23, 33, 27, 0.94) 100%);
+  --top-row-bg: linear-gradient(135deg, rgba(48, 31, 18, 0.96) 0%, rgba(22, 46, 35, 0.96) 100%);
+  --cta-bg: linear-gradient(125deg, rgba(25, 56, 43, 0.94) 0%, rgba(56, 36, 20, 0.94) 100%);
+  --metric-box-bg: rgba(12, 22, 18, 0.72);
+  --ticker-bg: linear-gradient(90deg, rgba(20, 38, 30, 0.78), rgba(43, 29, 19, 0.84), rgba(20, 38, 30, 0.78));
+  --ticker-ink: rgba(245, 219, 159, 0.78);
+  --chart-banner-bg: linear-gradient(90deg, rgba(22, 46, 36, 0.94), rgba(50, 33, 20, 0.94));
+  --pill-bg: rgba(228, 190, 115, 0.13);
+  --date-pill-bg: rgba(228, 190, 115, 0.11);
+  --rating-bg: rgba(228, 190, 115, 0.14);
+  --tag-bg: rgba(228, 190, 115, 0.18);
+  --top-bar-grad: linear-gradient(90deg, #4b311d 0%, #b5853b 22%, #f4d99b 50%, #b5853b 78%, #4b311d 100%);
+  --top-bar-shadow: 0 2px 24px rgba(228, 190, 115, 0.45);
+  --lamp-glow-bg: radial-gradient(circle, rgba(235, 188, 102, 0.17) 0%, rgba(196, 134, 52, 0.06) 44%, transparent 72%);
+  --grain-x: rgba(228, 190, 115, 0.018);
+  --grain-y: rgba(255, 244, 220, 0.015);
+  --filigree-outer: rgba(228, 190, 115, 0.26);
+  --filigree-inner: rgba(228, 190, 115, 0.14);
+  --filigree-corner: rgba(228, 190, 115, 0.62);
+  --quote-glyph-ink: rgba(228, 190, 115, 0.42);
   --gold: #e4be73;
   --gold-bright: #f5db9f;
   --gold-soft: rgba(228, 190, 115, 0.34);
@@ -40,7 +61,152 @@
   --flat-bg: rgba(124, 108, 84, 0.26);
   --flat-bd: rgba(212, 196, 166, 0.40);
   --seal: linear-gradient(135deg, #9d3a2c 0%, #6f2419 100%);
+  --seal-ink: #f8f1e3;
+  --card-shadow: 0 18px 46px rgba(0, 0, 0, 0.50);
+  --card-shadow-strong: 0 24px 60px rgba(0, 0, 0, 0.60);
+  --title-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+  --rank-shadow: 0 6px 26px rgba(228, 190, 115, 0.34);
+  --book-bg: #17120e;
+  --book-shadow:
+    10px 0 0 -2px #efe2c6,
+    13px 0 0 -1px rgba(182, 150, 98, 0.85),
+    0 34px 70px rgba(0, 0, 0, 0.78),
+    0 14px 28px rgba(0, 0, 0, 0.60),
+    0 0 42px rgba(228, 190, 115, 0.18);
 }
+
+:root[data-style="cream"] {
+  /* Theme 1: 暖米纸张 (Warm Cream Editorial Paper & Terracotta Seal) */
+  --bg-deep: #f4ecde;
+  --bg-study:
+    radial-gradient(ellipse 70% 42% at 50% 34%, rgba(255, 252, 244, 0.82), transparent 64%),
+    radial-gradient(circle at 12% 18%, rgba(214, 186, 142, 0.24), transparent 46%),
+    radial-gradient(circle at 88% 82%, rgba(196, 154, 108, 0.22), transparent 48%),
+    linear-gradient(170deg, #faf5ea 0%, #f3ead8 48%, #eae0cb 100%);
+  --walnut-card: linear-gradient(160deg, rgba(255, 252, 246, 0.96) 0%, rgba(249, 242, 229, 0.96) 100%);
+  --green-card: linear-gradient(155deg, rgba(252, 248, 240, 0.96) 0%, rgba(244, 236, 221, 0.96) 100%);
+  --parchment-card: linear-gradient(160deg, rgba(255, 253, 248, 0.98) 0%, rgba(248, 240, 226, 0.98) 100%);
+  --top-row-bg: linear-gradient(135deg, rgba(255, 250, 238, 0.98) 0%, rgba(245, 233, 212, 0.98) 100%);
+  --cta-bg: linear-gradient(125deg, rgba(245, 234, 214, 0.96) 0%, rgba(252, 246, 236, 0.96) 100%);
+  --metric-box-bg: rgba(238, 226, 206, 0.62);
+  --ticker-bg: linear-gradient(90deg, rgba(240, 229, 210, 0.90), rgba(249, 242, 230, 0.94), rgba(240, 229, 210, 0.90));
+  --ticker-ink: #6a4c2f;
+  --chart-banner-bg: linear-gradient(90deg, rgba(249, 241, 225, 0.98), rgba(242, 230, 208, 0.98));
+  --pill-bg: rgba(154, 91, 30, 0.09);
+  --date-pill-bg: rgba(154, 91, 30, 0.09);
+  --rating-bg: rgba(154, 91, 30, 0.11);
+  --tag-bg: rgba(158, 53, 40, 0.10);
+  --top-bar-grad: linear-gradient(90deg, #9e3528 0%, #c07839 30%, #d8a65a 50%, #c07839 70%, #9e3528 100%);
+  --top-bar-shadow: 0 2px 14px rgba(154, 91, 30, 0.24);
+  --lamp-glow-bg: radial-gradient(circle, rgba(255, 251, 240, 0.55) 0%, rgba(226, 194, 146, 0.12) 48%, transparent 72%);
+  --grain-x: rgba(120, 88, 52, 0.028);
+  --grain-y: rgba(120, 88, 52, 0.022);
+  --filigree-outer: rgba(138, 94, 48, 0.30);
+  --filigree-inner: rgba(138, 94, 48, 0.16);
+  --filigree-corner: rgba(158, 53, 40, 0.65);
+  --quote-glyph-ink: rgba(158, 53, 40, 0.28);
+  --gold: #9a5b1e;
+  --gold-bright: #7d3e14;
+  --gold-soft: rgba(140, 96, 52, 0.28);
+  --gold-border: rgba(140, 96, 52, 0.48);
+  --gold-dim: rgba(140, 96, 52, 0.18);
+  --ivory: #211812;
+  --sand: #544234;
+  --bronze: #725b46;
+  --muted: #8a7560;
+  --up: #0f6e49;
+  --up-bg: rgba(16, 128, 84, 0.13);
+  --up-bd: rgba(15, 110, 73, 0.42);
+  --down: #a62c22;
+  --down-bg: rgba(182, 54, 42, 0.12);
+  --down-bd: rgba(166, 44, 34, 0.38);
+  --new: #8a4a0c;
+  --new-bg: rgba(196, 122, 32, 0.15);
+  --new-bd: rgba(138, 74, 12, 0.42);
+  --flat: #5d4f40;
+  --flat-bg: rgba(114, 96, 76, 0.12);
+  --flat-bd: rgba(114, 96, 76, 0.34);
+  --seal: linear-gradient(135deg, #a6372a 0%, #7d2319 100%);
+  --seal-ink: #fffaf2;
+  --card-shadow: 0 12px 30px rgba(72, 48, 24, 0.10);
+  --card-shadow-strong: 0 16px 38px rgba(72, 48, 24, 0.14);
+  --title-shadow: none;
+  --rank-shadow: none;
+  --book-bg: #e8dcc8;
+  --book-shadow:
+    10px 0 0 -2px #fdf8ec,
+    13px 0 0 -1px rgba(156, 122, 78, 0.65),
+    0 24px 48px rgba(62, 40, 20, 0.24),
+    0 10px 20px rgba(62, 40, 20, 0.16);
+}
+
+:root[data-style="midnight"] {
+  /* Theme 3: 深夜书房 (Midnight Ink Study & Warm Desk-Lamp Amber) */
+  --bg-deep: #090d19;
+  --bg-study:
+    radial-gradient(ellipse 68% 42% at 50% 34%, rgba(242, 184, 98, 0.16), transparent 64%),
+    radial-gradient(circle at 14% 16%, rgba(34, 52, 98, 0.56), transparent 48%),
+    radial-gradient(circle at 86% 24%, rgba(76, 48, 28, 0.44), transparent 48%),
+    radial-gradient(circle at 22% 84%, rgba(28, 42, 82, 0.54), transparent 50%),
+    linear-gradient(170deg, #090e1c 0%, #10182d 42%, #151b2c 76%, #0b101d 100%);
+  --walnut-card: linear-gradient(160deg, rgba(18, 26, 46, 0.92) 0%, rgba(13, 19, 34, 0.94) 100%);
+  --green-card: linear-gradient(155deg, rgba(22, 31, 56, 0.92) 0%, rgba(16, 21, 36, 0.94) 100%);
+  --parchment-card: linear-gradient(160deg, rgba(24, 33, 58, 0.94) 0%, rgba(15, 22, 38, 0.96) 100%);
+  --top-row-bg: linear-gradient(135deg, rgba(32, 42, 74, 0.96) 0%, rgba(20, 28, 50, 0.96) 100%);
+  --cta-bg: linear-gradient(125deg, rgba(26, 38, 68, 0.95) 0%, rgba(52, 36, 24, 0.94) 100%);
+  --metric-box-bg: rgba(9, 14, 28, 0.72);
+  --ticker-bg: linear-gradient(90deg, rgba(15, 22, 42, 0.84), rgba(32, 36, 56, 0.88), rgba(15, 22, 42, 0.84));
+  --ticker-ink: rgba(255, 218, 152, 0.82);
+  --chart-banner-bg: linear-gradient(90deg, rgba(20, 30, 56, 0.95), rgba(44, 34, 26, 0.95));
+  --pill-bg: rgba(242, 184, 98, 0.13);
+  --date-pill-bg: rgba(242, 184, 98, 0.12);
+  --rating-bg: rgba(242, 184, 98, 0.15);
+  --tag-bg: rgba(242, 184, 98, 0.18);
+  --top-bar-grad: linear-gradient(90deg, #1d2d54 0%, #c88a3c 24%, #ffd894 50%, #c88a3c 76%, #1d2d54 100%);
+  --top-bar-shadow: 0 2px 24px rgba(242, 184, 98, 0.42);
+  --lamp-glow-bg: radial-gradient(circle, rgba(246, 188, 100, 0.19) 0%, rgba(164, 114, 52, 0.06) 44%, transparent 72%);
+  --grain-x: rgba(180, 200, 240, 0.02);
+  --grain-y: rgba(246, 214, 160, 0.015);
+  --filigree-outer: rgba(242, 184, 98, 0.28);
+  --filigree-inner: rgba(166, 192, 240, 0.14);
+  --filigree-corner: rgba(242, 184, 98, 0.68);
+  --quote-glyph-ink: rgba(242, 184, 98, 0.42);
+  --gold: #f0b35e;
+  --gold-bright: #ffd998;
+  --gold-soft: rgba(240, 179, 94, 0.34);
+  --gold-border: rgba(240, 179, 94, 0.58);
+  --gold-dim: rgba(240, 179, 94, 0.20);
+  --ivory: #f4f1ea;
+  --sand: #cfd7e6;
+  --bronze: #a3aec4;
+  --muted: #7f8ba3;
+  --up: #6ee7b7;
+  --up-bg: rgba(16, 102, 76, 0.44);
+  --up-bd: rgba(110, 231, 183, 0.60);
+  --down: #fca5a5;
+  --down-bg: rgba(136, 42, 46, 0.44);
+  --down-bd: rgba(252, 165, 165, 0.58);
+  --new: #ffd998;
+  --new-bg: rgba(168, 104, 34, 0.46);
+  --new-bd: rgba(255, 217, 152, 0.70);
+  --flat: #c5cedf;
+  --flat-bg: rgba(96, 112, 146, 0.28);
+  --flat-bd: rgba(197, 206, 223, 0.42);
+  --seal: linear-gradient(135deg, #273e72 0%, #18274a 100%);
+  --seal-ink: #ffd998;
+  --card-shadow: 0 18px 46px rgba(2, 6, 18, 0.56);
+  --card-shadow-strong: 0 24px 62px rgba(2, 6, 18, 0.66);
+  --title-shadow: 0 4px 20px rgba(2, 6, 18, 0.60);
+  --rank-shadow: 0 6px 26px rgba(240, 179, 94, 0.34);
+  --book-bg: #0f1628;
+  --book-shadow:
+    10px 0 0 -2px #efe4ce,
+    13px 0 0 -1px rgba(198, 158, 96, 0.85),
+    0 34px 70px rgba(2, 6, 18, 0.82),
+    0 14px 28px rgba(2, 6, 18, 0.62),
+    0 0 42px rgba(240, 179, 94, 0.18);
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   width: 1080px;
@@ -77,15 +243,15 @@ body {
   background-image:
     repeating-linear-gradient(
       90deg,
-      rgba(228, 190, 115, 0.018) 0px,
-      rgba(228, 190, 115, 0.018) 1px,
+      var(--grain-x) 0px,
+      var(--grain-x) 1px,
       transparent 1px,
       transparent 64px
     ),
     repeating-linear-gradient(
       0deg,
-      rgba(255, 244, 220, 0.015) 0px,
-      rgba(255, 244, 220, 0.015) 1px,
+      var(--grain-y) 0px,
+      var(--grain-y) 1px,
       transparent 1px,
       transparent 48px
     );
@@ -98,7 +264,7 @@ body {
   width: 800px;
   height: 800px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(235, 188, 102, 0.17) 0%, rgba(196, 134, 52, 0.06) 44%, transparent 72%);
+  background: var(--lamp-glow-bg);
   pointer-events: none;
   animation: lampPulse 16s ease-in-out both;
 }
@@ -108,8 +274,8 @@ body {
   left: 0;
   width: 1080px;
   height: 9px;
-  background: linear-gradient(90deg, #4b311d 0%, #b5853b 22%, #f4d99b 50%, #b5853b 78%, #4b311d 100%);
-  box-shadow: 0 2px 24px rgba(228, 190, 115, 0.45);
+  background: var(--top-bar-grad);
+  box-shadow: var(--top-bar-shadow);
 }
 .study-frame-svg {
   position: absolute;
@@ -118,6 +284,9 @@ body {
   height: 1920px;
   pointer-events: none;
 }
+.filigree-outer { stroke: var(--filigree-outer); }
+.filigree-inner { stroke: var(--filigree-inner); }
+.filigree-corner { stroke: var(--filigree-corner); }
 
 .abs { position: absolute; white-space: nowrap; }
 
@@ -143,11 +312,11 @@ body {
   border-radius: 10px;
   background: var(--seal);
   border: 1.5px solid var(--gold-border);
-  color: var(--ivory);
+  color: var(--seal-ink);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: 3px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 .brand-sub {
   font-size: 24px;
@@ -161,7 +330,7 @@ body {
   color: var(--gold-bright);
   padding: 8px 18px;
   border-radius: 999px;
-  background: rgba(228, 190, 115, 0.11);
+  background: var(--date-pill-bg);
   border: 1.5px solid var(--gold-soft);
   letter-spacing: 1px;
 }
@@ -190,7 +359,7 @@ body {
   width: 852px;
   height: 68px;
   border-radius: 12px;
-  background: linear-gradient(90deg, rgba(20, 38, 30, 0.78), rgba(43, 29, 19, 0.84), rgba(20, 38, 30, 0.78));
+  background: var(--ticker-bg);
   border: 1.5px solid var(--gold-soft);
   overflow: hidden;
   display: flex;
@@ -199,7 +368,7 @@ body {
 .ticker {
   white-space: nowrap;
   font-size: 28px;
-  color: rgba(245, 219, 159, 0.74);
+  color: var(--ticker-ink);
   letter-spacing: 3px;
   animation: ticker 16s linear both;
 }
@@ -211,9 +380,9 @@ body {
   gap: 12px;
   padding: 9px 20px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(22, 46, 36, 0.94), rgba(50, 33, 20, 0.94));
+  background: var(--chart-banner-bg);
   border: 1.5px solid var(--gold-border);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 22px rgba(228, 190, 115, 0.14);
+  box-shadow: var(--card-shadow);
 }
 .chart-dot {
   width: 10px;
@@ -234,7 +403,7 @@ body {
   align-items: center;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(228, 190, 115, 0.13);
+  background: var(--pill-bg);
   border: 1px solid var(--gold-soft);
   color: var(--sand);
   font-size: 21px;
@@ -283,13 +452,8 @@ body {
   position: relative;
   border-radius: 8px 14px 14px 8px;
   border: 2px solid var(--gold-border);
-  background: #17120e;
-  box-shadow:
-    10px 0 0 -2px #efe2c6,
-    13px 0 0 -1px rgba(182, 150, 98, 0.85),
-    0 34px 70px rgba(0, 0, 0, 0.78),
-    0 14px 28px rgba(0, 0, 0, 0.60),
-    0 0 42px rgba(228, 190, 115, 0.18);
+  background: var(--book-bg);
+  box-shadow: var(--book-shadow);
   overflow: visible;
   flex: none;
 }
@@ -368,7 +532,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+  box-shadow: var(--card-shadow);
 }
 .s1-eyebrow {
   font-size: 23px;
@@ -381,7 +545,7 @@ body {
   font-weight: 800;
   line-height: 1.15;
   color: var(--ivory);
-  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+  text-shadow: var(--title-shadow);
   white-space: nowrap;
 }
 .s1-author-row {
@@ -405,7 +569,7 @@ body {
 }
 .s1-metric-box {
   border-radius: 16px;
-  background: rgba(12, 22, 18, 0.72);
+  background: var(--metric-box-bg);
   border: 1.5px solid var(--gold-dim);
   padding: 14px 12px;
   display: flex;
@@ -440,7 +604,7 @@ body {
   display: flex;
   align-items: center;
   gap: 24px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  box-shadow: var(--card-shadow);
 }
 .book-mini-stage {
   width: 140px;
@@ -484,9 +648,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow:
-    0 24px 56px rgba(0, 0, 0, 0.58),
-    inset 0 0 0 1px rgba(228, 190, 115, 0.14);
+  box-shadow: var(--card-shadow-strong);
 }
 .quote-header {
   display: flex;
@@ -502,7 +664,7 @@ body {
 .quote-glyph {
   font-size: 74px;
   line-height: 0.7;
-  color: rgba(228, 190, 115, 0.42);
+  color: var(--quote-glyph-ink);
   font-family: Georgia, serif;
 }
 .quote-body-slot {
@@ -547,7 +709,7 @@ body {
   align-items: center;
   justify-content: space-between;
   text-align: center;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  box-shadow: var(--card-shadow);
 }
 .dossier-k {
   font-size: 22px;
@@ -584,7 +746,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+  box-shadow: var(--card-shadow-strong);
 }
 .exlibris-tag {
   font-size: 23px;
@@ -620,7 +782,7 @@ body {
   width: 852px;
   height: 288px;
   border-radius: 26px;
-  background: linear-gradient(125deg, rgba(25, 56, 43, 0.94) 0%, rgba(56, 36, 20, 0.94) 100%);
+  background: var(--cta-bg);
   border: 2px solid var(--gold-border);
   padding: 32px 32px;
   display: flex;
@@ -628,7 +790,7 @@ body {
   align-items: center;
   justify-content: space-between;
   text-align: center;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), 0 0 30px rgba(228, 190, 115, 0.14);
+  box-shadow: var(--card-shadow);
 }
 .cta-kicker {
   font-size: 23px;
@@ -672,7 +834,7 @@ body {
   font-size: 68px;
   line-height: 1.08;
   color: var(--ivory);
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
+  text-shadow: var(--title-shadow);
 }
 .w1-lead-card {
   position: absolute;
@@ -687,7 +849,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
+  box-shadow: var(--card-shadow-strong);
 }
 .w1-lead-top {
   display: flex;
@@ -717,7 +879,7 @@ body {
   font-size: 100px;
   line-height: 0.9;
   color: var(--gold-bright);
-  text-shadow: 0 6px 26px rgba(228, 190, 115, 0.34);
+  text-shadow: var(--rank-shadow);
 }
 .w1-lead-title {
   font-size: 44px;
@@ -764,7 +926,7 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
+  box-shadow: var(--card-shadow);
 }
 .book-preview-thumb {
   width: 96px;
@@ -830,12 +992,12 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.44);
+  box-shadow: var(--card-shadow);
 }
 .w2-row.top-one {
-  background: linear-gradient(135deg, rgba(48, 31, 18, 0.96) 0%, rgba(22, 46, 35, 0.96) 100%);
+  background: var(--top-row-bg);
   border: 2px solid var(--gold-border);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56), 0 0 28px rgba(228, 190, 115, 0.18);
+  box-shadow: var(--card-shadow-strong);
 }
 .w2-rank {
   width: 64px;
@@ -886,7 +1048,7 @@ body {
 .w2-rating {
   padding: 7px 14px;
   border-radius: 12px;
-  background: rgba(228, 190, 115, 0.14);
+  background: var(--rating-bg);
   border: 1.5px solid var(--gold-soft);
   color: var(--gold-bright);
   font-size: 23px;
@@ -918,7 +1080,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+  box-shadow: var(--card-shadow);
 }
 .w3-card.rated {
   height: 374px;
@@ -932,7 +1094,7 @@ body {
 .w3-tag {
   padding: 7px 18px;
   border-radius: 999px;
-  background: rgba(228, 190, 115, 0.18);
+  background: var(--tag-bg);
   border: 1.5px solid var(--gold-border);
   color: var(--gold-bright);
   font-size: 22px;
@@ -1004,6 +1166,7 @@ body {
 <body>
 <script>
 const D = window.DATA;
+document.documentElement.dataset.style = D.style || 'hardcover';
 const DURATIONS = D.durations;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
@@ -1012,9 +1175,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
 
 function cornerFiligreeSvg() {
   return `<svg class="study-frame-svg" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
-    <rect x="24" y="84" width="1032" height="1444" rx="22" fill="none" stroke="rgba(228,190,115,0.26)" stroke-width="1.5"/>
-    <rect x="32" y="92" width="1016" height="1428" rx="18" fill="none" stroke="rgba(228,190,115,0.14)" stroke-width="1"/>
-    <g stroke="#e4be73" stroke-width="2.2" fill="none" stroke-opacity="0.62">
+    <rect class="filigree-outer" x="24" y="84" width="1032" height="1444" rx="22" fill="none" stroke-width="1.5"/>
+    <rect class="filigree-inner" x="32" y="92" width="1016" height="1428" rx="18" fill="none" stroke-width="1"/>
+    <g class="filigree-corner" stroke-width="2.2" fill="none">
       <path d="M 24 132 L 24 106 Q 24 84 46 84 L 72 84"/>
       <path d="M 1056 132 L 1056 106 Q 1056 84 1034 84 L 1008 84"/>
       <path d="M 24 1480 L 24 1506 Q 24 1528 46 1528 L 72 1528"/>

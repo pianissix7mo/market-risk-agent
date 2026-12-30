@@ -219,15 +219,73 @@ def prepare_cover_file(
     return _save_resized_jpeg(raw_bytes, cover_dir / f"{stem}.jpg", source_label=cleaned)
 
 
+STYLES = ("compact", "versus", "poster")
+STYLE_META: dict[str, dict[str, str]] = {
+    "compact": {
+        "theme_name": "Sakura Crimson",
+        "badge": "MANGA CHART",
+        "eyebrow_tag": "SAKURA EDITION · TRENDING CHART",
+    },
+    "versus": {
+        "theme_name": "Electric Blue",
+        "badge": "VS MATCHUP",
+        "eyebrow_tag": "ELECTRIC EDITION · HEAD-TO-HEAD DUEL",
+    },
+    "poster": {
+        "theme_name": "Dark Gold",
+        "badge": "COVER ISSUE",
+        "eyebrow_tag": "GOLD EDITION · MASTERPIECE SPOTLIGHT",
+    },
+}
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    """Rotate 3 anime magazine layouts (`compact` / `versus` / `poster`) by weekday or STYLE_OVERRIDE."""
+    day = date.fromisoformat(str(data["market_date"]))
+    wd = day.weekday()
+    if wd in (0, 3):
+        default_style = "compact"
+    elif wd in (1, 6):
+        default_style = "versus"
+    else:
+        default_style = "poster"
+    return video_utils.resolve_style(STYLES, default_style, override=override)
+
+
+def _pick_versus_pair(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pick 2 anime from Top 5 with the closest trending/score heat for a VS matchup."""
+    if len(items) < 2:
+        return list(items)
+    best_pair = (items[0], items[1])
+    best_key: tuple[float, int] | None = None
+    pool = items[: min(4, len(items))]
+    for i in range(len(pool)):
+        for j in range(i + 1, len(pool)):
+            a, b = pool[i], pool[j]
+            ma = max(1.0, float(a.get("metric_bar_value") or 1.0))
+            mb = max(1.0, float(b.get("metric_bar_value") or 1.0))
+            rel_gap = abs(ma - mb) / max(ma, mb)
+            score_a = float(a.get("average_score") or 75)
+            score_b = float(b.get("average_score") or 75)
+            score_gap = abs(score_a - score_b) / 100.0
+            key = (round(rel_gap * 0.7 + score_gap * 0.3, 4), i + j)
+            if best_key is None or key < best_key:
+                best_key = key
+                best_pair = (a, b)
+    return [best_pair[0], best_pair[1]]
+
+
 def view_model(
     data: dict[str, Any],
     *,
     prefetch_covers: bool = True,
     cover_dir: Path | None = None,
+    style_override: str | int | None = None,
 ) -> dict[str, Any]:
     """Build the slot-aware presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
     slot = str(data.get("slot") or "mon").strip().lower()
+    style, style_index = resolve_style(data, override=style_override)
     anime_items = list(data["anime"])[:5]
     by_id = {str(a.get("id")): a for a in anime_items}
     summary = data.get("summary") or {}
@@ -318,11 +376,18 @@ def view_model(
         return normalized[0]
 
     lead_norm = _pick_norm(lead_raw)
+    rated_norm = _pick_norm(rated_raw)
+    # Poster masterpiece prefers highest score unless soft-dedup explicitly rotated cover lead
+    poster_pick = lead_norm if summary.get("cover_lead_soft_dedup") else rated_norm
+    versus_pair = _pick_versus_pair(normalized)
     board_title = str(data.get("board_title") or "Weekly Top 5 Trending Airing")
     slot_badge = str(data.get("slot_badge") or f"{slot.upper()} · ANILIST")
 
     return {
         "durations": list(SCENE_SECONDS),
+        "style": style,
+        "style_index": style_index,
+        "style_meta": STYLE_META[style],
         "slot": slot,
         "slot_name": str(data.get("slot_name") or slot.upper()),
         "slot_badge": slot_badge,
@@ -357,8 +422,10 @@ def view_model(
         ),
         "date_label": date_label(str(data["market_date"])),
         "lead": lead_norm,
+        "versus_pair": versus_pair,
+        "poster_pick": poster_pick,
         "biggest_mover": _pick_norm(mover_raw),
-        "highest_rated": _pick_norm(rated_raw),
+        "highest_rated": rated_norm,
         "featured_card1": _pick_norm(card1_raw),
         "featured_card2": _pick_norm(card2_raw),
         "anime": normalized,

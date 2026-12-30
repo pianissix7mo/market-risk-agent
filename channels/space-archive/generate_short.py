@@ -128,9 +128,22 @@ def validate_input_data(data: dict[str, Any]) -> None:
         )
 
 
-def view_model(data: dict[str, Any]) -> dict[str, Any]:
+STYLES = ("starlight", "corona")
+STYLE_META: dict[str, dict[str, str]] = {
+    "starlight": {"name": "深空星夜银", "badge": "OBSERVATORY · 星夜银"},
+    "corona": {"name": "日冕暗金", "badge": "OBSERVATORY · 日冕金"},
+}
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    day = date.fromisoformat(str(data["market_date"]))
+    return video_utils.resolve_style(STYLES, day.timetuple().tm_yday % len(STYLES), override=override)
+
+
+def view_model(data: dict[str, Any], *, style_override: str | int | None = None) -> dict[str, Any]:
     """Build the pure presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
+    style, style_index = resolve_style(data, override=style_override)
 
     solar = data["solar_weather"]
     sw_obj = solar.get("solar_wind") if isinstance(solar.get("solar_wind"), dict) else None
@@ -291,6 +304,9 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "durations": list(SCENE_SECONDS),
+        "style": style,
+        "style_index": style_index,
+        "style_meta": STYLE_META[style],
         "channel_name": str(data.get("channel_name") or "宇宙档案"),
         "board_title": str(data.get("board_title") or "今日宇宙态势雷达"),
         "source_disclaimer": str(

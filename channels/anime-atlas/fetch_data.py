@@ -1414,6 +1414,85 @@ def _select_soonest_airing(top_items: list[dict[str, Any]]) -> dict[str, Any]:
     )
 
 
+def extract_recent_cover_leads(
+    history_data: dict[str, Any] | None,
+    *,
+    current_date: str,
+    lookback_days: int = 2,
+) -> dict[str, str]:
+    """Extract ``{iso_date: lead_anime_id_str}`` for the previous ``lookback_days`` days."""
+    if not isinstance(history_data, dict):
+        return {}
+    try:
+        target_day = date.fromisoformat(str(current_date)[:10])
+    except ValueError:
+        return {}
+
+    leads_by_day: dict[str, str] = {}
+    recent_leads = history_data.get("recent_leads")
+    if isinstance(recent_leads, dict):
+        for raw_day, raw_id in recent_leads.items():
+            d_str = str(raw_day).strip()[:10]
+            try:
+                age = (target_day - date.fromisoformat(d_str)).days
+            except ValueError:
+                continue
+            if 1 <= age <= lookback_days and str(raw_id or "").strip():
+                leads_by_day[d_str] = str(raw_id).strip()
+
+    entries = history_data.get("entries")
+    if isinstance(entries, dict):
+        for raw_key, entry in entries.items():
+            if not isinstance(entry, dict):
+                continue
+            meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+            d_str = str(meta.get("market_date") or entry.get("date_toronto") or "").strip()[:10]
+            if not d_str:
+                m = _SNAPSHOT_KEY_RE.fullmatch(str(raw_key).strip())
+                if m:
+                    d_str = m.group(2)
+                elif _ISO_DATE_RE.fullmatch(str(raw_key).strip()):
+                    d_str = str(raw_key).strip()
+            if not d_str:
+                continue
+            try:
+                age = (target_day - date.fromisoformat(d_str)).days
+            except ValueError:
+                continue
+            if not (1 <= age <= lookback_days):
+                continue
+            lead_raw = meta.get("lead_anime_id")
+            if lead_raw is None and isinstance(meta.get("top5_ids"), list) and meta["top5_ids"]:
+                lead_raw = meta["top5_ids"][0]
+            if lead_raw is not None and str(lead_raw).strip():
+                leads_by_day.setdefault(d_str, str(lead_raw).strip())
+    return leads_by_day
+
+
+def select_cover_lead(
+    top_items: list[dict[str, Any]],
+    history_data: dict[str, Any] | None,
+    *,
+    current_date: str,
+) -> tuple[dict[str, Any], bool]:
+    """Soft 3-day IP dedup: avoid making the same anime cover protagonist 3 consecutive days."""
+    if len(top_items) < 2:
+        return top_items[0], False
+    leads_by_day = extract_recent_cover_leads(history_data, current_date=current_date, lookback_days=2)
+    try:
+        target_day = date.fromisoformat(str(current_date)[:10])
+    except ValueError:
+        return top_items[0], False
+    d1 = (target_day - timedelta(days=1)).isoformat()
+    d2 = (target_day - timedelta(days=2)).isoformat()
+    top_id = str(top_items[0]["id"])
+    if leads_by_day.get(d1) == top_id and leads_by_day.get(d2) == top_id:
+        for candidate in top_items[1:]:
+            if str(candidate["id"]) != top_id:
+                return candidate, True
+    return top_items[0], False
+
+
 def _finalize_payload(
     *,
     slot: str,
@@ -1435,6 +1514,7 @@ def _finalize_payload(
     presentation: dict[str, Any],
     featured_card1: dict[str, Any],
     featured_card2: dict[str, Any],
+    history_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate final Top 5 items through the fail-closed quality gate and assemble JSON."""
     quality_gate = validate_quality_gate(
@@ -1445,7 +1525,7 @@ def _finalize_payload(
         nsfw_filtered_count=nsfw_filtered_count,
         malformed_errors=malformed_errors,
     )
-    lead = top_items[0]
+    lead, soft_dedup_applied = select_cover_lead(top_items, history_data, current_date=market_date)
     highest_rated = _select_highest_rated(top_items)
 
     return {
@@ -1489,6 +1569,7 @@ def _finalize_payload(
             "total_valid_fetched": total_valid_fetched,
             "nsfw_filtered_count": nsfw_filtered_count,
             "lead_anime_id": lead["id"],
+            "cover_lead_soft_dedup": soft_dedup_applied,
             "biggest_mover_id": featured_card1["id"],
             "highest_rated_id": highest_rated["id"],
             "featured_card1_id": featured_card1["id"],
@@ -1613,6 +1694,7 @@ def build_monday_payload(
         presentation=presentation,
         featured_card1=mover,
         featured_card2=rated,
+        history_data=history_data,
     )
 
 
@@ -1738,6 +1820,7 @@ def build_tuesday_payload(
         presentation=presentation,
         featured_card1=mover,
         featured_card2=popular,
+        history_data=history_data,
     )
 
 
@@ -1892,6 +1975,7 @@ def build_wednesday_payload(
         presentation=presentation,
         featured_card1=most_hidden,
         featured_card2=highest_rated,
+        history_data=history_data,
     )
 
 
@@ -1953,6 +2037,7 @@ def build_thursday_payload(
     schedule_items: list[dict[str, Any]],
     *,
     window_hours: int = 24,
+    history_data: dict[str, Any] | None = None,
     now: datetime | None = None,
     source_mode: str = "live",
 ) -> dict[str, Any]:
@@ -2061,6 +2146,7 @@ def build_thursday_payload(
         presentation=presentation,
         featured_card1=soonest,
         featured_card2=highest_rated,
+        history_data=history_data,
     )
 
 
@@ -2194,6 +2280,7 @@ def build_friday_payload(
         presentation=presentation,
         featured_card1=most_popular,
         featured_card2=highest_rated,
+        history_data=history_data,
     )
 
 
@@ -2335,6 +2422,7 @@ def build_saturday_payload(
         presentation=presentation,
         featured_card1=most_popular,
         featured_card2=highest_rated,
+        history_data=history_data,
     )
 
 
@@ -2498,6 +2586,7 @@ def build_sunday_payload(
         presentation=presentation,
         featured_card1=lead,
         featured_card2=highest_rated,
+        history_data=history_data,
     )
 
 
@@ -2566,7 +2655,7 @@ def fetch_slot_data(
         valid_24h, _nsfw, _err = _parse_airing_schedule_candidates(schedules_24h, now_ts=now_ts)
         if len(valid_24h) >= MIN_VALID_ANIME:
             return build_thursday_payload(
-                schedules_24h, window_hours=24, now=current_dt, source_mode="live"
+                schedules_24h, window_hours=24, history_data=history_data, now=current_dt, source_mode="live"
             )
         schedules_48h = fetch_airing_schedules(
             start_ts=now_ts,
@@ -2575,7 +2664,7 @@ def fetch_slot_data(
             timeout=timeout,
         )
         return build_thursday_payload(
-            schedules_48h, window_hours=48, now=current_dt, source_mode="live"
+            schedules_48h, window_hours=48, history_data=history_data, now=current_dt, source_mode="live"
         )
 
     if slot_norm == "fri":
@@ -2653,13 +2742,21 @@ def load_history(
     history = active_store.load(now=now, prune=True)
     # Project the separate snapshot file into the existing comparison format.
     # Legacy history entries remain readable until their normal expiry.
+    recent_leads: dict[str, str] = {}
     for day, row in active_store.recent_snapshots(now=now).items():
         meta = dict(row["data"])
+        lead_id = meta.get("lead_anime_id")
+        if lead_id is None and isinstance(meta.get("top5"), list) and meta["top5"]:
+            lead_id = meta["top5"][0].get("id")
+        if lead_id is not None and str(lead_id).strip():
+            recent_leads[str(day)[:10]] = str(lead_id).strip()
         slot = meta.get("slot")
         if slot not in {"mon", "tue", "sun"}:
             continue
         meta["ranks"] = meta.get("snapshot_ranks", {})
         history["entries"][f"snapshot:{slot}:{day}"] = {**row, "meta": meta}
+    if recent_leads:
+        history["recent_leads"] = recent_leads
     return history
 
 
@@ -2676,10 +2773,12 @@ def build_history_record_spec(
     if not keys and slot in {"mon", "tue", "sun"}:
         keys = [f"snapshot:{slot}:{market_date}"]
 
+    lead_anime_id = (payload.get("summary") or {}).get("lead_anime_id") or (top5[0]["id"] if top5 else None)
     base_meta: dict[str, Any] = {
         "slot": slot,
         "market_date": market_date,
         "board_title": payload.get("board_title"),
+        "lead_anime_id": str(lead_anime_id) if lead_anime_id is not None else None,
         "top5_ids": [str(item["id"]) for item in top5],
         "top5_titles": {str(item["id"]): item["title"] for item in top5},
     }
@@ -2710,10 +2809,12 @@ def build_history_record_spec(
 def build_compact_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     """Build compact 14-day snapshot payload for ``snapshots/anime-atlas.json``."""
     top5 = list(payload.get("anime") or [])[:TOP_N]
+    lead_anime_id = (payload.get("summary") or {}).get("lead_anime_id") or (top5[0].get("id") if top5 else None)
     return {
         "market_date": str(payload.get("market_date") or ""),
         "slot": payload.get("slot"),
         "board_title": payload.get("board_title"),
+        "lead_anime_id": lead_anime_id,
         "top5": [
             {
                 "id": item.get("id"),

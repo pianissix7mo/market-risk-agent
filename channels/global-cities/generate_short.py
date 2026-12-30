@@ -214,9 +214,148 @@ def feature_groups(data):
     return groups
 
 
-def view_model(data: dict[str, Any]) -> dict[str, Any]:
+STYLES = ("extremes", "range", "shift")
+STYLE_META: dict[str, dict[str, str]] = {
+    "extremes": {
+        "name": "烈焰橙红",
+        "badge": "极温图鉴",
+        "edition_en": "EXTREMES ATLAS",
+    },
+    "range": {
+        "name": "极寒冰蓝",
+        "badge": "昼夜温差",
+        "edition_en": "DIURNAL RANGE",
+    },
+    "shift": {
+        "name": "温差紫青",
+        "badge": "骤变雷达",
+        "edition_en": "24H SHIFT RADAR",
+    },
+}
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    """Rotate 3 global-cities perspectives (`extremes` / `range` / `shift`) by weekday/slot or STYLE_OVERRIDE."""
+    slot = str(data.get("slot") or "").strip().lower()
+    if slot in ("thu", "sun"):
+        default_style = "range"
+    elif slot in ("tue", "sat"):
+        default_style = "shift"
+    else:
+        default_style = "extremes"
+    return video_utils.resolve_style(STYLES, default_style, override=override)
+
+
+def _build_perspectives_vm(
+    data: dict[str, Any],
+    hottest_top3: list[dict[str, Any]],
+    coldest_top3: list[dict[str, Any]],
+) -> dict[str, Any]:
+    raw_p = data.get("perspectives") if isinstance(data.get("perspectives"), dict) else {}
+
+    # 1) Diurnal range Top 5 (fallback to slot features['range'] or thermal poles)
+    raw_range = raw_p.get("diurnal_range_top5") or (data.get("features") or {}).get("range") or []
+    range_rows = [
+        {
+            "city": str(r.get("name_zh") or "未知城市"),
+            "country": str(r.get("country_zh") or ""),
+            "coords": str(r.get("coords_label") or ""),
+            "value": f"{float(r['range_c']):.1f}°C",
+            "detail": f"{float(r['low_c']):.1f} 至 {float(r['high_c']):.1f}°C",
+        }
+        for r in raw_range[:5]
+        if r.get("range_c") is not None
+    ]
+    if not range_rows:
+        for c in (hottest_top3 + coldest_top3)[:5]:
+            range_rows.append(
+                {
+                    "city": c["name_zh"],
+                    "country": c["country_zh"],
+                    "coords": c["coords_label"],
+                    "value": c["temperature_label"],
+                    "detail": f"{c['region']} · {c['weather_label_zh']}",
+                }
+            )
+    range_group = {"label": "今日最大昼夜温差 TOP 5", "color": "#38bdf8", "rows": range_rows}
+
+    # 2) 24h snapshot shift (cooling/warming vs yesterday snapshot)
+    shift_raw = raw_p.get("shift_24h") if isinstance(raw_p.get("shift_24h"), dict) else {}
+    has_snap_shift = bool(shift_raw.get("has_snapshot")) and bool(shift_raw.get("cooling_top3")) and bool(shift_raw.get("warming_top3"))
+    shift_groups: list[dict[str, Any]] = []
+    if has_snap_shift:
+        for key, label, color in (
+            ("cooling_top3", "24h 骤冷最猛", "#38bdf8"),
+            ("warming_top3", "24h 骤热最猛", "#c084fc"),
+        ):
+            shift_groups.append(
+                {
+                    "label": label,
+                    "color": color,
+                    "rows": [
+                        {
+                            "city": str(r["name_zh"]),
+                            "country": str(r["country_zh"]),
+                            "coords": str(r.get("coords_label") or ""),
+                            "value": f"{float(r['delta_c']):+.1f}°C",
+                            "detail": f"昨 {float(r['yesterday_high_c']):.1f} → 今 {float(r['high_c']):.1f}°C",
+                        }
+                        for r in shift_raw.get(key, [])[:3]
+                    ],
+                }
+            )
+
+    # 3) 6-Continent representative extremes fallback
+    raw_cont = raw_p.get("continent_extremes") or []
+    continent_rows = [
+        {
+            "continent": str(r.get("continent") or ""),
+            "city": str(r.get("name_zh") or ""),
+            "country": str(r.get("country_zh") or ""),
+            "coords": str(r.get("coords_label") or ""),
+            "tag": str(r.get("extreme_tag") or "代表极值"),
+            "value": str(r.get("temperature_label") or f"{float(r.get('temperature_c', 0)):+.1f}°C"),
+            "detail": f"昼夜差 {float(r.get('range_c') or 0):.1f}°C · AQI {int(r.get('us_aqi') or 0)}",
+        }
+        for r in raw_cont[:6]
+    ]
+    if not continent_rows:
+        seen_cont: set[str] = set()
+        for c in hottest_top3 + coldest_top3:
+            cont = c.get("continent") or c.get("region") or "全球"
+            if cont in seen_cont:
+                continue
+            seen_cont.add(cont)
+            continent_rows.append(
+                {
+                    "continent": cont,
+                    "city": c["name_zh"],
+                    "country": c["country_zh"],
+                    "coords": c["coords_label"],
+                    "tag": "极温代表",
+                    "value": c["temperature_label"],
+                    "detail": c["weather_label_zh"],
+                }
+            )
+
+    return {
+        "range_group": range_group,
+        "shift_has_snapshot": has_snap_shift,
+        "shift_prev_date": str(shift_raw.get("previous_date") or ""),
+        "shift_groups": shift_groups,
+        "continent_rows": continent_rows,
+    }
+
+
+def view_model(data: dict[str, Any], *, style_override: str | int | None = None) -> dict[str, Any]:
     """Build the pure presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
+
+    style, style_index = resolve_style(data, override=style_override)
+    explicit_override = bool(
+        (style_override is not None and str(style_override).strip())
+        or os.environ.get("STYLE_OVERRIDE", "").strip()
+    )
 
     temp = data["temperature_extremes"]
     air = data["air_quality_board"]
@@ -276,9 +415,15 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
         if distinct_countries > 0
         else "TOP 3 同国限 1 城"
     )
+    perspectives_vm = _build_perspectives_vm(data, hottest_top3, coldest_top3)
 
     return {
         "durations": list(SCENE_SECONDS),
+        "style": style,
+        "style_index": style_index,
+        "style_meta": STYLE_META[style],
+        "explicit_style_override": explicit_override,
+        "perspectives": perspectives_vm,
         "slot": data["slot"],
         "groups": feature_groups(data),
         "demo": data["source_mode"] == "demo",

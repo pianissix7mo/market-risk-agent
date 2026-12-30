@@ -6,13 +6,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import shutil
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from playwright.async_api import Page, async_playwright
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import video_utils
 
 W, H = 1080, 1920
 FPS = 30
@@ -21,6 +29,12 @@ CARD_NAMES = ("01_signals.png", "02_indicators.png", "03_trend.png", "04_valuati
 RENDER_PAGES = 4
 TEMPLATE = Path(__file__).resolve().parent / "templates/short.html"
 WEEKDAYS = "一二三四五六日"
+STYLES = ("radar", "movers", "pulse")
+STYLE_META = {
+    "radar": {"index": 1, "badge": "风控雷达", "en": "RISK RADAR"},
+    "movers": {"index": 2, "badge": "跨资产异动", "en": "CROSS-ASSET MOVERS"},
+    "pulse": {"index": 3, "badge": "情绪脉搏", "en": "SENTIMENT PULSE"},
+}
 
 
 def number(value: Any, digits: int = 2, unit: str = "") -> str:
@@ -42,6 +56,218 @@ def compare_level(level: str, previous: str | None) -> str:
     if not previous:
         return ""
     return "和昨天一样" if previous == level else f"昨天是“{previous}”"
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        val = float(value)
+        return val if math.isfinite(val) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _compute_fallback_risk_score(data: dict[str, Any]) -> int:
+    risk_level = str((data.get("signals") or {}).get("risk", {}).get("level") or "中")
+    base = {"低": 22.0, "中": 54.0, "高": 82.0}.get(risk_level, 50.0)
+    vix_p3y = _finite(((data.get("volatility") or {}).get("vix") or {}).get("percentile_3y"))
+    if vix_p3y is not None:
+        base += (vix_p3y - 50.0) * 0.22
+    gap_pct = _finite((data.get("trend") or {}).get("gap_pct"))
+    if gap_pct is not None:
+        base += min(10.0, abs(gap_pct) * 0.7) if gap_pct < 0 else -min(8.0, gap_pct * 0.4)
+    fg = _finite(((data.get("macro") or {}).get("fear_greed") or {}).get("value"))
+    if fg is not None:
+        base += (50.0 - fg) * 0.12
+    return max(5, min(98, int(round(base))))
+
+
+def _snapshot_context(data: dict[str, Any]) -> dict[str, Any]:
+    existing = data.get("snapshot_context")
+    if isinstance(existing, dict) and existing.get("risk_score") is not None:
+        return existing
+    score = _compute_fallback_risk_score(data)
+    market_date = str(data.get("market_date") or "")
+    risk_level = str((data.get("signals") or {}).get("risk", {}).get("level") or "中")
+    label = f"{int(market_date[5:7])}/{int(market_date[8:10])}" if len(market_date) >= 10 else market_date
+    return {
+        "has_history": False,
+        "previous_date": None,
+        "risk_score": score,
+        "previous_risk_score": None,
+        "risk_score_delta": None,
+        "previous_risk_level": None,
+        "vix_delta_pct": None,
+        "fear_greed_delta": None,
+        "qqq_delta_pct": None,
+        "forward_pe_delta": None,
+        "etf_pe_deltas": {},
+        "recent_risk_trend": ([{"date": market_date, "label": label, "risk_score": score, "risk_level": risk_level}] if market_date else []),
+    }
+
+
+def _top_movers(data: dict[str, Any], snap_ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rank cross-asset 6-ETF & core indicators by abs 1-day pct move (fallback to 3y deviation)."""
+    candidates: list[dict[str, Any]] = []
+    trend = data.get("trend") or {}
+    qqq_chg = _finite(trend.get("change_1d_pct"))
+    if qqq_chg is None:
+        qqq_chg = _finite(snap_ctx.get("qqq_delta_pct"))
+    qqq_close = _finite(trend.get("close"))
+    if qqq_chg is not None and qqq_close is not None:
+        candidates.append(
+            {
+                "key": "qqq",
+                "name": "纳指 QQQ",
+                "tag": "核心资产",
+                "value": f"{qqq_close:.1f}",
+                "pct": round(qqq_chg, 2),
+                "delta": f"{qqq_chg:+.1f}%",
+                "direction": 1 if qqq_chg > 0.05 else (-1 if qqq_chg < -0.05 else 0),
+                "sub": f"200日线 {float(trend.get('gap_pct') or 0):+.1f}%",
+            }
+        )
+
+    etf_pe_deltas = snap_ctx.get("etf_pe_deltas") if isinstance(snap_ctx.get("etf_pe_deltas"), dict) else {}
+    for row in (data.get("valuation") or {}).get("etfs") or []:
+        sym = str(row.get("etf") or "")
+        pe = _finite(row.get("forward_pe"))
+        chg = _finite(etf_pe_deltas.get(sym))
+        if sym and pe is not None and chg is not None and sym != "QQQ":
+            candidates.append(
+                {
+                    "key": f"etf_{sym.lower()}",
+                    "name": f"{row.get('name', sym)} {sym}",
+                    "tag": "ETF估值",
+                    "value": f"{pe:.1f}x",
+                    "pct": round(chg, 2),
+                    "delta": f"{chg:+.1f}%",
+                    "direction": 1 if chg > 0.05 else (-1 if chg < -0.05 else 0),
+                    "sub": "远期PE单日变动",
+                }
+            )
+
+    for item in data.get("indicators") or []:
+        key = str(item.get("key") or "")
+        if key == "vxn":
+            continue
+        cur = _finite(item.get("value"))
+        prev = _finite(item.get("previous"))
+        digits, unit = int(item.get("digits", 1)), str(item.get("unit") or "")
+        if cur is None or prev is None or prev == 0:
+            continue
+        if key == "aaii_sentiment":
+            continue
+        pct_chg = (cur - prev) / abs(prev) * 100.0
+        candidates.append(
+            {
+                "key": key,
+                "name": str(item.get("name") or key),
+                "tag": str(item.get("state") or "指标"),
+                "value": number(cur, digits, unit),
+                "pct": round(pct_chg, 2),
+                "delta": f"{pct_chg:+.1f}%",
+                "direction": 1 if pct_chg > 0.05 else (-1 if pct_chg < -0.05 else 0),
+                "sub": f"昨 {number(prev, digits, unit)}",
+            }
+        )
+
+    candidates.sort(key=lambda x: (-abs(x["pct"]), x["key"]))
+    if len(candidates) >= 3:
+        return candidates[:3]
+
+    # Graceful fallback when previous readings are scarce (first run): rank by 3y extreme distance or ETF PE
+    seen = {c["key"] for c in candidates}
+    for item in sorted(
+        (x for x in (data.get("indicators") or []) if x.get("value") is not None and x.get("key") not in seen),
+        key=lambda x: -abs(float(x.get("percentile_3y") or 50.0) - 50.0),
+    ):
+        digits, unit = int(item.get("digits", 1)), str(item.get("unit") or "")
+        p3 = _finite(item.get("percentile_3y"))
+        candidates.append(
+            {
+                "key": str(item["key"]),
+                "name": str(item["name"]),
+                "tag": str(item.get("state") or "指标"),
+                "value": number(item["value"], digits, unit),
+                "pct": round((p3 - 50.0) if p3 is not None else 0.0, 1),
+                "delta": f"P{round(p3)}" if p3 is not None else str(item.get("state") or "中性"),
+                "direction": 1 if (p3 or 50) > 65 else (-1 if (p3 or 50) < 35 else 0),
+                "sub": "3年分位监控",
+            }
+        )
+        seen.add(str(item["key"]))
+        if len(candidates) >= 3:
+            break
+    return candidates[:3]
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    """Select daily style (`radar` / `movers` / `pulse`) honoring `STYLE_OVERRIDE` or data/weekday triggers."""
+    day = date.fromisoformat(str(data["market_date"]))
+    risk = (data.get("signals") or {}).get("risk") or {}
+    trend = data.get("trend") or {}
+    snap_ctx = _snapshot_context(data)
+
+    # Auto-trigger `radar` whenever risk level shifts, 200d line crosses, or an extreme move hits
+    risk_changed = bool(risk.get("previous_level") and risk.get("previous_level") != risk.get("level"))
+    crossed_200d = trend.get("previous_below") is not None and bool(trend.get("below")) != bool(trend.get("previous_below"))
+    qqq_move = abs(_finite(trend.get("change_1d_pct")) or 0.0)
+    vix_item = (data.get("volatility") or {}).get("vix") or {}
+    vix_cur = _finite(vix_item.get("value"))
+    vix_prev = _finite((vix_item.get("previous") or {}).get("value"))
+    vix_move = abs((vix_cur - vix_prev) / vix_prev * 100.0) if (vix_cur and vix_prev) else abs(_finite(snap_ctx.get("vix_delta_pct")) or 0.0)
+    extreme_trigger = risk_changed or crossed_200d or qqq_move >= 2.0 or vix_move >= 12.0
+
+    if extreme_trigger:
+        default_style = "radar"
+    else:
+        wd = day.weekday()
+        if wd == 0:
+            default_style = "radar"
+        elif wd in (1, 3):
+            default_style = "movers"
+        elif wd in (2, 4):
+            default_style = "pulse"
+        else:
+            default_style = STYLES[day.toordinal() % len(STYLES)]
+
+    return video_utils.resolve_style(STYLES, default_style, override=override)
+
+
+def build_hero_headline(
+    data: dict[str, Any],
+    style: str,
+    movers: list[dict[str, Any]],
+    risk_score: int,
+    *,
+    is_friday_review: bool,
+) -> str:
+    """Rule-based top first-2s headline incorporating concrete daily numbers to avoid monotony."""
+    risk = data["signals"]["risk"]
+    trend = data["trend"]
+    highlight = data.get("highlight") or {}
+    fg = _finite(((data.get("macro") or {}).get("fear_greed") or {}).get("value"))
+
+    if highlight.get("kind") == "risk_change":
+        return f"{highlight['title']} · {risk_score}分"
+    if style == "movers" and movers:
+        top = movers[0]
+        return f"{top['name']}异动 {top['delta']}"
+    if style == "pulse":
+        if is_friday_review:
+            return f"本周风险复盘 · {risk_score}分"
+        if fg is not None:
+            mood = "极度恐惧" if fg <= 25 else ("恐惧" if fg <= 45 else ("极度贪婪" if fg >= 75 else ("贪婪" if fg >= 55 else "中性")))
+            return f"情绪温度 {round(fg)} · {mood}"
+        return f"情绪脉搏 · 风险{risk_score}分"
+    # radar default with concrete metrics
+    vix_val = _finite(((data.get("volatility") or {}).get("vix") or {}).get("value"))
+    if risk["level"] == "高" and vix_val is not None:
+        return f"风险{risk_score}分 · VIX {vix_val:.1f}"
+    gap = _finite(trend.get("gap_pct"))
+    if gap is not None:
+        return f"风险{risk_score}分 · QQQ{gap:+.1f}%"
+    return f"美股风控雷达 · {risk_score}分"
 
 
 def _indicator(item: dict[str, Any]) -> dict[str, Any]:
@@ -110,18 +336,70 @@ def _bars(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def view_model(data: dict[str, Any]) -> dict[str, Any]:
+def view_model(data: dict[str, Any], *, style_override: str | int | None = None) -> dict[str, Any]:
     risk, opportunity = data["signals"]["risk"], data["signals"]["opportunity"]
     # Coloured (scoring) tiles lead; the rest keep their fixed order.
     items = sorted(data["indicators"], key=lambda x: x["signal"] == "中立")
     active = sum(x["signal"] != "中立" for x in items)
     compare = compare_level(opportunity["level"], opportunity["previous_level"])
+
+    style, style_index = resolve_style(data, override=style_override)
+    snap_ctx = _snapshot_context(data)
+    risk_score = int(snap_ctx["risk_score"])
+    risk_delta = snap_ctx.get("risk_score_delta")
+    score_delta_label = (
+        f"较昨 {risk_delta:+d}" if isinstance(risk_delta, int) and risk_delta != 0
+        else ("较昨持平" if isinstance(risk_delta, int) else "首日建档")
+    )
+    day = date.fromisoformat(str(data["market_date"]))
+    recent_trend = list(snap_ctx.get("recent_risk_trend") or [])[-5:]
+    is_friday_review = day.weekday() == 4 and len(recent_trend) >= 2
+    movers = _top_movers(data, snap_ctx)
+
+    fg_raw = _finite(((data.get("macro") or {}).get("fear_greed") or {}).get("value"))
+    fg_score = round(fg_raw) if fg_raw is not None else max(5, min(95, 100 - risk_score))
+    fg_label = (
+        "极度恐惧" if fg_score <= 25 else ("偏恐惧" if fg_score <= 45 else ("极度贪婪" if fg_score >= 75 else ("偏贪婪" if fg_score >= 55 else "中性平衡")))
+    )
+    fg_delta = _finite(snap_ctx.get("fear_greed_delta"))
+    fg_source_note = "CNN 恐惧贪婪温度" if fg_raw is not None else "综合情绪推算温度"
+    fg_delta_label = f"单日 {fg_delta:+.1f}" if fg_delta is not None else fg_source_note
+
+    hero_headline = build_hero_headline(
+        data, style, movers, risk_score, is_friday_review=is_friday_review
+    )
+    meta = STYLE_META[style]
     return {
         "durations": SCENE_SECONDS,
+        "style": style,
+        "style_index": style_index,
+        "style_badge": meta["badge"],
+        "style_en": meta["en"],
         "date_label": date_label(str(data["market_date"])),
-        "risk": {**risk, "compare": compare_level(risk["level"], risk["previous_level"])},
-        "opportunity": {"level": opportunity["level"], "compare": f"机会：{compare}" if compare else ""},
+        "hero_headline": hero_headline,
+        "risk": {
+            **risk,
+            "score": risk_score,
+            "score_delta_label": score_delta_label,
+            "compare": compare_level(risk["level"], risk["previous_level"]),
+        },
+        "opportunity": {
+            "level": opportunity["level"],
+            "score": opportunity.get("score", 0),
+            "plus_count": opportunity.get("plus_count", 0),
+            "minus_count": opportunity.get("minus_count", 0),
+            "compare": f"机会：{compare}" if compare else "",
+        },
         "highlight": data["highlight"],
+        "top_movers": movers,
+        "sentiment": {
+            "score": fg_score,
+            "label": fg_label,
+            "delta_label": fg_delta_label,
+            "is_friday_review": is_friday_review,
+            "has_history": bool(snap_ctx.get("has_history")),
+            "trend": recent_trend,
+        },
         "indicators": [_indicator(x) for x in items],
         "indicators_title": f"8个指标，{active}个极端" if active else "8个指标都没到极端",
         "trend": _trend(data["trend"]),

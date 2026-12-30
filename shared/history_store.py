@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -516,6 +517,52 @@ class SnapshotStore:
             max_attempts=self.max_attempts,
         )
         return updated
+
+
+def load_recent_snapshots_safe(
+    channel: str,
+    *,
+    local_path: Path | str | None = None,
+    branch: str | None = None,
+    remote_url: str | None = None,
+    now: datetime | None = None,
+    allow_remote: bool | None = None,
+) -> dict[str, Any]:
+    """Read ``snapshots/<channel>.json`` safely, returning ``{}`` when absent or offline."""
+    slug = state_sync.validate_channel_slug(channel)
+    if local_path is not None:
+        path = Path(local_path)
+        if not path.is_file():
+            return {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            doc = _normalize_snapshots(raw, slug)
+            prune_snapshots(doc, now=now)
+            return dict(doc["snapshots"])
+        except Exception:
+            return {}
+
+    if os.environ.get("DISABLE_REMOTE_SNAPSHOTS", "").strip().lower() in {"1", "true", "yes"}:
+        return {}
+
+    should_fetch_remote = (
+        bool(allow_remote)
+        if allow_remote is not None
+        else bool(
+            remote_url
+            or os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+            or os.environ.get("GH_TOKEN", "").strip()
+            or os.environ.get("GITHUB_TOKEN", "").strip()
+        )
+    )
+    if not should_fetch_remote:
+        return {}
+
+    try:
+        doc = SnapshotStore(slug, branch=branch, remote_url=remote_url).load(now=now)
+        return dict(doc.get("snapshots") or {})
+    except Exception:
+        return {}
 
 
 # ---------------------------------------------------------------------------

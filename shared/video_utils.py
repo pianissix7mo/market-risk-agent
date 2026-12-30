@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from shared import audio_pool
 
@@ -14,6 +15,44 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SHARED_ASSETS_DIR = REPO_ROOT / "shared" / "assets"
 DEFAULT_MUSIC_FILE = audio_pool.FALLBACK_MUSIC_FILE
 DEFAULT_FONT_FILE = SHARED_ASSETS_DIR / "fonts" / "SmileySans-Oblique.woff2"
+
+
+def resolve_style(
+    styles: Sequence[str],
+    default_style: str | int = 0,
+    *,
+    override: str | int | None = None,
+    env_var: str = "STYLE_OVERRIDE",
+) -> tuple[str, int]:
+    """Resolve ``(style_slug, 1-based index)`` honoring ``STYLE_OVERRIDE`` (``1``/``2``/``3`` or slug).
+
+    Falls back cleanly to ``default_style`` when ``STYLE_OVERRIDE`` is unset or unrecognized.
+    """
+    ordered = tuple(str(s).strip().lower() for s in styles if str(s).strip())
+    if not ordered:
+        raise ValueError("styles must be a non-empty sequence")
+
+    if isinstance(default_style, int):
+        default_idx = default_style % len(ordered)
+    else:
+        norm_def = str(default_style).strip().lower()
+        default_idx = ordered.index(norm_def) if norm_def in ordered else 0
+
+    raw = (
+        str(override).strip()
+        if override is not None and str(override).strip()
+        else os.environ.get(env_var, "").strip()
+    )
+    if raw:
+        lower = raw.lower()
+        if lower in ordered:
+            idx = ordered.index(lower)
+            return ordered[idx], idx + 1
+        if lower.isdigit():
+            num = int(lower)
+            if 1 <= num <= len(ordered):
+                return ordered[num - 1], num
+    return ordered[default_idx], default_idx + 1
 
 
 def run(command: list[str], *, quiet: bool = True) -> None:

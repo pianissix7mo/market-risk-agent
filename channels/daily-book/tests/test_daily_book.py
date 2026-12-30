@@ -302,7 +302,8 @@ class ThreeTierFetchAndParsingTests(unittest.TestCase):
         self.assertIn("用最通俗的实证视角拆解地方政府运作逻辑", enriched["summary"])
         self.assertEqual(enriched["rating_label"], "★ 4.8 (3.2K)")
         self.assertNotIn("書籍", enriched["genres"])
-        self.assertEqual(enriched["genre_label"], "經濟與商業 · 社會科學")
+        self.assertNotIn("书籍", enriched["genres"])
+        self.assertEqual(enriched["genre_label"], "经济与商业 · 社会科学")
 
     def test_open_library_trending_and_subjects_enforce_default_false_and_structured_zh_summary(self) -> None:
         daily_payload = {
@@ -1033,10 +1034,15 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
         inline = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="
         self.assertEqual(generate_short.prepare_cover_data_uri(inline), inline)
 
-        ok_resp = mock.Mock(content=_png_bytes(300, 450))
+        ok_resp = mock.Mock(content=_png_bytes(400, 600))
         with mock.patch.object(generate_short.http_utils, "get", return_value=ok_resp):
             uri = generate_short.prepare_cover_data_uri("https://example.com/book.png")
         self.assertTrue(uri.startswith("data:image/jpeg;base64,"))
+
+        narrow_resp = mock.Mock(content=_png_bytes(300, 450))
+        with mock.patch.object(generate_short.http_utils, "get", return_value=narrow_resp):
+            with self.assertRaisesRegex(RuntimeError, "too small"):
+                generate_short.prepare_cover_data_uri("https://example.com/narrow.png")
 
         tiny_resp = mock.Mock(content=_png_bytes(1, 1))
         with mock.patch.object(generate_short.http_utils, "get", return_value=tiny_resp):
@@ -1047,6 +1053,57 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
         with mock.patch.object(generate_short.http_utils, "get", return_value=bad_resp):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
                 generate_short.prepare_cover_data_uri("https://example.com/broken.jpg")
+
+    def test_pr3_t2s_kana_filter_min_cover_width_and_three_styles(self) -> None:
+        # 1. Lightweight Traditional -> Simplified conversion
+        self.assertEqual(
+            fetch_data.to_simplified_zh("原子習慣：細微改變帶來巨大成就的實證法則"),
+            "原子习惯：细微改变带来巨大成就的实证法则",
+        )
+        # Traditional & Simplified editions produce identical dedup fingerprints
+        self.assertEqual(
+            fetch_data.normalize_book_title("晶片戰爭（電子書）"),
+            fetch_data.normalize_book_title("晶片战争(电子书)"),
+        )
+
+        # 2. Japanese kana title blocking
+        self.assertFalse(fetch_data.is_valid_book_title("ノルウェイの森"))
+        self.assertFalse(fetch_data.is_valid_book_title("コンビニ人間"))
+        self.assertTrue(fetch_data.is_valid_book_title("挪威的森林"))
+        kana_entry = _make_apple_rss_item("9999", "君の名は。", "新海誠")
+        with self.assertRaisesRegex(ValueError, "invalid title"):
+            fetch_data.parse_apple_rss_entry(
+                kana_entry,
+                chart_meta=fetch_data.APPLE_CHART_FEEDS[0],
+                chart_rank=1,
+            )
+
+        # 3. Minimum cover width >= 360px
+        narrow_resp = mock.Mock(content=_png_bytes(359, 540))
+        with mock.patch.object(fetch_data.http_utils, "get", return_value=narrow_resp):
+            ok, reason = fetch_data.verify_cover_accessible("https://example.com/blurry.jpg")
+        self.assertFalse(ok)
+        self.assertIn("placeholder_too_small:359x540", reason)
+
+        sharp_resp = mock.Mock(content=_png_bytes(360, 540))
+        with mock.patch.object(fetch_data.http_utils, "get", return_value=sharp_resp):
+            ok, reason = fetch_data.verify_cover_accessible("https://example.com/sharp.jpg")
+        self.assertTrue(ok)
+        self.assertEqual(reason, "360x540")
+
+        # 4. All 3 book-page magazine palettes render cleanly via STYLE_OVERRIDE
+        demo_daily = self._demo_daily()
+        with tempfile.TemporaryDirectory() as tmp:
+            for override_val, expected_style in (
+                ("1", "cream"),
+                ("2", "hardcover"),
+                ("3", "midnight"),
+            ):
+                with mock.patch.dict(os.environ, {"STYLE_OVERRIDE": override_val}, clear=False):
+                    vm = generate_short.view_model(demo_daily, prefetch_covers=False)
+                    self.assertEqual(vm["style"], expected_style)
+                    cards = generate_short.render(demo_daily, Path(tmp) / expected_style)
+                    generate_short.validate_cards(cards)
 
     def test_render_cards_passes_font_cover_and_safe_area_checks_for_daily_and_sunday_themes(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())

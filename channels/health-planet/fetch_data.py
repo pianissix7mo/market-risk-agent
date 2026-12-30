@@ -216,6 +216,22 @@ ASIA_ISO3: frozenset[str] = frozenset(
     }
 )
 
+# Minimum population threshold for WHO global rankings (prevents microstates from dominating rate/ratio boards).
+WHO_MIN_POPULATION = 500_000
+WHO_MICROSTATE_ISO3: frozenset[str] = frozenset(
+    {
+        # UN/WHO member microstates & tiny territories with population < 500,000
+        "ABW", "AND", "ASM", "ATG", "BHS", "BLZ", "BMU", "BRB", "BRN", "COK",
+        "CUW", "CYM", "DMA", "FRO", "FSM", "GIB", "GRD", "GRL", "GUM", "IMN",
+        "ISL", "JEY", "KIR", "KNA", "LCA", "LIE", "MCO", "MHL", "MNP", "NCL",
+        "NIU", "NRU", "PLW", "PYF", "SMR", "STP", "SXM", "SYC", "TCA", "TON",
+        "TUV", "VAT", "VCT", "VGB", "VIR", "VUT", "WSM",
+    }
+)
+
+# Number of recent Wednesday USDA runs whose Top 5 foods enter soft cooldown to avoid repeats (e.g. raw spinach/oysters).
+USDA_FOOD_COOLDOWN_RUNS = 3
+
 # 85 curated WHO GHO topic keys (51 verified official indicators × meaningful slices:
 # top5_high, top5_low, asia_top5, 10yr_change_top5). Air quality is excluded (owned by global-cities).
 WHO_INDICATORS: tuple[dict[str, Any], ...] = (
@@ -2032,6 +2048,15 @@ def build_history_record_spec(payload: dict[str, Any]) -> tuple[str, dict[str, A
         meta["nutrient_number"] = um.get("nutrient_number")
         meta["food_group"] = um.get("food_group")
         meta["subtype"] = um.get("subtype")
+        top5_ids = [
+            int(x["fdc_id"])
+            for x in (payload.get("ranking_items") or [])[:5]
+            if isinstance(x, dict) and x.get("fdc_id") is not None
+        ]
+        if not top5_ids and isinstance(um.get("fdc_ids"), list):
+            top5_ids = [int(fid) for fid in um["fdc_ids"][:5] if isinstance(fid, int)]
+        if top5_ids:
+            meta["top5_fdc_ids"] = top5_ids
     if isinstance(payload.get("who_meta"), dict):
         wm = payload["who_meta"]
         meta["indicator_code"] = wm.get("indicator_code")
@@ -2178,6 +2203,7 @@ def extract_who_top5(
     rows: list[dict[str, Any]],
     *,
     min_countries_for_latest_year: int = 20,
+    exclude_microstates: bool = True,
 ) -> dict[str, Any]:
     """Filter WHO GHO rows by slice (top5_high / top5_low / asia_top5 / 10yr_change_top5) and compute Top 5."""
     slice_name = str(
@@ -2210,7 +2236,8 @@ def extract_who_top5(
         ("RESIDENCEAREATYPE_TOTL", "AGEGROUP_YEARS18-PLUS", "AGEGROUP_ALLAGES", None),
     )
 
-    by_year: dict[int, dict[str, float]] = {}
+    by_year_all: dict[int, dict[str, float]] = {}
+    by_year_pop: dict[int, dict[str, float]] = {}
     for row in filtered:
         try:
             year = int(str(row["TimeDim"]).strip()[:4])
@@ -2222,18 +2249,28 @@ def extract_who_top5(
             continue
         if slice_name == "asia_top5" and iso3 not in ASIA_ISO3:
             continue
-        by_year.setdefault(year, {})[iso3] = val
+        by_year_all.setdefault(year, {})[iso3] = val
+        if not exclude_microstates or iso3 not in WHO_MICROSTATE_ISO3:
+            by_year_pop.setdefault(year, {})[iso3] = val
 
     min_required = 10 if slice_name == "asia_top5" else min_countries_for_latest_year
+    by_year = by_year_pop
     eligible_years = [y for y, cmap in by_year.items() if len(cmap) >= min_required]
     if not eligible_years:
         eligible_years = [y for y, cmap in by_year.items() if len(cmap) >= 5]
+    if not eligible_years and exclude_microstates:
+        # Graceful fallback if filtering leaves fewer than 5 countries across all years
+        by_year = by_year_all
+        eligible_years = [y for y, cmap in by_year.items() if len(cmap) >= min_required]
+        if not eligible_years:
+            eligible_years = [y for y, cmap in by_year.items() if len(cmap) >= 5]
     if not eligible_years:
         raise ValueError(
             f"WHO indicator {indicator_cfg['code']} ({slice_name}) has fewer than 5 countries in any year"
         )
 
     latest_year = max(eligible_years)
+    microstates_filtered = max(0, len(by_year_all.get(latest_year, {})) - len(by_year.get(latest_year, {})))
     unit = str(indicator_cfg["unit"])
     decimals = int(indicator_cfg.get("decimals", 1))
     base_year: int | None = None
@@ -2345,6 +2382,8 @@ def extract_who_top5(
         "latest_year": latest_year,
         "base_year": base_year,
         "country_count": len(country_map),
+        "population_min_threshold": WHO_MIN_POPULATION if exclude_microstates else 0,
+        "microstates_filtered": microstates_filtered,
         "global_median": global_median,
         "global_median_label": format_numeric(global_median, unit, decimals, signed=signed_output),
         "global_mean": global_mean,
@@ -2680,6 +2719,48 @@ def _build_usda_food_note(
     return f"{kcal_int} kcal · {form_zh} · FDC#{food['fdc_id']}"
 
 
+def extract_recent_usda_fdc_ids(
+    history_data: dict[str, Any] | None,
+    *,
+    max_runs: int = USDA_FOOD_COOLDOWN_RUNS,
+) -> set[int]:
+    """Return FDC IDs featured in the most recent ``max_runs`` Wednesday USDA boards."""
+    if not isinstance(history_data, dict) or max_runs <= 0:
+        return set()
+    entries = history_data.get("entries")
+    if not isinstance(entries, dict):
+        return set()
+
+    wed_records: list[tuple[str, str, list[int]]] = []
+    for key, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        slot = str(meta.get("slot") or "").strip().lower()
+        if slot != "wed" and not str(key).startswith("usda:"):
+            continue
+        raw_ids = meta.get("top5_fdc_ids") or meta.get("fdc_ids")
+        if not isinstance(raw_ids, list):
+            continue
+        parsed_ids: list[int] = []
+        for raw_fid in raw_ids:
+            try:
+                parsed_ids.append(int(raw_fid))
+            except (TypeError, ValueError):
+                continue
+        if not parsed_ids:
+            continue
+        mdate = str(meta.get("market_date") or entry.get("date_toronto") or "")
+        rec_at = str(entry.get("recorded_at") or "")
+        wed_records.append((mdate, rec_at, parsed_ids))
+
+    wed_records.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    cooled: set[int] = set()
+    for _mdate, _rec_at, fids in wed_records[:max_runs]:
+        cooled.update(fids)
+    return cooled
+
+
 def build_wednesday_usda_payload(
     *,
     market_date: str,
@@ -2806,7 +2887,23 @@ def build_wednesday_usda_payload(
 
     reverse = sort_order != "asc"
     enriched_items.sort(key=lambda x: (-x["value"] if reverse else x["value"], x["fdc_id"]))
-    top5 = enriched_items[:5]
+    cooled_fdc_ids = extract_recent_usda_fdc_ids(history_data)
+    if cooled_fdc_ids:
+        fresh_items = [x for x in enriched_items if x["fdc_id"] not in cooled_fdc_ids]
+        cooled_items = [x for x in enriched_items if x["fdc_id"] in cooled_fdc_ids]
+        if len(fresh_items) >= 5:
+            top5 = fresh_items[:5]
+        else:
+            # Prefer all non-cooled foods first, backfill remaining slots cleanly, and keep rank order monotonic
+            top5 = (fresh_items + cooled_items)[:5]
+            top5.sort(key=lambda x: (-x["value"] if reverse else x["value"], x["fdc_id"]))
+    else:
+        top5 = enriched_items[:5]
+
+    top5_fdc_set = {x["fdc_id"] for x in top5}
+    cooldown_excluded_fdc_ids = sorted(
+        x["fdc_id"] for x in enriched_items if x["fdc_id"] in cooled_fdc_ids and x["fdc_id"] not in top5_fdc_set
+    )
 
     for item in top5:
         used_data_types.add(item["data_type"])
@@ -2900,6 +2997,8 @@ def build_wednesday_usda_payload(
             "api_key_source": api_key_source,
             "candidate_fdc_ids": candidate_ids,
             "fdc_ids": [x["fdc_id"] for x in ranking_items],
+            "food_cooldown_runs": USDA_FOOD_COOLDOWN_RUNS,
+            "cooldown_excluded_fdc_ids": cooldown_excluded_fdc_ids,
             "catalog_food_count": len(catalog),
             "catalog_size": len(topics),
             "dedup_skipped_count": len(topics) - unseen_count,

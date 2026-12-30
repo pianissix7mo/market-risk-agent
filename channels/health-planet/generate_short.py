@@ -56,6 +56,13 @@ RENDER_PAGES = 4
 MAX_YOUTUBE_TITLE_LENGTH = 100
 WEEKDAYS = "一二三四五六日"
 
+STYLES: tuple[str, ...] = ("forest", "ocean", "oat")
+STYLE_LABELS: dict[str, str] = {
+    "forest": "森林绿",
+    "ocean": "海洋青",
+    "oat": "燕麦暖白",
+}
+
 PREFERRED_MUSIC_FILE = video_utils.SHARED_ASSETS_DIR / "audio" / "health_planet_16s.mp3"
 FALLBACK_MUSIC_FILE = video_utils.DEFAULT_MUSIC_FILE
 VIDEO_TITLE_PREFIX = "Health Planet"
@@ -66,6 +73,13 @@ probe_json = video_utils.probe_json
 probe_duration = video_utils.probe_duration
 assert_faststart = video_utils.assert_faststart
 validate_final_video = video_utils.validate_final_video
+
+
+def resolve_style(market_date: str, *, override: str | None = None) -> tuple[str, int]:
+    """Rotate 3 fresh natural palettes by day_of_year % 3 with STYLE_OVERRIDE support."""
+    day_of_year = date.fromisoformat(market_date).timetuple().tm_yday
+    default_idx = (day_of_year - 1) % len(STYLES)
+    return video_utils.resolve_style(STYLES, default_idx, override=override)
 
 
 def date_label(market_date: str) -> str:
@@ -122,7 +136,11 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
     """Build pure presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
     kind = str(data["kind"])
+    style_key, style_index = resolve_style(str(data["market_date"]))
     model: dict[str, Any] = {
+        "style": style_key,
+        "style_index": style_index,
+        "style_label": STYLE_LABELS[style_key],
         "durations": list(SCENE_SECONDS),
         "channel_name": str(data.get("channel_name") or fetch_data.CHANNEL_NAME),
         "slot": str(data["slot"]),

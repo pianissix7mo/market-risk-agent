@@ -113,9 +113,22 @@ def validate_input_data(data: dict[str, Any]) -> None:
         raise ValueError("Input JSON earthquakes module must include at least 1 top earthquake")
 
 
-def view_model(data: dict[str, Any]) -> dict[str, Any]:
+STYLES = ("contour", "volcanic")
+STYLE_META: dict[str, dict[str, str]] = {
+    "contour": {"name": "等高线橄榄绿", "badge": "FIELD SURVEY · 等高线"},
+    "volcanic": {"name": "火山暗沙橘", "badge": "FIELD SURVEY · 火山砂"},
+}
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    day = date.fromisoformat(str(data["market_date"]))
+    return video_utils.resolve_style(STYLES, day.timetuple().tm_yday % len(STYLES), override=override)
+
+
+def view_model(data: dict[str, Any], *, style_override: str | int | None = None) -> dict[str, Any]:
     """Build the pure presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
+    style, style_index = resolve_style(data, override=style_override)
 
     eq = data["earthquakes"]
     normalized_quakes: list[dict[str, Any]] = []
@@ -193,6 +206,9 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "durations": list(SCENE_SECONDS),
+        "style": style,
+        "style_index": style_index,
+        "style_meta": STYLE_META[style],
         "channel_name": str(data.get("channel_name") or "世界异常档案"),
         "board_title": str(data.get("board_title") or "24 小时地球异常监控雷达"),
         "source_disclaimer": str(data.get("source_disclaimer") or "数据来源：USGS / NASA EONET"),

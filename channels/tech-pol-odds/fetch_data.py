@@ -739,6 +739,9 @@ def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
     if market_vol24 is None or market_vol24 < 0:
         market_vol24 = 0.0
 
+    raw_end = str(market.get("endDateIso") or market.get("endDate") or "").strip()
+    end_date = raw_end[:10] if len(raw_end) >= 10 and raw_end[4:5] == "-" else ""
+
     return {
         "market_id": str(market.get("id") or ""),
         "question": str(market.get("question") or "").strip(),
@@ -748,6 +751,7 @@ def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
         "probability": prob,
         "one_day_price_change": delta_ratio,
         "market_volume_24hr": market_vol24,
+        "end_date": end_date,
     }
 
 
@@ -1289,6 +1293,10 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
         question=primary["question"],
     )
 
+    raw_ev_end = str(event.get("endDateIso") or event.get("endDate") or "").strip()
+    ev_end_date = raw_ev_end[:10] if len(raw_ev_end) >= 10 and raw_ev_end[4:5] == "-" else ""
+    end_date = primary.get("end_date") or ev_end_date or None
+
     return {
         "id": str(event.get("id") or event.get("slug") or ""),
         "slug": str(event.get("slug") or ""),
@@ -1307,6 +1315,7 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
         "delta_direction": delta_direction,
         "volume_24hr": round(volume_24hr, 2),
         "volume_label": format_volume_usd(volume_24hr),
+        "end_date": end_date,
         "cluster_key": _topic_cluster_key(event),
         "tags": sorted(tag for tag in extract_tag_slugs(event)
                        if not _GAMBLING.search(tag) and not _CONFLICT.search(tag)),
@@ -1556,6 +1565,7 @@ def demo_raw_events() -> list[dict[str, Any]]:
             "id": "demo-fed-jan",
             "slug": "fed-decision-in-january-2027",
             "title": "Fed Decision in January?",
+            "endDate": "2027-01-29",
             "volume24hr": 12_400_000.0,
             "negRisk": True,
             "tags": [{"slug": "fed"}, {"slug": "fomc"}, {"slug": "economy"}, {"slug": "fed-rates"}],
@@ -1588,6 +1598,7 @@ def demo_raw_events() -> list[dict[str, Any]]:
             "id": "demo-best-ai",
             "slug": "which-company-has-best-ai-model-2027",
             "title": "Which company has best AI model end of 2027?",
+            "endDate": "2027-12-31",
             "volume24hr": 5_650_000.0,
             "negRisk": True,
             "tags": [{"slug": "tech"}, {"slug": "ai"}, {"slug": "openai"}, {"slug": "anthropic"}],
@@ -1620,6 +1631,7 @@ def demo_raw_events() -> list[dict[str, Any]]:
             "id": "demo-tariff-china",
             "slug": "us-china-tariff-increase-q1-2027",
             "title": "Will Trump raise tariffs on China in Q1 2027?",
+            "endDate": "2027-03-31",
             "volume24hr": 3_820_000.0,
             "tags": [{"slug": "tariffs"}, {"slug": "trade"}, {"slug": "china"}, {"slug": "trump"}],
             "markets": [
@@ -1639,6 +1651,7 @@ def demo_raw_events() -> list[dict[str, Any]]:
             "id": "demo-ceasefire-iran",
             "slug": "us-iran-effective-ceasefire-continues-through",
             "title": "US-Iran effective ceasefire continues through...?",
+            "endDate": "2027-01-31",
             "volume24hr": 2_450_000.0,
             "negRisk": False,
             "tags": [{"slug": "geopolitics"}, {"slug": "iran"}, {"slug": "diplomacy-ceasefire"}],
@@ -1660,6 +1673,7 @@ def demo_raw_events() -> list[dict[str, Any]]:
             "id": "demo-nvidia-cap",
             "slug": "nvidia-largest-company-by-market-cap-2027",
             "title": "Will Nvidia be the largest company by market cap in 2027?",
+            "endDate": "2027-06-30",
             "volume24hr": 1_940_000.0,
             "tags": [{"slug": "tech"}, {"slug": "nvidia"}, {"slug": "stocks"}],
             "markets": [

@@ -706,6 +706,46 @@ class MediaAndShortTests(unittest.TestCase):
                 cards = generate_media.render(case, Path(tmp))
                 generate_daily_short.validate_cards(cards)
 
+    def test_pr3_styles_override_and_snapshot_fallback(self) -> None:
+        # Friday payload with 5-day snapshot history AND first-run (no snapshots)
+        friday = _sample_payload("2026-12-18")  # Friday
+        friday_with_snaps = _sample_payload("2026-12-18")
+        friday_with_snaps["snapshot_context"] = daily_risk.build_snapshot_context(
+            friday_with_snaps,
+            {
+                "2026-12-14": {"risk_level": "低", "risk_score": 26, "opportunity_level": "低"},
+                "2026-12-15": {"risk_level": "低", "risk_score": 32, "opportunity_level": "中"},
+                "2026-12-16": {"risk_level": "中", "risk_score": 54, "opportunity_level": "中"},
+                "2026-12-17": {"risk_level": "中", "risk_score": 68, "opportunity_level": "中"},
+            },
+        )
+        # Verify default weekday auto-selection on Tuesday (movers) & Wednesday (pulse) when risk unchanged
+        tue = _sample_payload("2026-12-15")
+        tue["signals"]["risk"]["previous_level"] = tue["signals"]["risk"]["level"]
+        tue["signals"]["risk"]["changed"] = False
+        self.assertEqual(generate_media.view_model(tue)["style"], "movers")
+        wed = _sample_payload("2026-12-16")
+        wed["signals"]["risk"]["previous_level"] = wed["signals"]["risk"]["level"]
+        wed["signals"]["risk"]["changed"] = False
+        self.assertEqual(generate_media.view_model(wed)["style"], "pulse")
+        # Risk level change auto-triggers radar even on Tuesday
+        tue_changed = _sample_payload("2026-12-15")
+        tue_changed["signals"]["risk"]["previous_level"] = "低"
+        self.assertEqual(generate_media.view_model(tue_changed)["style"], "radar")
+
+        for payload in (friday, friday_with_snaps):
+            for ov, expected in (("1", "radar"), ("2", "movers"), ("3", "pulse")):
+                with mock.patch.dict(os.environ, {"STYLE_OVERRIDE": ov}):
+                    vm = generate_media.view_model(payload)
+                    self.assertEqual(vm["style"], expected)
+                    if payload is friday_with_snaps and expected == "pulse":
+                        self.assertTrue(vm["sentiment"]["is_friday_review"])
+                        self.assertEqual(len(vm["sentiment"]["trend"]), 5)
+                    with tempfile.TemporaryDirectory() as tmp:
+                        cards = generate_media.render(payload, Path(tmp))
+                        generate_daily_short.validate_cards(cards)
+        self.assertEqual(len(friday_with_snaps["snapshot_context"]["recent_risk_trend"]), 5)
+
 
 class YouTubeUploadTests(unittest.TestCase):
     def test_parse_metadata_validates_length_after_appending_shorts(self) -> None:

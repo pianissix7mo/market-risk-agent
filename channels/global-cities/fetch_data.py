@@ -622,6 +622,167 @@ def special_boards(slot, rows, day, entries):
     return {}
 
 
+CONTINENT_ORDER: tuple[str, ...] = ("亚洲", "欧洲", "非洲", "北美洲", "南美洲", "大洋洲")
+
+
+def _extract_previous_city_temps(
+    snapshots: dict[str, Any] | None,
+    *,
+    market_date: str,
+    max_age_days: int = 2,
+) -> tuple[str | None, dict[str, float]]:
+    """Return ``(prev_date, {city_id: temp_c})`` from the closest recent snapshot in ``snapshots/global-cities.json``."""
+    if not isinstance(snapshots, dict) or not snapshots:
+        return None, {}
+    try:
+        today = date.fromisoformat(str(market_date)[:10])
+    except ValueError:
+        return None, {}
+    best: tuple[int, str, dict[str, float]] | None = None
+    for raw_day, entry in snapshots.items():
+        d_str = str(raw_day).strip()[:10]
+        try:
+            age = (today - date.fromisoformat(d_str)).days
+        except ValueError:
+            continue
+        if not (1 <= age <= max_age_days):
+            continue
+        snap_data = entry.get("data") if isinstance(entry, dict) and isinstance(entry.get("data"), dict) else entry
+        if not isinstance(snap_data, dict):
+            continue
+        raw_temps = snap_data.get("city_temps")
+        if not isinstance(raw_temps, dict) or not raw_temps:
+            continue
+        cleaned: dict[str, float] = {}
+        for cid, val in raw_temps.items():
+            try:
+                fval = float(val)
+                if math.isfinite(fval):
+                    cleaned[str(cid)] = fval
+            except (TypeError, ValueError):
+                continue
+        if len(cleaned) >= 6 and (best is None or age < best[0]):
+            best = (age, d_str, cleaned)
+    if best is None:
+        return None, {}
+    return best[1], best[2]
+
+
+def build_perspectives(
+    all_rows: list[dict[str, Any]],
+    *,
+    market_date: str,
+    snapshots: dict[str, Any] | None = None,
+    max_per_country: int = MAX_TOP_CITIES_PER_COUNTRY,
+) -> dict[str, Any]:
+    """Build 3 daily weather perspectives: diurnal range Top 5, 24h snapshot shift, and 6-continent extremes fallback."""
+    # 1) Diurnal temperature range Top 5 (temp_max - temp_min)
+    range_ranked = sorted(all_rows, key=lambda r: (-float(r["range_c"]), r["id"]))
+    range_picks = select_diverse_top_k(range_ranked, limit=5, max_per_country=max_per_country)
+    diurnal_range_top5 = [
+        {
+            "rank": idx,
+            "id": r["id"],
+            "name_zh": r["name_zh"],
+            "country_zh": r["country_zh"],
+            "continent": r["continent"],
+            "coords_label": r["coords_label"],
+            "high_c": round(float(r["high_c"]), 1),
+            "low_c": round(float(r["low_c"]), 1),
+            "range_c": round(float(r["range_c"]), 1),
+        }
+        for idx, r in enumerate(range_picks, start=1)
+    ]
+
+    # 2) 24h sudden cooling / warming vs yesterday's snapshot in snapshots/global-cities.json
+    prev_date, prev_temps = _extract_previous_city_temps(snapshots, market_date=market_date)
+    shift_rows: list[dict[str, Any]] = []
+    if prev_temps:
+        for r in all_rows:
+            prev_t = prev_temps.get(str(r["id"]))
+            if prev_t is None:
+                continue
+            cur_t = round(float(r["high_c"]), 1)
+            delta = round(cur_t - prev_t, 1)
+            shift_rows.append(
+                {
+                    **r,
+                    "yesterday_snap_c": round(prev_t, 1),
+                    "snap_delta_c": delta,
+                }
+            )
+    has_snapshot_shift = len(shift_rows) >= 6
+    cooling_top3: list[dict[str, Any]] = []
+    warming_top3: list[dict[str, Any]] = []
+    if has_snapshot_shift:
+        cool_cand = sorted([r for r in shift_rows if r["snap_delta_c"] < 0], key=lambda r: (r["snap_delta_c"], r["id"]))
+        warm_cand = sorted([r for r in shift_rows if r["snap_delta_c"] > 0], key=lambda r: (-r["snap_delta_c"], r["id"]))
+        if not cool_cand:
+            cool_cand = sorted(shift_rows, key=lambda r: (r["snap_delta_c"], r["id"]))
+        if not warm_cand:
+            warm_cand = sorted(shift_rows, key=lambda r: (-r["snap_delta_c"], r["id"]))
+        for target, cand in ((cooling_top3, cool_cand), (warming_top3, warm_cand)):
+            for idx, r in enumerate(select_diverse_top_k(cand, limit=3, max_per_country=max_per_country), start=1):
+                target.append(
+                    {
+                        "rank": idx,
+                        "id": r["id"],
+                        "name_zh": r["name_zh"],
+                        "country_zh": r["country_zh"],
+                        "continent": r["continent"],
+                        "coords_label": r["coords_label"],
+                        "yesterday_high_c": r["yesterday_snap_c"],
+                        "high_c": round(float(r["high_c"]), 1),
+                        "delta_c": r["snap_delta_c"],
+                    }
+                )
+
+    # 3) 6-Continent representative extremes board (graceful fallback when no snapshot yet)
+    continent_extremes: list[dict[str, Any]] = []
+    for cont in CONTINENT_ORDER:
+        cont_rows = [r for r in all_rows if r.get("continent") == cont]
+        if not cont_rows:
+            continue
+        hot_city = max(cont_rows, key=lambda r: (float(r["high_c"]), r["id"]))
+        cold_city = min(cont_rows, key=lambda r: (float(r["low_c"]), r["id"]))
+        # Pick whichever pole is more thermally dramatic relative to 18°C comfortable baseline
+        hot_dev = abs(float(hot_city["high_c"]) - 18.0)
+        cold_dev = abs(float(cold_city["low_c"]) - 18.0)
+        if cold_dev > hot_dev:
+            pick = cold_city
+            val_c = round(float(pick["low_c"]), 1)
+            extreme_tag = "极寒代表"
+        else:
+            pick = hot_city
+            val_c = round(float(pick["high_c"]), 1)
+            extreme_tag = "极热代表"
+        continent_extremes.append(
+            {
+                "continent": cont,
+                "id": pick["id"],
+                "name_zh": pick["name_zh"],
+                "country_zh": pick["country_zh"],
+                "coords_label": pick["coords_label"],
+                "extreme_tag": extreme_tag,
+                "temperature_c": val_c,
+                "temperature_label": format_temp_c(val_c),
+                "range_c": round(float(pick["range_c"]), 1),
+                "us_aqi": int(round(float(pick["us_aqi"]))),
+            }
+        )
+
+    return {
+        "diurnal_range_top5": diurnal_range_top5,
+        "shift_24h": {
+            "has_snapshot": has_snapshot_shift,
+            "previous_date": prev_date,
+            "cooling_top3": cooling_top3,
+            "warming_top3": warming_top3,
+        },
+        "continent_extremes": continent_extremes,
+    }
+
+
 def build_compact_snapshot(data: dict[str, Any]) -> dict[str, Any]:
     """Build compact 14-day snapshot payload for ``snapshots/global-cities.json``."""
     summary = data.get("summary") or {}
@@ -640,6 +801,7 @@ def build_compact_snapshot(data: dict[str, Any]) -> dict[str, Any]:
         "polluted_city": summary.get("polluted_city"),
         "polluted_aqi": summary.get("polluted_aqi"),
         "mean_us_aqi": summary.get("mean_us_aqi"),
+        "city_temps": dict(data.get("city_temps") or {}),
     }
 
 
@@ -698,6 +860,7 @@ def build_daily_payload(
     source_mode: str = "live",
     slot: str | None = None,
     history: dict | None = None,
+    snapshots: dict[str, Any] | None = None,
     min_coverage_ratio: float = MIN_VALID_COVERAGE_RATIO,
     max_per_country: int = MAX_TOP_CITIES_PER_COUNTRY,
 ) -> dict[str, Any]:
@@ -762,6 +925,13 @@ def build_daily_payload(
     entries = (history or {}).get("entries", {})
     rows = [{**c, **resolved_weather[c["id"]], **resolved_aqi[c["id"]]}
             for c in city_pool if c["id"] in valid_both_ids]
+    city_temps = {r["id"]: round(float(r["high_c"]), 1) for r in rows}
+    perspectives = build_perspectives(
+        rows,
+        market_date=market_date,
+        snapshots=snapshots,
+        max_per_country=max_per_country,
+    )
     snapshot = daily_snapshot(rows, day, entries)
     if slot in REGIONS:
         city_pool = [c for c in city_pool if c["region"] in REGIONS[slot]]
@@ -830,6 +1000,8 @@ def build_daily_payload(
         "channel_name": CHANNEL_NAME,
         "board_title": TITLES[slot],
         "slot": slot, "features": features, "snapshot": snapshot,
+        "city_temps": city_temps,
+        "perspectives": perspectives,
         "market_date": market_date,
         "generated_at": now_utc.isoformat(timespec="seconds"),
         "source_mode": source_mode,
@@ -888,6 +1060,7 @@ def collect_live_payload(
     getter: Callable[..., Any] = http_utils.get_json,
     slot: str | None = None,
     history: dict | None = None,
+    snapshots: dict[str, Any] | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     """Fetch up to two coordinate batches per endpoint."""
@@ -940,7 +1113,7 @@ def collect_live_payload(
         cities=cities,
         weather_by_id=weather_by_id,
         aqi_by_id=aqi_by_id,
-        extra_errors=errors, slot=slot, history=history,
+        extra_errors=errors, slot=slot, history=history, snapshots=snapshots,
         batch_meta={
             "request_method": "GET",
             "batch_size": int(batch_size),
@@ -1143,10 +1316,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         hist = None if args.no_history else store.load()
+        snaps = None if args.no_history else history_store.load_recent_snapshots_safe(CHANNEL_SLUG)
         payload = collect_live_payload(
             cities_path=cities_path,
             now=now_utc,
-            batch_size=args.batch_size, slot=args.slot, history=hist,
+            batch_size=args.batch_size, slot=args.slot, history=hist, snapshots=snaps,
             batch_sleep_seconds=args.batch_sleep,
         )
 

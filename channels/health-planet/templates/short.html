@@ -6,7 +6,9 @@
   font-family: Smiley;
   src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
 }
-:root {
+:root,
+:root[data-style="forest"] {
+  /* Theme 1: 森林绿 (Clinical Botanical Forest Green) */
   --bg-base: #f9faf6;
   --bg-canvas:
     radial-gradient(circle at 14% 12%, rgba(52, 211, 153, 0.16), transparent 42%),
@@ -14,12 +16,16 @@
     radial-gradient(circle at 18% 82%, rgba(167, 243, 208, 0.24), transparent 46%),
     radial-gradient(circle at 84% 86%, rgba(254, 243, 199, 0.34), transparent 44%),
     linear-gradient(172deg, #fbfbf7 0%, #f3f9f5 48%, #edf6f0 100%);
+  --grid-line: rgba(6, 95, 70, 0.032);
   --card: #ffffff;
   --card-soft: linear-gradient(160deg, #ffffff 0%, #f5fbf7 100%);
   --card-mint: linear-gradient(155deg, #ecfdf5 0%, #f6fdf9 100%);
+  --card-top-one: linear-gradient(155deg, #ffffff 0%, #f0fdf7 100%);
   --card-border: rgba(15, 118, 92, 0.16);
   --card-border-strong: rgba(5, 150, 105, 0.34);
   --card-shadow: 0 14px 36px rgba(6, 78, 59, 0.08), 0 2px 8px rgba(6, 78, 59, 0.04);
+  --card-shadow-top: 0 14px 32px rgba(5, 150, 105, 0.13);
+  --divider: rgba(15, 118, 92, 0.16);
 
   --mint-light: #d1fae5;
   --mint-mid: #6ee7b7;
@@ -27,6 +33,23 @@
   --emerald: #059669;
   --forest: #065f46;
   --forest-deep: #064e3b;
+  --top-bar-grad: linear-gradient(90deg, #6ee7b7 0%, #10b981 36%, #059669 72%, #065f46 100%);
+  --badge-grad: linear-gradient(135deg, #059669 0%, #065f46 100%);
+  --badge-shadow: 0 8px 20px rgba(5, 150, 105, 0.24);
+  --chip-grad: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  --cta-grad: linear-gradient(135deg, #065f46 0%, #047857 52%, #059669 100%);
+  --cta-shadow: 0 18px 36px rgba(5, 150, 105, 0.24);
+  --cta-kicker-ink: #a7f3d0;
+  --cta-sub-ink: #d1fae5;
+  --cross-accent: #a7f3d0;
+  --source-bg: #ecfdf5;
+  --source-bd: rgba(5, 150, 105, 0.32);
+  --ticker-bg: linear-gradient(90deg, rgba(236, 253, 245, 0.94), rgba(255, 255, 255, 0.96), rgba(236, 253, 245, 0.94));
+  --ticker-bd: rgba(16, 185, 129, 0.26);
+  --ticker-ink: rgba(6, 95, 70, 0.68);
+  --decor-stroke-1: rgba(16, 185, 129, 0.14);
+  --decor-stroke-2: rgba(5, 150, 105, 0.10);
+  --decor-ecg: rgba(5, 150, 105, 0.16);
   --bar-grad: linear-gradient(90deg, #34d399 0%, #10b981 48%, #047857 100%);
   --bar-grad-top: linear-gradient(90deg, #10b981 0%, #059669 52%, #065f46 100%);
 
@@ -41,6 +64,126 @@
   --ink-muted: #58786e;
   --ink-soft: #75948a;
   --track-bg: #e7f3ec;
+  --caution-track: #f9efe1;
+}
+
+:root[data-style="ocean"] {
+  /* Theme 2: 海洋青 (Crisp Coastal Teal & Sea-Glass Clinical Blue) */
+  --bg-base: #f4fbfd;
+  --bg-canvas:
+    radial-gradient(circle at 14% 12%, rgba(56, 189, 248, 0.16), transparent 44%),
+    radial-gradient(circle at 88% 18%, rgba(6, 182, 212, 0.13), transparent 44%),
+    radial-gradient(circle at 18% 82%, rgba(165, 243, 252, 0.28), transparent 46%),
+    radial-gradient(circle at 84% 86%, rgba(186, 230, 253, 0.30), transparent 44%),
+    linear-gradient(172deg, #f7fcfe 0%, #eef8fb 48%, #e6f4f8 100%);
+  --grid-line: rgba(14, 116, 144, 0.036);
+  --card: #ffffff;
+  --card-soft: linear-gradient(160deg, #ffffff 0%, #f2fafc 100%);
+  --card-mint: linear-gradient(155deg, #ecfeff 0%, #f4fcfe 100%);
+  --card-top-one: linear-gradient(155deg, #ffffff 0%, #ecfeff 100%);
+  --card-border: rgba(14, 116, 144, 0.17);
+  --card-border-strong: rgba(8, 145, 178, 0.36);
+  --card-shadow: 0 14px 36px rgba(12, 74, 110, 0.08), 0 2px 8px rgba(12, 74, 110, 0.04);
+  --card-shadow-top: 0 14px 32px rgba(8, 145, 178, 0.14);
+  --divider: rgba(14, 116, 144, 0.16);
+
+  --mint-light: #cffafe;
+  --mint-mid: #67e8f9;
+  --mint: #06b6d4;
+  --emerald: #0891b2;
+  --forest: #0e7490;
+  --forest-deep: #155e75;
+  --top-bar-grad: linear-gradient(90deg, #67e8f9 0%, #06b6d4 36%, #0891b2 72%, #155e75 100%);
+  --badge-grad: linear-gradient(135deg, #0891b2 0%, #155e75 100%);
+  --badge-shadow: 0 8px 20px rgba(8, 145, 178, 0.25);
+  --chip-grad: linear-gradient(135deg, #06b6d4 0%, #0e7490 100%);
+  --cta-grad: linear-gradient(135deg, #155e75 0%, #0e7490 52%, #0891b2 100%);
+  --cta-shadow: 0 18px 36px rgba(8, 145, 178, 0.24);
+  --cta-kicker-ink: #a5f3fc;
+  --cta-sub-ink: #cffafe;
+  --cross-accent: #a5f3fc;
+  --source-bg: #ecfeff;
+  --source-bd: rgba(8, 145, 178, 0.34);
+  --ticker-bg: linear-gradient(90deg, rgba(236, 254, 255, 0.94), rgba(255, 255, 255, 0.96), rgba(236, 254, 255, 0.94));
+  --ticker-bd: rgba(6, 182, 212, 0.28);
+  --ticker-ink: rgba(14, 116, 144, 0.72);
+  --decor-stroke-1: rgba(6, 182, 212, 0.16);
+  --decor-stroke-2: rgba(8, 145, 178, 0.11);
+  --decor-ecg: rgba(8, 145, 178, 0.18);
+  --bar-grad: linear-gradient(90deg, #22d3ee 0%, #06b6d4 48%, #0e7490 100%);
+  --bar-grad-top: linear-gradient(90deg, #06b6d4 0%, #0891b2 52%, #155e75 100%);
+
+  --caution-light: #fef3c7;
+  --caution-border: rgba(217, 119, 6, 0.36);
+  --caution-ink: #b45309;
+  --caution-bar: linear-gradient(90deg, #fbbf24 0%, #f59e0b 48%, #d97706 100%);
+  --caution-bar-top: linear-gradient(90deg, #f59e0b 0%, #ea580c 58%, #c2410c 100%);
+
+  --ink: #0b2633;
+  --ink-secondary: #284e60;
+  --ink-muted: #4f7282;
+  --ink-soft: #6f8f9e;
+  --track-bg: #e2f2f7;
+  --caution-track: #f9efe1;
+}
+
+:root[data-style="oat"] {
+  /* Theme 3: 燕麦暖白 (Warm Oat Linen & Sage-Olive Botanical Wellness) */
+  --bg-base: #faf7f0;
+  --bg-canvas:
+    radial-gradient(circle at 14% 12%, rgba(217, 198, 165, 0.24), transparent 44%),
+    radial-gradient(circle at 88% 18%, rgba(163, 184, 134, 0.18), transparent 44%),
+    radial-gradient(circle at 18% 82%, rgba(232, 222, 200, 0.36), transparent 46%),
+    radial-gradient(circle at 84% 86%, rgba(218, 226, 198, 0.32), transparent 44%),
+    linear-gradient(172deg, #fcfaf4 0%, #f7f2e7 48%, #f1eadb 100%);
+  --grid-line: rgba(94, 82, 58, 0.036);
+  --card: #fffefb;
+  --card-soft: linear-gradient(160deg, #fffefb 0%, #f8f4ea 100%);
+  --card-mint: linear-gradient(155deg, #f2f5ea 0%, #faf8f1 100%);
+  --card-top-one: linear-gradient(155deg, #fffefb 0%, #f4f6ec 100%);
+  --card-border: rgba(114, 102, 74, 0.18);
+  --card-border-strong: rgba(98, 114, 62, 0.38);
+  --card-shadow: 0 14px 36px rgba(68, 56, 36, 0.08), 0 2px 8px rgba(68, 56, 36, 0.04);
+  --card-shadow-top: 0 14px 32px rgba(98, 114, 62, 0.14);
+  --divider: rgba(114, 102, 74, 0.18);
+
+  --mint-light: #e5ecd6;
+  --mint-mid: #b3c48f;
+  --mint: #778a4d;
+  --emerald: #5f7039;
+  --forest: #495729;
+  --forest-deep: #38431f;
+  --top-bar-grad: linear-gradient(90deg, #d2b482 0%, #98a869 38%, #67783e 72%, #495729 100%);
+  --badge-grad: linear-gradient(135deg, #62733b 0%, #424f24 100%);
+  --badge-shadow: 0 8px 20px rgba(73, 87, 41, 0.24);
+  --chip-grad: linear-gradient(135deg, #778a4d 0%, #4b592a 100%);
+  --cta-grad: linear-gradient(135deg, #434f25 0%, #566531 52%, #6b7c40 100%);
+  --cta-shadow: 0 18px 36px rgba(73, 87, 41, 0.24);
+  --cta-kicker-ink: #e4eccf;
+  --cta-sub-ink: #f1f4e5;
+  --cross-accent: #dce6c4;
+  --source-bg: #f3f5ea;
+  --source-bd: rgba(95, 112, 57, 0.34);
+  --ticker-bg: linear-gradient(90deg, rgba(243, 238, 226, 0.94), rgba(255, 254, 251, 0.96), rgba(243, 238, 226, 0.94));
+  --ticker-bd: rgba(119, 138, 77, 0.30);
+  --ticker-ink: rgba(73, 87, 41, 0.74);
+  --decor-stroke-1: rgba(119, 138, 77, 0.17);
+  --decor-stroke-2: rgba(164, 136, 92, 0.14);
+  --decor-ecg: rgba(95, 112, 57, 0.18);
+  --bar-grad: linear-gradient(90deg, #9db070 0%, #778a4d 48%, #4d5c2b 100%);
+  --bar-grad-top: linear-gradient(90deg, #778a4d 0%, #5f7039 52%, #424f24 100%);
+
+  --caution-light: #fef3c7;
+  --caution-border: rgba(217, 119, 6, 0.38);
+  --caution-ink: #b45309;
+  --caution-bar: linear-gradient(90deg, #fbbf24 0%, #f59e0b 48%, #d97706 100%);
+  --caution-bar-top: linear-gradient(90deg, #f59e0b 0%, #ea580c 58%, #c2410c 100%);
+
+  --ink: #26221b;
+  --ink-secondary: #4e473b;
+  --ink-muted: #706657;
+  --ink-soft: #8d8272;
+  --track-bg: #ebe6d8;
   --caution-track: #f9efe1;
 }
 
@@ -79,8 +222,8 @@ body {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(6, 95, 70, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(6, 95, 70, 0.032) 1px, transparent 1px);
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 72px 72px;
   pointer-events: none;
 }
@@ -90,7 +233,7 @@ body {
   left: 0;
   width: 1080px;
   height: 10px;
-  background: linear-gradient(90deg, #6ee7b7 0%, #10b981 36%, #059669 72%, #065f46 100%);
+  background: var(--top-bar-grad);
 }
 .top-accent-bar.caution {
   background: linear-gradient(90deg, #fde68a 0%, #f59e0b 45%, #ea580c 82%, #c2410c 100%);
@@ -102,6 +245,10 @@ body {
   height: 1920px;
   pointer-events: none;
 }
+.decor-ring-1 { stroke: var(--decor-stroke-1); }
+.decor-ring-2 { stroke: var(--decor-stroke-2); }
+.decor-ecg { stroke: var(--decor-ecg); }
+.cross-accent { fill: var(--cross-accent); }
 .pulse-halo {
   transform-origin: 890px 330px;
   animation: haloBreath 16s ease-in-out both;
@@ -129,12 +276,12 @@ body {
   gap: 10px;
   padding: 9px 20px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #059669 0%, #065f46 100%);
+  background: var(--badge-grad);
   color: #ffffff;
   font-size: 27px;
   font-weight: 700;
   letter-spacing: 2px;
-  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.24);
+  box-shadow: var(--badge-shadow);
 }
 .brand-cross {
   width: 22px;
@@ -148,13 +295,13 @@ body {
   gap: 8px;
   padding: 8px 18px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--card);
   border: 1.5px solid var(--card-border-strong);
   color: var(--forest);
   font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  box-shadow: 0 4px 12px rgba(6, 78, 59, 0.06);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 .slot-pill.caution {
   border-color: var(--caution-border);
@@ -188,8 +335,8 @@ body {
   gap: 8px;
   padding: 7px 16px;
   border-radius: 999px;
-  background: #ecfdf5;
-  border: 1.5px solid rgba(5, 150, 105, 0.32);
+  background: var(--source-bg);
+  border: 1.5px solid var(--source-bd);
   color: var(--forest);
   font-size: 20px;
   font-weight: 700;
@@ -201,7 +348,7 @@ body {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #059669;
+  background: var(--emerald);
   flex: none;
 }
 
@@ -214,7 +361,7 @@ body {
   align-items: center;
   justify-content: space-between;
   padding-top: 12px;
-  border-top: 1.5px solid rgba(15, 118, 92, 0.20);
+  border-top: 1.5px solid var(--divider);
   font-size: 19px;
   font-weight: 600;
   color: var(--ink-muted);
@@ -245,8 +392,8 @@ body {
   width: 852px;
   height: 68px;
   border-radius: 12px;
-  background: linear-gradient(90deg, rgba(236, 253, 245, 0.94), rgba(255, 255, 255, 0.96), rgba(236, 253, 245, 0.94));
-  border: 1.5px solid rgba(16, 185, 129, 0.26);
+  background: var(--ticker-bg);
+  border: 1.5px solid var(--ticker-bd);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -255,7 +402,7 @@ body {
   white-space: nowrap;
   font-size: 26px;
   font-weight: 600;
-  color: rgba(6, 95, 70, 0.64);
+  color: var(--ticker-ink);
   letter-spacing: 2.5px;
   animation: ticker 16s linear both;
 }
@@ -346,7 +493,7 @@ body {
   gap: 10px;
   padding: 9px 20px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  background: var(--chip-grad);
   color: #ffffff;
   font-size: 24px;
   font-weight: 800;
@@ -378,7 +525,7 @@ body {
   font-weight: 600;
   color: var(--ink-secondary);
   padding-top: 20px;
-  border-top: 1.5px solid rgba(15, 118, 92, 0.14);
+  border-top: 1.5px solid var(--divider);
   white-space: nowrap;
 }
 
@@ -393,7 +540,7 @@ body {
   border: 1.5px solid var(--card-border);
   border-radius: 24px;
   padding: 24px 24px;
-  box-shadow: 0 8px 22px rgba(6, 78, 59, 0.05);
+  box-shadow: var(--card-shadow);
 }
 .preview-rank {
   font-size: 21px;
@@ -479,12 +626,12 @@ body {
   border: 1.5px solid var(--card-border);
   border-radius: 22px;
   padding: 22px 24px 20px;
-  box-shadow: 0 10px 24px rgba(6, 78, 59, 0.06);
+  box-shadow: var(--card-shadow);
 }
 .bar-card.top-one {
-  background: linear-gradient(155deg, #ffffff 0%, #f0fdf7 100%);
+  background: var(--card-top-one);
   border: 2px solid var(--card-border-strong);
-  box-shadow: 0 14px 32px rgba(5, 150, 105, 0.13);
+  box-shadow: var(--card-shadow-top);
 }
 .bar-card.top-one.caution {
   background: linear-gradient(155deg, #ffffff 0%, #fffbeb 100%);
@@ -515,7 +662,7 @@ body {
   flex: none;
 }
 .rank-circle.top-one {
-  background: linear-gradient(135deg, #10b981 0%, #065f46 100%);
+  background: var(--chip-grad);
   color: #ffffff;
 }
 .rank-circle.top-one.caution {
@@ -614,7 +761,7 @@ body {
   gap: 10px;
   padding: 10px 22px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+  background: var(--badge-grad);
   color: #ffffff;
   font-size: 27px;
   font-weight: 800;
@@ -625,8 +772,8 @@ body {
   align-items: center;
   padding: 8px 18px;
   border-radius: 999px;
-  background: #ecfdf5;
-  border: 1.5px solid rgba(5, 150, 105, 0.35);
+  background: var(--source-bg);
+  border: 1.5px solid var(--source-bd);
   color: var(--forest);
   font-size: 21px;
   font-weight: 700;
@@ -643,7 +790,7 @@ body {
   font-weight: 600;
   color: var(--ink-muted);
   padding-top: 18px;
-  border-top: 1.5px solid rgba(15, 118, 92, 0.14);
+  border-top: 1.5px solid var(--divider);
   white-space: nowrap;
 }
 .paper-highlight-box {
@@ -678,7 +825,7 @@ body {
   border: 1.5px solid var(--card-border-strong);
   border-radius: 24px;
   padding: 28px 30px 28px 38px;
-  box-shadow: 0 12px 28px rgba(6, 78, 59, 0.07);
+  box-shadow: var(--card-shadow);
   overflow: hidden;
 }
 .step-stripe {
@@ -703,7 +850,7 @@ body {
   height: 46px;
   padding: 0 14px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #10b981 0%, #065f46 100%);
+  background: var(--chip-grad);
   color: #ffffff;
   font-size: 26px;
   font-weight: 800;
@@ -824,7 +971,7 @@ body {
 .cite-badge {
   padding: 9px 18px;
   border-radius: 999px;
-  background: #065f46;
+  background: var(--forest);
   color: #ffffff;
   font-size: 21px;
   font-weight: 700;
@@ -832,16 +979,16 @@ body {
 }
 .cta-card {
   border-radius: 26px;
-  background: linear-gradient(135deg, #065f46 0%, #047857 52%, #059669 100%);
+  background: var(--cta-grad);
   color: #ffffff;
   padding: 34px 34px;
-  box-shadow: 0 18px 36px rgba(5, 150, 105, 0.24);
+  box-shadow: var(--cta-shadow);
 }
 .cta-kicker {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 2.2px;
-  color: #a7f3d0;
+  color: var(--cta-kicker-ink);
   margin-bottom: 10px;
 }
 .cta-main {
@@ -854,7 +1001,7 @@ body {
 .cta-sub {
   font-size: 23px;
   font-weight: 600;
-  color: #d1fae5;
+  color: var(--cta-sub-ink);
   white-space: nowrap;
 }
 
@@ -891,6 +1038,7 @@ body {
 
 <script>
 const D = window.DATA;
+document.documentElement.dataset.style = D.style || 'forest';
 const DURATIONS = D.durations || [4.5, 7.0, 4.5];
 const CAUTION = Boolean(D.is_caution_metric);
 const cCls = CAUTION ? ' caution' : '';
@@ -902,16 +1050,16 @@ const esc = s => String(s ?? '')
   .replace(/"/g, '&quot;');
 
 const crossSvg = `<svg class="brand-cross" viewBox="0 0 24 24" fill="none">
-  <rect x="9.2" y="3" width="5.6" height="18" rx="2" fill="#a7f3d0"/>
+  <rect class="cross-accent" x="9.2" y="3" width="5.6" height="18" rx="2"/>
   <rect x="3" y="9.2" width="18" height="5.6" rx="2" fill="#ffffff"/>
 </svg>`;
 
 const bgDecorSvg = `<svg class="bg-botanical-svg" viewBox="0 0 1080 1920" fill="none">
-  <circle class="pulse-halo" cx="890" cy="330" r="210" stroke="rgba(16,185,129,0.14)" stroke-width="2" stroke-dasharray="8 8"/>
-  <circle cx="890" cy="330" r="145" stroke="rgba(5,150,105,0.09)" stroke-width="1.5"/>
-  <circle cx="130" cy="1380" r="180" stroke="rgba(16,185,129,0.10)" stroke-width="1.5"/>
-  <path d="M 48 1492 L 340 1492 L 372 1492 L 388 1468 L 406 1514 L 424 1480 L 438 1492 L 900 1492"
-        stroke="rgba(5,150,105,0.16)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="pulse-halo decor-ring-1" cx="890" cy="330" r="210" stroke-width="2" stroke-dasharray="8 8"/>
+  <circle class="decor-ring-2" cx="890" cy="330" r="145" stroke-width="1.5"/>
+  <circle class="decor-ring-1" cx="130" cy="1380" r="180" stroke-width="1.5"/>
+  <path class="decor-ecg" d="M 48 1492 L 340 1492 L 372 1492 L 388 1468 L 406 1514 L 424 1480 L 438 1492 L 900 1492"
+        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
 function shell(inner) {

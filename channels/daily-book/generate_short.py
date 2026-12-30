@@ -55,6 +55,14 @@ RENDER_PAGES = 4
 MAX_YOUTUBE_TITLE_LENGTH = 100
 WEEKDAYS = "一二三四五六日"
 MIN_COVER_DIMENSION = 100
+MIN_COVER_WIDTH = 360
+
+STYLES: tuple[str, ...] = ("cream", "hardcover", "midnight")
+STYLE_LABELS: dict[str, str] = {
+    "cream": "暖米纸张",
+    "hardcover": "墨绿精装",
+    "midnight": "深夜书房",
+}
 
 MODE_DAILY = "daily_book"
 MODE_WEEKLY_TOP5 = "weekly_top5"
@@ -73,6 +81,13 @@ probe_json = video_utils.probe_json
 probe_duration = video_utils.probe_duration
 assert_faststart = video_utils.assert_faststart
 validate_final_video = video_utils.validate_final_video
+
+
+def resolve_style(market_date: str, *, override: str | None = None) -> tuple[str, int]:
+    """Rotate 3 book-page magazine palettes by day_of_year % 3 with STYLE_OVERRIDE support."""
+    day_of_year = date.fromisoformat(market_date).timetuple().tm_yday
+    default_idx = (day_of_year - 1) % len(STYLES)
+    return video_utils.resolve_style(STYLES, default_idx, override=override)
 
 
 def date_label(market_date: str) -> str:
@@ -166,6 +181,7 @@ def prepare_cover_data_uri(
     url: str,
     *,
     timeout: float = 20.0,
+    min_width: int = MIN_COVER_WIDTH,
     min_dim: int = MIN_COVER_DIMENSION,
 ) -> str:
     """Resolve a book cover URL into a verified inline data URI for reliable Playwright rendering."""
@@ -189,9 +205,10 @@ def prepare_cover_data_uri(
         raise RuntimeError(f"Empty cover image payload from {cleaned}")
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            if img.width < min_dim or img.height < min_dim:
+            required_width = max(int(min_width), int(min_dim))
+            if img.width < required_width or img.height < min_dim:
                 raise RuntimeError(
-                    f"Cover image from {cleaned} is too small ({img.width}x{img.height})"
+                    f"Cover image from {cleaned} is too small ({img.width}x{img.height}, min width {required_width}px)"
                 )
             rgb = img.convert("RGB")
             buf = io.BytesIO()
@@ -355,7 +372,12 @@ def view_model(
     )
     footer_right = str(data.get("footer_right") or sunday_theme.get("footer_right") or default_footer_right)
 
+    style_key, style_index = resolve_style(str(data["market_date"]))
+
     return {
+        "style": style_key,
+        "style_index": style_index,
+        "style_label": STYLE_LABELS[style_key],
         "mode": mode,
         "durations": list(durations),
         "channel_name": str(data.get("channel_name") or "一日一书"),

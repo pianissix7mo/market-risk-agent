@@ -39,8 +39,70 @@
   --sub: #dbeafe;
   --muted: #93b4d8;
   --dim: #64748b;
+  --top-bar-grad: linear-gradient(90deg, #f97316 0%, #fbbf24 25%, #38bdf8 52%, #10b981 76%, #a855f7 100%);
+  --pill-bg: rgba(56, 189, 248, 0.16);
+  --pill-bd: rgba(125, 211, 252, 0.65);
+  --pill-ink: #e0f2fe;
+}
+/* Style 1: extremes — 烈焰橙红 (Blazing Orange-Red Thermal Atlas) */
+:root[data-style="extremes"] {
+  --bg: #160906;
+  --bg-grad:
+    radial-gradient(circle at 82% 14%, rgba(239, 68, 68, 0.28), transparent 44%),
+    radial-gradient(circle at 16% 78%, rgba(249, 115, 22, 0.22), transparent 48%),
+    linear-gradient(168deg, #160906 0%, #26110b 48%, #130806 100%);
+  --panel: rgba(34, 16, 11, 0.90);
+  --panel-hi: rgba(48, 22, 14, 0.94);
+  --panel-inner: rgba(22, 10, 7, 0.88);
+  --line: rgba(251, 146, 60, 0.32);
+  --line-soft: rgba(251, 146, 60, 0.18);
+  --sub: #ffedd5;
+  --muted: #fdba74;
+  --top-bar-grad: linear-gradient(90deg, #dc2626 0%, #f97316 48%, #fbbf24 100%);
+  --pill-bg: rgba(249, 115, 22, 0.22);
+  --pill-bd: rgba(251, 146, 60, 0.72);
+  --pill-ink: #ffedd5;
+}
+/* Style 2: range — 极寒冰蓝 (Polar Ice-Blue Diurnal Swing) */
+:root[data-style="range"] {
+  --bg: #051122;
+  --bg-grad:
+    radial-gradient(circle at 84% 16%, rgba(56, 189, 248, 0.26), transparent 44%),
+    radial-gradient(circle at 16% 80%, rgba(14, 165, 233, 0.20), transparent 48%),
+    linear-gradient(168deg, #051122 0%, #09203d 48%, #04101f 100%);
+  --panel: rgba(8, 24, 48, 0.90);
+  --panel-hi: rgba(12, 35, 68, 0.94);
+  --panel-inner: rgba(6, 17, 35, 0.88);
+  --line: rgba(125, 211, 252, 0.32);
+  --line-soft: rgba(125, 211, 252, 0.18);
+  --sub: #e0f2fe;
+  --muted: #93c5fd;
+  --top-bar-grad: linear-gradient(90deg, #0284c7 0%, #38bdf8 52%, #bae6fd 100%);
+  --pill-bg: rgba(14, 165, 233, 0.22);
+  --pill-bd: rgba(125, 211, 252, 0.72);
+  --pill-ink: #e0f2fe;
+}
+/* Style 3: shift — 温差紫青 (Temp-Shift Purple-Cyan Radar) */
+:root[data-style="shift"] {
+  --bg: #0f0921;
+  --bg-grad:
+    radial-gradient(circle at 82% 14%, rgba(168, 85, 247, 0.28), transparent 44%),
+    radial-gradient(circle at 16% 80%, rgba(34, 211, 238, 0.22), transparent 48%),
+    linear-gradient(168deg, #0f0921 0%, #1c123d 50%, #0c081c 100%);
+  --panel: rgba(24, 16, 52, 0.90);
+  --panel-hi: rgba(34, 22, 72, 0.94);
+  --panel-inner: rgba(15, 10, 34, 0.88);
+  --line: rgba(192, 132, 252, 0.32);
+  --line-soft: rgba(34, 211, 238, 0.20);
+  --sub: #f3e8ff;
+  --muted: #c4b5fd;
+  --top-bar-grad: linear-gradient(90deg, #9333ea 0%, #c084fc 48%, #22d3ee 100%);
+  --pill-bg: rgba(168, 85, 247, 0.22);
+  --pill-bd: rgba(192, 132, 252, 0.72);
+  --pill-ink: #f3e8ff;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[data-fit] { white-space: nowrap; }
 html, body {
   width: 1080px;
   height: 1920px;
@@ -92,15 +154,15 @@ body {
   animation: compassSpin 28s linear infinite;
 }
 
-/* Top editorial 4-pole spectrum hairline */
+/* Top editorial spectrum hairline */
 .top-spectrum {
   position: absolute;
   top: 0;
   left: 0;
   width: 1080px;
   height: 9px;
-  background: linear-gradient(90deg, #f97316 0%, #fbbf24 25%, #38bdf8 52%, #10b981 76%, #a855f7 100%);
-  box-shadow: 0 2px 24px rgba(56, 189, 248, 0.45);
+  background: var(--top-bar-grad);
+  box-shadow: 0 2px 24px rgba(56, 189, 248, 0.35);
 }
 
 .abs { position: absolute; white-space: nowrap; }
@@ -125,13 +187,13 @@ body {
   gap: 9px;
   padding: 7px 15px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1.5px solid rgba(125, 211, 252, 0.65);
-  color: #e0f2fe;
+  background: var(--pill-bg);
+  border: 1.5px solid var(--pill-bd);
+  color: var(--pill-ink);
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 1.6px;
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.24);
 }
 .atlas-dot {
   width: 10px;
@@ -816,6 +878,9 @@ body {
 <script>
 const D = window.DATA;
 const DURATIONS = D.durations;
+const STYLE = D.style || 'extremes';
+const SMETA = D.style_meta || {};
+document.documentElement.dataset.style = STYLE;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -1404,8 +1469,58 @@ function topicScene(groups, title, note) {
     <div class="s1-stack">${cards}</div>`);
 }
 
+function continentScene(rows) {
+  const items = (rows || []).slice(0, 6).map((r, j) => {
+    const isCold = String(r.tag || '').includes('寒');
+    const col = isCold ? '#38bdf8' : '#fb923c';
+    return `<div class="up" style="--d:${(.14 + j * .07).toFixed(2)}s;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line-soft);padding:14px 8px">
+      <span class="chip ${isCold ? 'chip-cold' : 'chip-hot'}" data-t style="min-width:118px;justify-content:center">${esc(r.continent)}</span>
+      <div style="width:350px;padding:0 10px">
+        <div class="disp" data-t data-fit="330" style="font-size:40px">${esc(r.city)}</div>
+        <div data-t data-fit="330" style="color:var(--muted);font-size:20px">${esc(r.country)} · ${esc(r.tag)}</div>
+      </div>
+      <div style="text-align:right;width:270px">
+        <div class="mono" data-t data-fit="260" style="color:${col};font-size:42px;font-weight:800">${esc(r.value)}</div>
+        <div data-t data-fit="260" style="color:var(--sub);font-size:21px">${esc(r.detail)}</div>
+      </div>
+    </div>`;
+  }).join('');
+  return shell(`<div class="abs eyebrow mono slam" data-t data-fit="940">SIX CONTINENTS ATLAS · ${D.demo ? '模拟数据 · ' : ''}首次建档自动启用六大洲代表极值</div>
+    <div class="abs scene-title disp slam" data-t data-fit="955">六大洲代表极值榜</div>
+    <div class="s1-stack">
+      <div class="atlas-card up" style="height:1092px;border-color:var(--line);--d:.06s">
+        <div class="card-head">
+          <span class="disp" data-t style="font-size:34px;color:var(--sub)">亚洲 · 欧洲 · 非洲 · 北美 · 南美 · 大洋洲</span>
+          <span class="chip chip-gold mono" data-t>6 CONTINENTS</span>
+        </div>
+        ${items}
+      </div>
+    </div>`);
+}
+
 function edition() {
+  const P = D.perspectives || {};
+  const forceStyle = Boolean(D.explicit_style_override);
+
+  if (forceStyle) {
+    if (STYLE === 'extremes') {
+      return sceneOverview() + sceneThermalTop3() + sceneAirQualityAndCta();
+    }
+    if (STYLE === 'range' && P.range_group) {
+      return topicScene([P.range_group], '今日最大昼夜温差 TOP 5', '同一城市 · 日最高温 − 日最低温') + sceneOverview() + sceneAirQualityAndCta();
+    }
+    if (STYLE === 'shift') {
+      if (P.shift_has_snapshot && P.shift_groups && P.shift_groups.length === 2) {
+        return topicScene(P.shift_groups, '24h 骤冷 / 骤热异动榜', `对比快照昨日同城温度 (${P.shift_prev_date || '昨日'})`) + sceneOverview() + sceneAirQualityAndCta();
+      }
+      return continentScene(P.continent_rows) + sceneOverview() + sceneAirQualityAndCta();
+    }
+  }
+
   if (!D.groups.length) return sceneOverview() + sceneThermalTop3() + sceneAirQualityAndCta();
+  if (D.slot === 'tue' && P.shift_has_snapshot && P.shift_groups && P.shift_groups.length === 2) {
+    return topicScene(P.shift_groups, D.board_title, `对比快照昨日同城温度 (${P.shift_prev_date})`) + sceneOverview() + sceneAirQualityAndCta();
+  }
   const topic = topicScene(D.groups, D.board_title, notes[D.slot]);
   if (D.slot === 'sun' || D.slot === 'tue') return topic + sceneOverview() + sceneAirQualityAndCta();
   const clean = D.slot === 'sat';

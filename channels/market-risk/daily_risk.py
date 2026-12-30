@@ -931,16 +931,159 @@ def _fetch_vol_entry(symbol, label, market, errors, now=None):
         }
 
 
+def compute_risk_score(signals: dict, vol: dict, macro: dict, trend: dict) -> int:
+    """Compute a deterministic 0-100 composite risk score from existing signals (no LLM)."""
+    risk_level = str((signals.get("risk") or {}).get("level") or "中")
+    base = {"低": 22.0, "中": 54.0, "高": 82.0}.get(risk_level, 50.0)
+    vix_p3y = num((vol.get("vix") or {}).get("percentile_3y"), allow_zero=True)
+    if vix_p3y is not None:
+        base += (vix_p3y - 50.0) * 0.22
+    gap_pct = trend.get("gap_pct")
+    if isinstance(gap_pct, (int, float)) and math.isfinite(gap_pct):
+        base += min(10.0, abs(gap_pct) * 0.7) if gap_pct < 0 else -min(8.0, gap_pct * 0.4)
+    fg = num((macro.get("fear_greed") or {}).get("value"), allow_zero=True)
+    if fg is not None:
+        base += (50.0 - fg) * 0.12
+    return max(5, min(98, int(round(base))))
+
+
+def compute_snapshot_risk_score(snap_data: dict) -> int:
+    """Recover a consistent 0-100 risk score from any historical snapshot entry."""
+    explicit = snap_data.get("risk_score")
+    if isinstance(explicit, (int, float)) and math.isfinite(explicit):
+        return max(5, min(98, int(round(explicit))))
+    risk_level = str(snap_data.get("risk_level") or "中")
+    base = {"低": 22.0, "中": 54.0, "高": 82.0}.get(risk_level, 50.0)
+    vix_p3y = num(snap_data.get("vix_p3y"), allow_zero=True)
+    if vix_p3y is not None:
+        base += (vix_p3y - 50.0) * 0.22
+    gap = snap_data.get("qqq_gap_pct")
+    if isinstance(gap, (int, float)) and math.isfinite(gap):
+        base += min(10.0, abs(gap) * 0.7) if gap < 0 else -min(8.0, gap * 0.4)
+    fg = num(snap_data.get("fear_greed"), allow_zero=True)
+    if fg is not None:
+        base += (50.0 - fg) * 0.12
+    return max(5, min(98, int(round(base))))
+
+
+def build_snapshot_context(payload: dict, snapshots: dict | None = None) -> dict:
+    """Build cross-day deltas and a 5-point risk-score trend from ``snapshots/market-risk.json``.
+
+    Safely degrades when ``snapshots`` is empty or absent (first run).
+    """
+    market_date = str(payload.get("market_date") or "")
+    signals = payload.get("signals") or {}
+    vol = payload.get("volatility") or {}
+    macro = payload.get("macro") or {}
+    val = payload.get("valuation") or {}
+    trend = payload.get("trend") or {}
+
+    risk_score = compute_risk_score(signals, vol, macro, trend)
+    risk_level = str((signals.get("risk") or {}).get("level") or "中")
+
+    prior_items: list[tuple[str, dict]] = []
+    if isinstance(snapshots, dict):
+        for day_key, entry in sorted(snapshots.items()):
+            d_str = str(day_key).strip()[:10]
+            if market_date and d_str >= market_date:
+                continue
+            snap_data = entry.get("data") if isinstance(entry, dict) and isinstance(entry.get("data"), dict) else entry
+            if isinstance(snap_data, dict):
+                prior_items.append((d_str, snap_data))
+
+    prev_date = prior_items[-1][0] if prior_items else None
+    prev_data = prior_items[-1][1] if prior_items else None
+
+    def _pct_diff(cur, prev):
+        if cur is None or prev is None:
+            return None
+        try:
+            c, p = float(cur), float(prev)
+            if not (math.isfinite(c) and math.isfinite(p)) or p == 0:
+                return None
+            return round((c - p) / abs(p) * 100.0, 2)
+        except (TypeError, ValueError):
+            return None
+
+    def _abs_diff(cur, prev):
+        if cur is None or prev is None:
+            return None
+        try:
+            c, p = float(cur), float(prev)
+            if not (math.isfinite(c) and math.isfinite(p)):
+                return None
+            return round(c - p, 2)
+        except (TypeError, ValueError):
+            return None
+
+    prev_risk_score = compute_snapshot_risk_score(prev_data) if prev_data else None
+    etf_pe_deltas: dict[str, float] = {}
+    if prev_data and isinstance(prev_data.get("etf_pes"), dict):
+        prev_etfs = prev_data["etf_pes"]
+        for row in val.get("etfs") or []:
+            sym = str(row.get("etf") or "")
+            if sym and sym in prev_etfs:
+                pct_d = _pct_diff(row.get("forward_pe"), prev_etfs.get(sym))
+                if pct_d is not None:
+                    etf_pe_deltas[sym] = pct_d
+
+    recent_trend = [
+        {
+            "date": d_str,
+            "label": f"{int(d_str[5:7])}/{int(d_str[8:10])}" if len(d_str) >= 10 else d_str,
+            "risk_score": compute_snapshot_risk_score(s_data),
+            "risk_level": str(s_data.get("risk_level") or "中"),
+        }
+        for d_str, s_data in prior_items[-4:]
+    ]
+    if len(market_date) >= 10:
+        recent_trend.append(
+            {
+                "date": market_date,
+                "label": f"{int(market_date[5:7])}/{int(market_date[8:10])}",
+                "risk_score": risk_score,
+                "risk_level": risk_level,
+            }
+        )
+
+    return {
+        "has_history": bool(prev_data),
+        "previous_date": prev_date,
+        "risk_score": risk_score,
+        "previous_risk_score": prev_risk_score,
+        "risk_score_delta": None if prev_risk_score is None else (risk_score - prev_risk_score),
+        "previous_risk_level": (prev_data or {}).get("risk_level"),
+        "vix_delta_pct": _pct_diff((vol.get("vix") or {}).get("value"), (prev_data or {}).get("vix")),
+        "fear_greed_delta": _abs_diff((macro.get("fear_greed") or {}).get("value"), (prev_data or {}).get("fear_greed")),
+        "qqq_delta_pct": _pct_diff(trend.get("close"), (prev_data or {}).get("qqq_close")),
+        "forward_pe_delta": _abs_diff((val.get("nasdaq100") or {}).get("forward_pe"), (prev_data or {}).get("forward_pe")),
+        "etf_pe_deltas": etf_pe_deltas,
+        "recent_risk_trend": recent_trend,
+    }
+
+
 def build_compact_snapshot(payload: dict) -> dict:
     """Build compact 14-day snapshot payload for ``snapshots/market-risk.json``."""
     signals = payload.get("signals") or {}
     vol = payload.get("volatility") or {}
     macro = payload.get("macro") or {}
-    val = (payload.get("valuation") or {}).get("nasdaq100") or {}
+    val_root = payload.get("valuation") or {}
+    val = val_root.get("nasdaq100") or {}
     trend = payload.get("trend") or {}
+    etf_pes = {
+        str(x["etf"]): x["forward_pe"]
+        for x in (val_root.get("etfs") or [])
+        if isinstance(x, dict) and x.get("etf") and x.get("forward_pe") is not None
+    }
+    indicator_values = {
+        str(x["key"]): x["value"]
+        for x in (payload.get("indicators") or [])
+        if isinstance(x, dict) and x.get("key") and x.get("value") is not None
+    }
     return {
         "market_date": str(payload.get("market_date") or ""),
         "risk_level": (signals.get("risk") or {}).get("level"),
+        "risk_score": compute_risk_score(signals, vol, macro, trend),
         "opportunity_level": (signals.get("opportunity") or {}).get("level"),
         "opportunity_score": (signals.get("opportunity") or {}).get("score"),
         "qqq_close": trend.get("close"),
@@ -951,6 +1094,8 @@ def build_compact_snapshot(payload: dict) -> dict:
         "vxn": (vol.get("vxn") or {}).get("value"),
         "fear_greed": (macro.get("fear_greed") or {}).get("value"),
         "forward_pe": val.get("forward_pe"),
+        "etf_pes": etf_pes,
+        "indicator_values": indicator_values,
         "highlight": payload.get("highlight"),
     }
 
@@ -1024,6 +1169,8 @@ def main():
         "quality_gate": quality_gate,
         "errors": errors,
     }
+    recent_snapshots = history_store.load_recent_snapshots_safe("market-risk", now=run_now)
+    payload["snapshot_context"] = build_snapshot_context(payload, recent_snapshots)
     out = Path(__file__).resolve().parent / "output"; out.mkdir(exist_ok=True); path = out / "latest_data.json"; path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     history_store.stage_pending_snapshot(
         out / "pending_snapshot.json",

@@ -132,3 +132,45 @@ class SoundtrackTests(unittest.TestCase):
         self.assertTrue(render.MUSIC.is_file(), render.MUSIC)
         self.assertEqual(render.MUSIC.parts[-3:], ('assets', 'audio', 'a_night_alone_16s.mp3'))
         self.assertEqual(render.MUSIC.parts[-4], 'shared')
+
+    def test_pr3_themes_rank_deltas_and_flat_insights(self):
+        import render
+        b = board(0, M, fixture())
+        top_snap = [{'id': r['id'], 'name': r['name'], 'score': r['s'], 'rank': r['rank']} for r in b['rows'][:5]]
+        flat_snaps = {
+            '2026-12-25': {'board_type': 0, 'top5': top_snap},
+            '2026-12-26': {'board_type': 0, 'top5': top_snap},
+            '2026-12-27': {'board_type': 0, 'top5': top_snap},
+        }
+        # Yesterday: today's #1 (id=top_snap[0]['id']) was #3, and today's #5 was absent
+        changed_top = [
+            {**top_snap[2], 'rank': 1},
+            {**top_snap[1], 'rank': 2},
+            {**top_snap[0], 'rank': 3},
+            {**top_snap[3], 'rank': 4},
+            {'id': 'old', 'name': 'OldModel', 'score': 70, 'rank': 5},
+        ]
+        changed_snaps = {'2026-12-27': {'board_type': 0, 'top5': changed_top}}
+        # 3 themes via STYLE_OVERRIDE + first-run empty snapshot safety
+        for ov, expected_key in (('1', 'cyan'), ('2', 'amber'), ('3', 'violet')):
+            with patch.dict(os.environ, {'STYLE_OVERRIDE': ov}):
+                d0 = render.Design(b, '2026-12-28', '', True, snapshots={})
+                self.assertEqual(d0.theme_key, expected_key)
+                self.assertEqual(d0.frame(0, 105).size, (1080, 1920))
+                self.assertEqual(d0.frame(3, 105).size, (1080, 1920))
+        # Flat board rotates 3 pure-code highlights across consecutive days
+        insights = set()
+        for day_str in ('2026-12-28', '2026-12-29', '2026-12-30'):
+            d = render.Design(b, day_str, '', True, snapshots=flat_snaps)
+            self.assertFalse(d.has_rank_movement)
+            self.assertTrue(d.flat_insight)
+            insights.add(d.flat_insight)
+            self.assertEqual(d.frame(1, 105).size, (1080, 1920))
+        self.assertGreaterEqual(len(insights), 2)
+        # Rank changes show +N and NEW badges
+        dc = render.Design(b, '2026-12-28', '', True, snapshots=changed_snaps)
+        self.assertTrue(dc.has_rank_movement)
+        self.assertEqual(dc.row_badges[b['rows'][0]['id']], '+2')
+        self.assertEqual(dc.row_badges[b['rows'][4]['id']], 'NEW')
+        self.assertEqual(dc.frame(1, 105).size, (1080, 1920))
+

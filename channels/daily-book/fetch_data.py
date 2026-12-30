@@ -219,9 +219,11 @@ OPEN_LIBRARY_SUBJECT_LIMIT = 50
 OPEN_LIBRARY_LIMIT = OPEN_LIBRARY_DAILY_LIMIT
 TOP5_COUNT = 5
 MIN_COVER_DIMENSION = 100
+MIN_COVER_WIDTH = 360
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_KANA_RE = re.compile(r"[\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f]")
 _APPLE_ARTWORK_DIM_RE = re.compile(r"/\d+x\d+bb(\.[A-Za-z0-9]+)$")
 _HTML_BLOCK_BREAK_RE = re.compile(r"(?i)<\s*(?:br\s*/?|/?p|/?div|/?li|/?h[1-6])\b[^>]*>")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -338,13 +340,144 @@ def _parse_finite_float(raw: Any) -> float | None:
     return val if math.isfinite(val) else None
 
 
+# Lightweight, dependency-free Traditional -> Simplified Chinese table covering high-frequency
+# book titles, authors, categories, and editorial summaries from TW/HK Apple Books feeds.
+_TRAD_TO_SIMP_PAIRS: tuple[str, ...] = (
+    "萬万", "與与", "專专", "業业", "東东", "絲丝", "兩两", "嚴严", "喪丧", "個个",
+    "豐丰", "臨临", "為为", "麗丽", "舉举", "義义", "樂乐", "習习", "鄉乡", "書书",
+    "買买", "亂乱", "爭争", "於于", "虧亏", "雲云", "亞亚", "產产", "親亲", "億亿",
+    "僅仅", "從从", "儀仪", "們们", "價价", "眾众", "優优", "會会", "傳传", "傷伤",
+    "倫伦", "偽伪", "傾倾", "假假", "偉伟", "偏偏", "傑杰", "備备", "傢家", "債债",
+    "儲储", "兒儿", "兌兑", "黨党", "蘭兰", "關关", "興兴", "茲兹", "養养", "內内",
+    "冊册", "寫写", "軍军", "農农", "況况", "凍冻", "淨净", "準准", "涼凉", "減减",
+    "湊凑", "凝凝", "幾几", "鳳凤", "憑凭", "凱凯", "擊击", "函函", "劃划", "劉刘",
+    "則则", "剛刚", "創创", "刪删", "別别", "剄刭", "制制", "刷刷", "劑剂", "劍剑",
+    "劇剧", "勸劝", "辦办", "務务", "動动", "勵励", "勁劲", "勞劳", "勢势", "勳勋",
+    "區区", "醫医", "華华", "協协", "單单", "賣卖", "衛卫", "卻却", "廠厂", "廳厅",
+    "歷历", "壓压", "厭厌", "廁厕", "廂厢", "廈厦", "廚厨", "縣县", "參参", "雙双",
+    "發发", "變变", "敘叙", "疊叠", "葉叶", "號号", "歎叹", "聽听", "啟启", "吳吴",
+    "員员", "問问", "喚唤", "喪丧", "單单", "嗎吗", "鳴鸣", "園园", "圓圆", "圖图",
+    "團团", "圍围", "國国", "聖圣", "場场", "壞坏", "塊块", "堅坚", "執执", "報报",
+    "境境", "墊垫", "墜坠", "墮堕", "牆墙", "增增", "墨墨", "壘垒", "壓压", "壯壮",
+    "聲声", "處处", "備备", "複复", "夠够", "夢梦", "夥伙", "夾夹", "奪夺", "奮奋",
+    "獎奖", "奧奥", "妝妆", "婦妇", "媽妈", "娛娱", "嬰婴", "學学", "寧宁", "寶宝",
+    "實实", "寵宠", "審审", "憲宪", "寬宽", "賓宾", "寫写", "將将", "專专",
+    "尋寻", "對对", "導导", "爾尔", "塵尘", "堯尧", "層层", "屆届", "屬属", "屢屡",
+    "歲岁", "島岛", "嶺岭", "嶽岳", "嶼屿", "巔巅", "幣币", "帥帅", "師师", "帳账",
+    "帶带", "幀帧", "幫帮", "廣广", "庫库", "應应", "廟庙", "龐庞", "廢废", "開开",
+    "異异", "棄弃", "張张", "強强", "彈弹", "彌弥", "彎弯", "歸归", "當当", "錄录",
+    "彙汇", "彥彦", "彩彩", "影影", "徑径", "從从", "復复", "徵征", "德德", "徹彻",
+    "心心", "憶忆", "憂忧", "快快", "態态", "慼慼", "恆恒", "恥耻", "悅悦", "懸悬",
+    "慳悭", "憫悯", "惡恶", "惱恼", "愛爱", "愜惬", "感感", "慎慎", "態态", "慢慢",
+    "慣惯", "慮虑", "慶庆", "憂忧", "憐怜", "憑凭", "憲宪", "憶忆", "懇恳", "應应",
+    "懷怀", "懶懒", "懼惧", "戀恋", "戰战", "戲戏", "戶户", "拋抛", "擁拥", "擇择",
+    "擊击", "擋挡", "操操", "擔担", "據据", "擠挤", "擬拟", "擴扩", "擺摆", "擾扰",
+    "攝摄", "攤摊", "攪搅", "攬揽", "敗败", "敘叙", "教教", "敏敏", "救救", "數数",
+    "整整", "敵敌", "斂敛", "斷断", "無无", "舊旧", "時时", "晉晋", "晝昼", "暈晕",
+    "暢畅", "暫暂", "曆历", "曉晓", "曠旷", "書书", "會会", "朧胧", "術术", "機机",
+    "殺杀", "雜杂", "權权", "條条", "來来", "楊杨", "傑杰", "極极", "構构", "槍枪",
+    "樂乐", "樓楼", "標标", "樞枢", "樣样", "樸朴", "樹树", "橋桥", "機机", "橫横",
+    "檔档", "檢检", "欄栏", "權权", "歡欢", "歐欧", "歲岁", "歷历", "歸归", "殘残",
+    "毀毁", "殺杀", "殼壳", "畢毕", "氣气", "匯汇", "漢汉", "決决", "沒没", "沖冲",
+    "溝沟", "溫温", "測测", "港港", "遊游", "運运", "滿满", "濾滤", "濫滥", "濱滨",
+    "灘滩", "潛潜", "澤泽", "激激", "濃浓", "濕湿", "濟济", "濤涛", "營营", "燦灿",
+    "災灾", "煉炼", "熱热", "燒烧", "燈灯", "營营", "獨独", "獄狱", "獵猎", "獸兽",
+    "獻献", "現现", "環环", "璽玺", "瓊琼", "產产", "畝亩", "畢毕", "畫画", "異异",
+    "當当", "療疗", "癒愈", "發发", "皚皑", "盡尽", "監监", "盤盘", "盧卢", "眾众",
+    "睜睁", "瞞瞒", "瞭了", "矚瞩", "矯矫", "碼码", "礦矿", "碩硕", "確确", "礙碍",
+    "禮礼", "禍祸", "祿禄", "禪禅", "離离", "種种", "稱称", "穀谷", "積积", "穩稳",
+    "窮穷", "窯窑", "窺窥", "竄窜", "競竞", "筆笔", "築筑", "策策", "節节", "範范",
+    "篇篇", "簡简", "算算", "籌筹", "簽签", "簿簿", "籃篮", "類类", "糧粮", "紀纪",
+    "約约", "紅红", "納纳", "紐纽", "純纯", "紙纸", "級级", "紛纷", "素素", "索索",
+    "細细", "紳绅", "紹绍", "終终", "組组", "結结", "絕绝", "絡络", "給给", "統统",
+    "絲丝", "經经", "綜综", "綠绿", "維维", "綱纲", "網网", "緊紧", "緒绪", "線线",
+    "練练", "編编", "緩缓", "緬缅", "緯纬", "締缔", "緣缘", "縛缚", "縣县", "縮缩",
+    "縱纵", "總总", "績绩", "繁繁", "織织", "繞绕", "繪绘", "繩绳", "繳缴", "繼继",
+    "續续", "纖纤", "羅罗", "罰罚", "罷罢", "義义", "習习", "翻翻", "聯联", "聲声",
+    "職职", "聽听", "肅肃", "勝胜", "脈脉", "腦脑", "脫脱", "脹胀", "腳脚", "臉脸",
+    "臘腊", "臟脏", "臨临", "臺台", "與与", "興兴", "舉举", "舊旧", "艙舱", "艦舰",
+    "艱艰", "藝艺", "節节", "範范", "華华", "萬万", "落落", "葉叶", "著著", "葛葛",
+    "葡葡", "董董", "蒙蒙", "蓋盖", "蒼苍", "蘇苏", "薩萨", "藥药", "蘊蕴", "蘭兰",
+    "處处", "虛虚", "號号", "虧亏", "蟲虫", "蠟蜡", "衛卫", "衝冲", "補补", "裝装",
+    "裡里", "裏里", "製制", "複复", "襲袭", "見见", "觀观", "規规", "覓觅", "視视",
+    "覽览", "覺觉", "觸触", "計计", "訂订", "認认", "討讨", "讓让", "訖讫", "訓训",
+    "議议", "訊讯", "記记", "講讲", "許许", "論论", "設设", "訪访", "證证", "評评",
+    "識识", "詐诈", "訴诉", "診诊", "詞词", "詢询", "試试", "詩诗", "話话", "該该",
+    "詳详", "誇夸", "譽誉", "語语", "誠诚", "誤误", "說说", "誰谁", "課课", "調调",
+    "談谈", "請请", "諾诺", "讀读", "諸诸", "謀谋", "謂谓", "謎谜", "謝谢", "謠谣",
+    "謹谨", "譜谱", "警警", "譯译", "議议", "護护", "變变", "讓让", "讚赞", "豐丰",
+    "貝贝", "貞贞", "負负", "財财", "貢贡", "貧贫", "貨货", "販贩", "貪贪", "貫贯",
+    "責责", "貯贮", "貴贵", "貶贬", "買买", "貸贷", "費费", "貼贴", "貿贸", "賀贺",
+    "資资", "賈贾", "賊贼", "賑赈", "賓宾", "賞赏", "賠赔", "賢贤", "賣卖", "賤贱",
+    "賦赋", "質质", "賬账", "賭赌", "賴赖", "賺赚", "購购", "賽赛", "贈赠", "贊赞",
+    "贏赢", "贖赎", "趕赶", "趙赵", "趨趋", "躍跃", "車车", "軌轨", "軍军", "軒轩",
+    "軟软", "較较", "輔辅", "輕轻", "輛辆", "輝辉", "輩辈", "輪轮", "輯辑", "輸输",
+    "轉转", "轟轰", "辭辞", "辯辩", "農农", "過过", "邁迈", "還还", "這这", "進进",
+    "遠远", "違违", "連连", "遲迟", "適适", "選选", "遺遗", "遞递", "遙遥", "鄧邓",
+    "鄭郑", "鄰邻", "醫医", "釀酿", "釋释", "裡里", "重重", "野野", "量量", "金金",
+    "針针", "釣钓", "鈍钝", "鈔钞", "鈕钮", "鈣钙", "錢钱", "銀银", "銅铜", "銘铭",
+    "銷销", "銳锐", "錯错", "錄录", "鋼钢", "錦锦", "錫锡", "錯错", "鍵键", "鍾钟",
+    "鎮镇", "鏡镜", "鏈链", "鎖锁", "鐵铁", "鑄铸", "鑑鉴", "鑒鉴", "鑽钻", "長长",
+    "門门", "閃闪", "閉闭", "問问", "閒闲", "間间", "悶闷", "閘闸", "鬧闹", "聞闻",
+    "閩闽", "閥阀", "閣阁", "閱阅", "關关", "闡阐", "開开", "陰阴", "陳陈", "陸陆",
+    "陽阳", "隊队", "階阶", "際际", "隨随", "險险", "隱隐", "隸隶", "隻只", "雄雄",
+    "雅雅", "集集", "雙双", "雜杂", "離离", "難难", "雲云", "電电", "霧雾", "靈灵",
+    "靜静", "響响", "頁页", "頂顶", "項项", "順顺", "須须", "頌颂", "預预", "頑顽",
+    "頒颁", "頓顿", "領领", "頭头", "頻频", "顆颗", "題题", "額额", "顏颜", "願愿",
+    "顛颠", "類类", "顧顾", "顯显", "風风", "颱台", "飄飘", "飆飙", "飛飞", "飯饭",
+    "飲饮", "飾饰", "飽饱", "養养", "館馆", "首首", "馬马", "駐驻", "駕驾", "駛驶",
+    "駝驼", "駭骇", "騎骑", "騙骗", "驅驱", "驗验", "驚惊", "驟骤", "體体", "高高",
+    "髮发", "鬆松", "鬥斗", "鬧闹", "鬱郁", "鬼鬼", "魂魂", "魅魅", "魔魔", "魚鱼",
+    "魯鲁", "鮮鲜", "鯨鲸", "鳥鸟", "鳳凤", "鳴鸣", "鴻鸿", "鵝鹅", "鶴鹤", "鷹鹰",
+    "鹽盐", "麗丽", "麥麦", "麵面", "黃黄", "點点", "黨党", "齊齐", "齋斋", "齡龄",
+    "龍龙", "龐庞", "龜龟", "牠它", "妳你", "週周", "係系", "繫系", "錶表", "鐘钟",
+    "捨舍", "醜丑", "餘余", "後后", "託托", "範范", "昇升", "恆恒", "劃划", "槓杠",
+    "桿杆", "韌韧", "綻绽", "蛻蜕", "雋隽", "滌涤", "盪荡", "撫抚", "紮扎", "諷讽",
+    "誕诞", "闊阔", "膩腻", "闢辟", "穎颖", "鋒锋", "膾脍", "掃扫", "蟬蝉", "遜逊",
+    "築筑", "鍛锻", "鍊炼", "訣诀", "脈脉", "檔档", "籤签", "腳脚", "範范", "優优",
+    "侶侣", "孫孙", "壽寿", "穩稳", "疇畴", "濱滨", "潤润", "禍祸", "傾倾", "潛潜",
+    "鴻鸿", "樑梁", "礎础", "藍蓝", "傑杰", "尋寻", "寶宝", "辭辞", "買买", "賣卖",
+    "稅税", "債债", "標标", "準准", "審审", "鎖锁", "鑰钥", "衝冲", "幫帮", "護护",
+    "確确", "認认", "見见", "慶庆", "賀贺", "嚴严", "謹谨", "詳详", "潔洁", "達达",
+    "鐵铁", "銅铜", "鋼钢", "窮穷", "貧贫", "貴贵", "賤贱", "貸贷", "儲储", "賺赚",
+    "賠赔", "虧亏", "損损", "費费", "額额", "職职", "勞劳", "務务", "員员", "總总",
+    "廣广", "庫库", "隱隐", "層层", "階阶", "級级", "齊齐", "綜综", "細细", "強强",
+    "寬宽", "淺浅", "舊旧", "錯错", "誤误", "虛虚", "紅红", "綠绿", "淨净", "廳厅",
+    "園园", "樓楼", "車车", "艦舰", "戰战", "爭争", "勝胜", "敗败", "敵敌", "將将",
+    "帥帅", "黨党", "殺杀", "獄狱", "檢检", "師师", "藥药", "鏈链", "塊块", "緊紧",
+    "縮缩", "貿贸", "績绩", "訓训", "晉晋", "負负", "壘垒", "裝装", "幀帧", "紙纸",
+    "張張", "張张", "亞亚", "馬马", "鳥鸟", "魚鱼", "龍龙", "東东", "廠厂", "補补",
+    "擴扩", "續续", "訂订", "冊册", "釋释", "殘残", "涼凉", "壯壮", "銳锐", "徹彻",
+    "衛卫", "實实", "眾众", "暢畅", "曉晓", "陽阳", "轟轰", "橫横", "聯联", "奪夺",
+    "獲获", "獎奖", "圍围", "諾诺", "貝贝", "爾尔", "茲兹", "魯鲁", "銀银", "誠诚",
+    "來来", "當当", "紐纽", "約约", "國国",
+)
+_TRAD_TO_SIMP_TABLE: dict[int, int] = str.maketrans(
+    {pair[0]: pair[1] for pair in _TRAD_TO_SIMP_PAIRS if len(pair) == 2 and pair[0] != pair[1]}
+)
+
+
+def to_simplified_zh(text: Any) -> str:
+    """Convert common Traditional Chinese characters to Simplified Chinese (dependency-free)."""
+    if not isinstance(text, str) or not text:
+        return ""
+    return text.translate(_TRAD_TO_SIMP_TABLE)
+
+
 def has_cjk(text: str) -> bool:
     return bool(_CJK_RE.search(text or ""))
+
+
+def has_japanese_kana(text: str) -> bool:
+    """Return True if text contains Japanese Hiragana or Katakana characters."""
+    return bool(_KANA_RE.search(text or ""))
 
 
 def is_valid_book_title(title: str) -> bool:
     cleaned = _clean_text(title)
     if len(cleaned) < 1:
+        return False
+    if has_japanese_kana(cleaned):
         return False
     lowered = cleaned.lower()
     if lowered in _BOGUS_TITLES:
@@ -411,9 +544,10 @@ def verify_cover_accessible(
     url: str,
     *,
     timeout: float = 15.0,
+    min_width: int = MIN_COVER_WIDTH,
     min_dim: int = MIN_COVER_DIMENSION,
 ) -> tuple[bool, str]:
-    """Verify a cover URL returns HTTP 200 and a real image >= ``min_dim`` px on both sides."""
+    """Verify a cover URL returns HTTP 200 and a sharp image (width >= 360px, height >= min_dim)."""
     try:
         cleaned = validate_cover_url_format(url)
     except ValueError as exc:
@@ -446,16 +580,17 @@ def verify_cover_accessible(
     except Exception as exc:
         return False, f"invalid_image:{type(exc).__name__}"
 
-    if width < min_dim or height < min_dim:
+    required_width = max(int(min_width), int(min_dim))
+    if width < required_width or height < min_dim:
         return False, f"placeholder_too_small:{width}x{height}"
     return True, f"{width}x{height}"
 
 
 def normalize_book_title(title: str) -> str:
-    """Normalize a book title for cross-chart & cross-source deduplication."""
-    text = unicodedata.normalize("NFKC", _clean_text(title)).lower()
+    """Normalize a book title (including T2S conversion) for cross-chart & cross-source dedup."""
+    text = to_simplified_zh(unicodedata.normalize("NFKC", _clean_text(title))).lower()
     text = re.sub(
-        r"[(\[（【][^)\]）】]{0,20}(?:電子書|电子书|ebook|edition|版|增訂|修訂|全集|套書)[^)\]）】]{0,12}[)\]）】]",
+        r"[(\[（【][^)\]）】]{0,20}(?:電子書|电子书|ebook|edition|版|增訂|修訂|增订|修订|全集|套書|套书)[^)\]）】]{0,12}[)\]）】]",
         "",
         text,
     )
@@ -542,6 +677,7 @@ def clean_summary_text(raw: Any, *, max_cjk_chars: int = 68, max_en_chars: int =
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     # Remove bare URLs
     text = re.sub(r"https?://\S+", "", text)
+    text = to_simplified_zh(text)
     text = re.sub(r"\s+", " ", text).strip(" \t\r\n-—|•·*#")
     if not text:
         return ""
@@ -775,7 +911,9 @@ def normalize_genres(raw_genres: Any) -> tuple[list[str], str]:
             name = _clean_text(item.get("name") if isinstance(item, dict) else item)
             if not name or name.lower() in _GENERIC_GENRES:
                 continue
-            mapped = _GENRE_ZH_MAP.get(name.lower(), name)
+            mapped = to_simplified_zh(_GENRE_ZH_MAP.get(name.lower(), name))
+            if not mapped or mapped.lower() in _GENERIC_GENRES:
+                continue
             target = cjk_genres if has_cjk(mapped) else other_genres
             if mapped not in target:
                 target.append(mapped)
@@ -1017,11 +1155,12 @@ def parse_apple_rss_entry(
     if not raw_id:
         raise ValueError("Apple RSS entry missing id")
 
-    title = _clean_text(raw.get("name"))
-    if not is_valid_book_title(title):
-        raise ValueError(f"Apple book {raw_id} has invalid title: {title!r}")
+    raw_title = _clean_text(raw.get("name"))
+    if not is_valid_book_title(raw_title):
+        raise ValueError(f"Apple book {raw_id} has invalid title: {raw_title!r}")
+    title = to_simplified_zh(raw_title)
 
-    author = _clean_text(raw.get("artistName"))
+    author = to_simplified_zh(_clean_text(raw.get("artistName")))
     if not author:
         raise ValueError(f"Apple book {raw_id} ({title}) missing artistName")
 
@@ -1113,11 +1252,12 @@ def parse_open_library_work(
     if not olid:
         raise ValueError(f"Open Library work missing valid key: {raw.get('key')!r}")
 
-    title = _clean_text(raw.get("title"))
-    if not is_valid_book_title(title):
-        raise ValueError(f"Open Library work {olid} has invalid title: {title!r}")
+    raw_title = _clean_text(raw.get("title"))
+    if not is_valid_book_title(raw_title):
+        raise ValueError(f"Open Library work {olid} has invalid title: {raw_title!r}")
+    title = to_simplified_zh(raw_title)
 
-    authors = _extract_ol_authors(raw)
+    authors = [to_simplified_zh(a) for a in _extract_ol_authors(raw)]
     author = " / ".join(authors[:2])
     if not author:
         raise ValueError(f"Open Library work {olid} ({title}) missing author_name")
@@ -1276,11 +1416,11 @@ def enrich_apple_candidate(
             enriched["publish_year"] = release_year
 
         if _clean_text(info.get("trackName")) and is_valid_book_title(info["trackName"]):
-            enriched["title"] = _clean_text(info["trackName"])
+            enriched["title"] = to_simplified_zh(_clean_text(info["trackName"]))
             enriched["short_title"] = shorten_title(enriched["title"])
             enriched["is_cjk_title"] = has_cjk(enriched["title"])
         if _clean_text(info.get("artistName")):
-            enriched["author"] = _clean_text(info["artistName"])
+            enriched["author"] = to_simplified_zh(_clean_text(info["artistName"]))
 
         raw_desc = clean_summary_text(info.get("description"), max_cjk_chars=68, max_en_chars=240)
         if raw_desc:

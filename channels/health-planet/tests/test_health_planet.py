@@ -1076,6 +1076,76 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
         self.assertEqual(dispatched_by_dow[6], [])
         self.assertEqual(dispatched_by_dow[7], ["health-planet.yml"])
 
+    def test_pr3_who_microstate_filter_usda_food_cooldown_and_three_styles(self) -> None:
+        # 1. WHO population threshold excludes microstates (e.g. MCO, NRU, SMR, COK) from dominating Top 5
+        rows_with_microstates = list(_mock_who_rows("WHOSIS_000001", year=2023))
+        for iso3, extreme_val in (("MCO", 92.5), ("SMR", 91.2), ("NRU", 90.8), ("COK", 90.1)):
+            rows_with_microstates.append(
+                {
+                    "IndicatorCode": "WHOSIS_000001",
+                    "SpatialDimType": "COUNTRY",
+                    "SpatialDim": iso3,
+                    "TimeDim": 2023,
+                    "Dim1": "SEX_BTSX",
+                    "Dim2": None,
+                    "NumericValue": extreme_val,
+                }
+            )
+        who_cfg = fetch_data.WHO_INDICATORS[0]
+        extracted = fetch_data.extract_who_top5(who_cfg, rows_with_microstates)
+        top5_codes = [item["code"] for item in extracted["ranking_items"]]
+        self.assertEqual(top5_codes, ["JPN", "CHE", "KOR", "SGP", "ESP"])
+        self.assertGreaterEqual(extracted["microstates_filtered"], 4)
+        self.assertEqual(extracted["population_min_threshold"], fetch_data.WHO_MIN_POPULATION)
+
+        # 2. USDA food cooldown prevents recently featured top foods from repeatedly dominating
+        base_payload = fetch_data.build_wednesday_usda_payload(
+            market_date="2026-12-23",
+            seen_ids=set(),
+            usda_api_key="",
+        )
+        first_top5 = [x["fdc_id"] for x in base_payload["ranking_items"]]
+        _hid, meta, _msg = fetch_data.build_history_record_spec(base_payload)
+        self.assertEqual(meta["top5_fdc_ids"], first_top5)
+
+        # Feed top 2 foods into recent Wednesday history and run the same topic without seen_ids
+        history_with_recent = {
+            "entries": {
+                "usda:prev_week_dummy": {
+                    "recorded_at": "2026-12-23T19:00:00+00:00",
+                    "permanent": True,
+                    "meta": {
+                        "slot": "wed",
+                        "market_date": "2026-12-23",
+                        "top5_fdc_ids": first_top5[:2],
+                    },
+                }
+            }
+        }
+        cooled_payload = fetch_data.build_wednesday_usda_payload(
+            market_date="2026-12-30",
+            seen_ids=set(),
+            history_data=history_with_recent,
+            usda_api_key="",
+        )
+        second_top5 = [x["fdc_id"] for x in cooled_payload["ranking_items"]]
+        self.assertNotIn(first_top5[0], second_top5)
+        self.assertNotIn(first_top5[1], second_top5)
+        self.assertEqual(set(cooled_payload["usda_meta"]["cooldown_excluded_fdc_ids"]), set(first_top5[:2]))
+
+        # 3. All 3 fresh natural themes render cleanly via STYLE_OVERRIDE
+        with tempfile.TemporaryDirectory() as tmp:
+            for override_val, expected_style in (
+                ("1", "forest"),
+                ("2", "ocean"),
+                ("3", "oat"),
+            ):
+                with mock.patch.dict(os.environ, {"STYLE_OVERRIDE": override_val}, clear=False):
+                    vm = generate_short.view_model(base_payload)
+                    self.assertEqual(vm["style"], expected_style)
+                    cards = generate_short.render(base_payload, Path(tmp) / expected_style)
+                    generate_short.validate_cards(cards)
+
 
 if __name__ == "__main__":
     unittest.main()

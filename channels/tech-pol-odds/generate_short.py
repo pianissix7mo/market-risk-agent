@@ -109,12 +109,80 @@ def validate_input_data(data: dict[str, Any]) -> None:
             raise ValueError(f"Event #{idx} has invalid volume_24hr: {vol!r}")
 
 
-def view_model(data: dict[str, Any]) -> dict[str, Any]:
+STYLES = ("movers", "versus", "spotlight")
+STYLE_META: dict[str, dict[str, str]] = {
+    "movers": {
+        "badge": "异动快报",
+        "edition_en": "24H MOVERS DESK",
+        "eyebrow": "财经终端 · 24H 概率暴涨/暴跌异动榜",
+        "hero_title": "谁在剧烈改定价？",
+        "board_title": "24H 概率异动 TOP",
+        "board_sub": "按 24 小时概率变动幅度排序 · 资金重估风向",
+        "focus_eyebrow": "MARKET DESK · 异动复盘",
+        "focus_title": "最大单日异动与资金焦点",
+    },
+    "versus": {
+        "badge": "胶着研报",
+        "edition_en": "50-50 DUEL BRIEF",
+        "eyebrow": "深度研报 · 50-50 双雄胶着悬念 PK",
+        "hero_title": "悬念拉满的五五盘",
+        "board_title": "双雄胶着 PK TOP",
+        "board_sub": "聚焦 40%–60% 胜率拉锯盘 · YES vs NO 实时对决",
+        "focus_eyebrow": "RESEARCH DESK · 胜负分水岭",
+        "focus_title": "最胶着对决与筹码分布",
+    },
+    "spotlight": {
+        "badge": "焦盘倒计时",
+        "edition_en": "HOT & EXPIRING DESK",
+        "eyebrow": "深度特刊 · 高热度与临期倒计时焦盘",
+        "hero_title": "资金重注哪些终局？",
+        "board_title": "高热临期焦盘 TOP",
+        "board_sub": "优先锁定近期结算与最高 24h 成交额焦点盘",
+        "focus_eyebrow": "TERMINAL DESK · 资金与节点",
+        "focus_title": "最大资金池与临期焦点",
+    },
+}
+
+
+def resolve_style(data: dict[str, Any], *, override: str | int | None = None) -> tuple[str, int]:
+    """Select daily perspective (`movers` / `versus` / `spotlight`) with weekday + data triggers."""
+    day = date.fromisoformat(str(data["market_date"]))
+    events = list(data.get("events") or [])[:5]
+    close_calls = [e for e in events if 0.40 <= float(e.get("probability", 0.0)) <= 0.60]
+    has_big_mover = any(abs(float(e.get("delta_24h_pp") or 0.0)) >= 2.0 for e in events)
+
+    wd = day.weekday()
+    if wd in (0, 3):
+        default_style = "movers" if has_big_mover else "spotlight"
+    elif wd in (1, 4):
+        default_style = "versus" if len(close_calls) >= 2 else ("movers" if has_big_mover else "spotlight")
+    else:
+        default_style = "spotlight"
+
+    return video_utils.resolve_style(STYLES, default_style, override=override)
+
+
+def _days_until(end_date_str: str | None, market_date_str: str) -> int | None:
+    if not end_date_str:
+        return None
+    try:
+        target = date.fromisoformat(str(end_date_str)[:10])
+        base = date.fromisoformat(str(market_date_str)[:10])
+        return (target - base).days
+    except ValueError:
+        return None
+
+
+def view_model(data: dict[str, Any], *, style_override: str | int | None = None) -> dict[str, Any]:
     """Build the pure presentation view model injected into ``templates/short.html``."""
     validate_input_data(data)
+    market_date = str(data["market_date"])
     events = list(data["events"])[:5]
     by_id = {str(e.get("id")): e for e in events}
     summary = data.get("summary") or {}
+
+    style, style_index = resolve_style(data, override=style_override)
+    meta = STYLE_META[style]
 
     lead = by_id.get(str(summary.get("lead_event_id") or "")) or events[0]
     biggest_mover = by_id.get(str(summary.get("biggest_mover_id") or "")) or max(
@@ -126,16 +194,37 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
 
     normalized_events = []
     for idx, item in enumerate(events, start=1):
+        prob_pct = float(item.get("probability_pct", float(item["probability"]) * 100.0))
+        yes_pct = max(1, min(99, int(round(prob_pct))))
+        no_pct = 100 - yes_pct
+        days_left = _days_until(item.get("end_date"), market_date)
+        if days_left is not None and days_left >= 0:
+            if days_left == 0:
+                cd_label = "今日截止"
+            elif days_left <= 90:
+                cd_label = f"距截止 {days_left}天"
+            else:
+                cd_label = f"截止 {str(item.get('end_date'))[5:10]}"
+        else:
+            cd_label = "高热焦盘"
         normalized_events.append(
             {
+                "id": str(item.get("id") or idx),
                 "rank": int(item.get("rank") or idx),
                 "category": str(item["category"]),
                 "title_zh": str(item["title_zh"]),
-                "probability_pct": float(item.get("probability_pct", float(item["probability"]) * 100.0)),
+                "probability_pct": prob_pct,
                 "probability_label": str(item["probability_label"]),
+                "yes_pct": yes_pct,
+                "no_pct": no_pct,
+                "is_close_call": 40.0 <= prob_pct <= 60.0,
+                "delta_24h_pp": float(item.get("delta_24h_pp") or 0.0),
                 "delta_label": str(item["delta_label"]),
                 "delta_direction": str(item["delta_direction"]),
+                "volume_24hr": float(item["volume_24hr"]),
                 "volume_label": str(item["volume_label"]),
+                "days_left": days_left,
+                "countdown_label": cd_label,
             }
         )
 
@@ -145,6 +234,35 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
                 return normalized_events[idx]
         return normalized_events[0]
 
+    # Build perspective-specific ordering with graceful fallback to hot markets when sparse
+    if style == "movers":
+        has_moves = any(abs(e["delta_24h_pp"]) >= 0.5 for e in normalized_events)
+        ordered = (
+            sorted(normalized_events, key=lambda e: (-abs(e["delta_24h_pp"]), -e["volume_24hr"]))
+            if has_moves
+            else list(normalized_events)
+        )
+        perspective_fallback = not has_moves
+    elif style == "versus":
+        close = [e for e in normalized_events if e["is_close_call"]]
+        rest = sorted(
+            [e for e in normalized_events if not e["is_close_call"]],
+            key=lambda e: (abs(e["probability_pct"] - 50.0), -e["volume_24hr"]),
+        )
+        close_sorted = sorted(close, key=lambda e: (abs(e["probability_pct"] - 50.0), -e["volume_24hr"]))
+        ordered = close_sorted + rest
+        perspective_fallback = len(close) < 2
+    else:
+        expiring = [e for e in normalized_events if e["days_left"] is not None and 0 <= e["days_left"] <= 90]
+        others = [e for e in normalized_events if e not in expiring]
+        expiring.sort(key=lambda e: (e["days_left"], -e["volume_24hr"]))
+        others.sort(key=lambda e: -e["volume_24hr"])
+        ordered = expiring + others
+        perspective_fallback = len(expiring) == 0
+
+    display_events = [dict(item, display_rank=i) for i, item in enumerate(ordered, start=1)]
+    active_lead = display_events[0] if display_events else _pick_norm(lead)
+
     total_vol_label = str(summary.get("total_volume_label") or "").strip()
     if not total_vol_label:
         total_v = sum(float(e["volume_24hr"]) for e in events)
@@ -152,17 +270,21 @@ def view_model(data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "durations": list(SCENE_SECONDS),
+        "style": style,
+        "style_index": style_index,
+        "style_meta": meta,
+        "perspective_fallback": perspective_fallback,
         "channel_name": str(data.get("channel_name") or "科技政经吐槽局"),
         "board_title": str(data.get("board_title") or "每日政经/科技 · 市场概率榜"),
         "source_disclaimer": str(
             data.get("source_disclaimer") or "Polymarket 实时预测市场 · 非投资建议"
         ),
-        "date_label": date_label(str(data["market_date"])),
+        "date_label": date_label(market_date),
         "total_volume_label": total_vol_label,
-        "lead": _pick_norm(lead),
+        "lead": active_lead,
         "biggest_mover": _pick_norm(biggest_mover),
         "hottest_volume": _pick_norm(hottest_volume),
-        "events": normalized_events,
+        "events": display_events,
     }
 
 
