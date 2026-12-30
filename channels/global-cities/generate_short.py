@@ -1,0 +1,549 @@
+"""Render the 16-second 9:16 YouTube Short for global-cities ("全球城市档案 · 今日全球城市极温 & 空气质量红黑榜").
+
+Consumes standardized JSON produced by ``fetch_data.py``, builds a pure
+presentation view model for the editorial geographic atlas template, renders
+still cards and 480 JPEG frames (30 fps x 16 s) via Playwright +
+``templates/short.html``, verifies YouTube Shorts safe-area/overlap invariants,
+encodes a BT.709 faststart MP4 with ``shared/video_utils.py`` (preferring
+``shared/assets/audio/global_cities_16s.mp3`` and falling back to
+``a_night_alone_16s.mp3``), and writes Chinese YouTube metadata
+(``title_description.txt``) with mandatory ``Data: Open-Meteo (CC BY 4.0)``
+attribution.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from datetime import date
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from typing import Any
+
+from PIL import Image
+from playwright.async_api import Page, async_playwright
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import video_utils
+
+CHANNEL_DIR = Path(__file__).resolve().parent
+TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
+
+W, H = 1080, 1920
+FPS = 30
+SCENE_SECONDS = (5.0, 5.5, 5.5)
+DURATION_SECONDS = 16
+CARD_NAMES = (
+    "01_atlas_dual_overview.png",
+    "02_thermal_extremes_top3.png",
+    "03_air_quality_board_cta.png",
+)
+RENDER_PAGES = 4
+MAX_YOUTUBE_TITLE_LENGTH = 100
+WEEKDAYS = "一二三四五六日"
+
+DATA_ATTRIBUTION = "Data: Open-Meteo (CC BY 4.0)"
+PREFERRED_MUSIC_FILE = video_utils.SHARED_ASSETS_DIR / "audio" / "global_cities_16s.mp3"
+FALLBACK_MUSIC_FILE = video_utils.DEFAULT_MUSIC_FILE
+VIDEO_TITLE_PREFIX = "Global Cities"
+
+run = video_utils.run
+probe_json = video_utils.probe_json
+probe_duration = video_utils.probe_duration
+assert_faststart = video_utils.assert_faststart
+validate_final_video = video_utils.validate_final_video
+
+
+def date_label(market_date: str) -> str:
+    day = date.fromisoformat(market_date)
+    return f"{day.month}月{day.day}日 周{WEEKDAYS[day.weekday()]}"
+
+
+def short_date_label(market_date: str) -> str:
+    day = date.fromisoformat(market_date)
+    return f"{day.month}月{day.day}日"
+
+
+def resolve_music_file(
+    preferred: Path = PREFERRED_MUSIC_FILE,
+    fallback: Path = FALLBACK_MUSIC_FILE,
+) -> Path:
+    """Prefer global_cities_16s.mp3; fall back to a_night_alone_16s.mp3 with a clear warning."""
+    if preferred.exists():
+        return video_utils.ensure_music(preferred)
+    print(
+        f"WARNING: Preferred audio {preferred} not found; falling back to {fallback}.",
+        file=sys.stderr,
+        flush=True,
+    )
+    return video_utils.ensure_music(fallback)
+
+
+def validate_input_data(data: dict[str, Any]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("Input JSON root must be an object")
+    market_date = str(data.get("market_date") or "").strip()
+    if not market_date:
+        raise ValueError("Input JSON is missing market_date")
+    date.fromisoformat(market_date)
+
+    gate = data.get("quality_gate")
+    if isinstance(gate, dict):
+        if gate.get("status") not in (None, "pass"):
+            raise ValueError(f"Input JSON quality gate did not pass: {gate.get('status')!r}")
+        both_cov = gate.get("both_coverage")
+        min_cov = float(gate.get("min_required_coverage") or 0.80)
+        if both_cov is not None and float(both_cov) < min_cov:
+            raise ValueError(
+                f"Input JSON coverage {both_cov!r} is below required threshold {min_cov!r}"
+            )
+
+    temp = data.get("temperature_extremes")
+    if not isinstance(temp, dict):
+        raise ValueError("Input JSON is missing temperature_extremes section")
+    for key in ("hottest_top3", "coldest_top3"):
+        items = temp.get(key)
+        if not isinstance(items, list) or len(items) < 3:
+            raise ValueError(f"Input JSON temperature_extremes.{key} must contain 3 cities")
+        for idx, item in enumerate(items[:3], start=1):
+            if not isinstance(item, dict) or item.get("temperature_c") is None:
+                raise ValueError(f"Invalid city entry in temperature_extremes.{key}[{idx - 1}]")
+
+    air = data.get("air_quality_board")
+    if not isinstance(air, dict):
+        raise ValueError("Input JSON is missing air_quality_board section")
+    for key in ("cleanest_top3", "polluted_top3"):
+        items = air.get(key)
+        if not isinstance(items, list) or len(items) < 3:
+            raise ValueError(f"Input JSON air_quality_board.{key} must contain 3 cities")
+        for idx, item in enumerate(items[:3], start=1):
+            if not isinstance(item, dict) or item.get("us_aqi") is None:
+                raise ValueError(f"Invalid city entry in air_quality_board.{key}[{idx - 1}]")
+
+
+def _normalize_temp_city(item: dict[str, Any], default_rank: int) -> dict[str, Any]:
+    temp_val = float(item["temperature_c"])
+    sign = "+" if temp_val > 0 else ""
+    temp_label = str(item.get("temperature_label") or f"{sign}{temp_val:.1f}°C")
+    return {
+        "rank": int(item.get("rank") or default_rank),
+        "id": str(item.get("id") or f"city-{default_rank}"),
+        "name_zh": str(item.get("name_zh") or "未知城市"),
+        "name_en": str(item.get("name_en") or ""),
+        "country_zh": str(item.get("country_zh") or ""),
+        "continent": str(item.get("continent") or ""),
+        "region": str(item.get("region") or item.get("continent") or ""),
+        "latitude": float(item.get("latitude") or 0.0),
+        "longitude": float(item.get("longitude") or 0.0),
+        "coords_label": str(item.get("coords_label") or "0.00°N, 0.00°E"),
+        "temperature_c": round(temp_val, 1),
+        "temperature_label": temp_label,
+        "weather_label_zh": str(item.get("weather_label_zh") or "实测"),
+        "weather_icon": str(item.get("weather_icon") or "unknown"),
+    }
+
+
+def _normalize_aqi_city(item: dict[str, Any], default_rank: int) -> dict[str, Any]:
+    aqi_val = int(round(float(item["us_aqi"])))
+    pm25_raw = item.get("pm2_5")
+    pm25_val = round(float(pm25_raw), 1) if pm25_raw is not None else None
+    pm25_label = str(
+        item.get("pm2_5_label") or (f"{pm25_val:.1f} μg/m³" if pm25_val is not None else "—")
+    )
+    return {
+        "rank": int(item.get("rank") or default_rank),
+        "id": str(item.get("id") or f"city-{default_rank}"),
+        "name_zh": str(item.get("name_zh") or "未知城市"),
+        "name_en": str(item.get("name_en") or ""),
+        "country_zh": str(item.get("country_zh") or ""),
+        "continent": str(item.get("continent") or ""),
+        "region": str(item.get("region") or item.get("continent") or ""),
+        "latitude": float(item.get("latitude") or 0.0),
+        "longitude": float(item.get("longitude") or 0.0),
+        "coords_label": str(item.get("coords_label") or "0.00°N, 0.00°E"),
+        "us_aqi": aqi_val,
+        "aqi_label": str(item.get("aqi_label") or f"AQI {aqi_val}"),
+        "pm2_5": pm25_val,
+        "pm2_5_label": pm25_label,
+        "aqi_level": str(item.get("aqi_level") or "良"),
+        "aqi_code": str(item.get("aqi_code") or "moderate"),
+        "aqi_tier": int(item.get("aqi_tier") or 2),
+        "temperature_label": str(item.get("temperature_label") or "—"),
+    }
+
+
+def _ensure_cc_by_attribution(raw: str | None) -> str:
+    text = str(raw or "").strip()
+    if DATA_ATTRIBUTION in text:
+        return text
+    if not text:
+        return DATA_ATTRIBUTION
+    return f"{DATA_ATTRIBUTION} · {text}"
+
+
+def view_model(data: dict[str, Any]) -> dict[str, Any]:
+    """Build the pure presentation view model injected into ``templates/short.html``."""
+    validate_input_data(data)
+
+    temp = data["temperature_extremes"]
+    air = data["air_quality_board"]
+    gate = data.get("quality_gate") or {}
+    pool = data.get("city_pool") or {}
+    summary = data.get("summary") or {}
+
+    hottest_top3 = [
+        _normalize_temp_city(item, idx)
+        for idx, item in enumerate(list(temp["hottest_top3"])[:3], start=1)
+    ]
+    coldest_top3 = [
+        _normalize_temp_city(item, idx)
+        for idx, item in enumerate(list(temp["coldest_top3"])[:3], start=1)
+    ]
+    cleanest_top3 = [
+        _normalize_aqi_city(item, idx)
+        for idx, item in enumerate(list(air["cleanest_top3"])[:3], start=1)
+    ]
+    polluted_top3 = [
+        _normalize_aqi_city(item, idx)
+        for idx, item in enumerate(list(air["polluted_top3"])[:3], start=1)
+    ]
+
+    spread_c = round(
+        float(
+            temp.get("spread_c")
+            if temp.get("spread_c") is not None
+            else hottest_top3[0]["temperature_c"] - coldest_top3[0]["temperature_c"]
+        ),
+        1,
+    )
+    mean_c = float(temp.get("mean_c") if temp.get("mean_c") is not None else 0.0)
+    mean_sign = "+" if mean_c > 0 else ""
+    mean_label = str(temp.get("mean_label") or f"{mean_sign}{mean_c:.1f}°C")
+
+    total_cities = int(gate.get("total_cities") or pool.get("total_cities") or 500)
+    distinct_countries = int(pool.get("distinct_countries") or 0)
+    valid_both = int(gate.get("valid_both_count") or total_cities)
+    coverage_pct = int(round(float(gate.get("both_coverage") or (valid_both / max(1, total_cities))) * 100))
+
+    attribution = _ensure_cc_by_attribution(
+        data.get("data_attribution") or data.get("source_disclaimer")
+    )
+
+    headline = str(summary.get("headline") or "").strip()
+    if not headline:
+        headline = (
+            f"最热 {hottest_top3[0]['name_zh']} {hottest_top3[0]['temperature_label']} · "
+            f"最冷 {coldest_top3[0]['name_zh']} {coldest_top3[0]['temperature_label']} · "
+            f"最净 {cleanest_top3[0]['name_zh']} AQI {cleanest_top3[0]['us_aqi']} · "
+            f"最差 {polluted_top3[0]['name_zh']} AQI {polluted_top3[0]['us_aqi']}"
+        )
+
+    rule_badge = (
+        f"{distinct_countries} 国 · 同国限 1 城"
+        if distinct_countries > 0
+        else "TOP 3 同国限 1 城"
+    )
+
+    return {
+        "durations": list(SCENE_SECONDS),
+        "channel_name": str(data.get("channel_name") or "全球城市档案"),
+        "board_title": str(data.get("board_title") or "今日全球城市极温 & 空气质量红黑榜"),
+        "data_attribution": attribution,
+        "footer_left": f"{attribution} · 全球 {total_cities} 城实测",
+        "coverage_label": f"SYNC {valid_both}/{total_cities} · {coverage_pct}%",
+        "rule_badge": rule_badge,
+        "date_label": date_label(str(data["market_date"])),
+        "total_cities": total_cities,
+        "distinct_countries": distinct_countries,
+        "headline": headline,
+        "temperature_extremes": {
+            "hottest_top3": hottest_top3,
+            "coldest_top3": coldest_top3,
+            "spread_c": spread_c,
+            "spread_label": str(temp.get("spread_label") or f"{spread_c:.1f}°C"),
+            "mean_c": round(mean_c, 1),
+            "mean_label": mean_label,
+            "valid_cities": int(temp.get("valid_cities") or total_cities),
+        },
+        "air_quality_board": {
+            "cleanest_top3": cleanest_top3,
+            "polluted_top3": polluted_top3,
+            "mean_us_aqi": round(float(air.get("mean_us_aqi") or 0.0), 1),
+            "good_count": int(air.get("good_count") or 0),
+            "unhealthy_count": int(air.get("unhealthy_count") or 0),
+            "valid_cities": int(air.get("valid_cities") or total_cities),
+        },
+    }
+
+
+def validate_cards(cards: list[Path]) -> None:
+    if len(cards) != len(CARD_NAMES):
+        raise RuntimeError(f"Expected {len(CARD_NAMES)} cards, got {len(cards)}")
+    if [card.name for card in cards] != list(CARD_NAMES):
+        raise RuntimeError(f"Unexpected card order/names: {[card.name for card in cards]}")
+    for card in cards:
+        if not card.exists() or card.stat().st_size == 0:
+            raise FileNotFoundError(f"Missing rendered card: {card}")
+        with Image.open(card) as image:
+            if image.size != (W, H):
+                raise RuntimeError(f"Unexpected image size for {card}: {image.size}")
+            if image.mode != "RGB":
+                raise RuntimeError(f"Expected RGB image for {card}, got {image.mode}")
+
+
+def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
+    """Build Chinese YouTube Shorts title (<= 100 chars) and structured CC BY 4.0 description."""
+    validate_input_data(data)
+    market_date = str(data["market_date"])
+    day_short = short_date_label(market_date)
+
+    temp = data["temperature_extremes"]
+    air = data["air_quality_board"]
+    gate = data.get("quality_gate") or {}
+    pool = data.get("city_pool") or {}
+    total_cities = int(gate.get("total_cities") or pool.get("total_cities") or 500)
+    distinct_countries = int(pool.get("distinct_countries") or 0)
+
+    hot1 = temp["hottest_top3"][0]
+    cold1 = temp["coldest_top3"][0]
+    clean1 = air["cleanest_top3"][0]
+    bad1 = air["polluted_top3"][0]
+    spread_label = str(
+        temp.get("spread_label")
+        or f"{float(hot1['temperature_c']) - float(cold1['temperature_c']):.1f}°C"
+    )
+
+    hook = (
+        f"最热{hot1['name_zh']}{hot1['temperature_label']}·"
+        f"最冷{cold1['name_zh']}{cold1['temperature_label']}·"
+        f"最差AQI {bad1['name_zh']}{bad1['us_aqi']}"
+    )
+    prefix = "今日全球城市极温&空气红黑榜｜"
+    suffix = f"｜{day_short} #Shorts"
+    max_hook_len = MAX_YOUTUBE_TITLE_LENGTH - len(prefix) - len(suffix)
+
+    if max_hook_len < 4:
+        title = f"今日全球城市极温&空气红黑榜｜{day_short} #Shorts"[:MAX_YOUTUBE_TITLE_LENGTH]
+    elif len(hook) > max_hook_len:
+        trimmed = hook[: max_hook_len - 1].rstrip("·，、｜： ") + "…"
+        title = f"{prefix}{trimmed}{suffix}"
+    else:
+        title = f"{prefix}{hook}{suffix}"
+
+    if len(title) > MAX_YOUTUBE_TITLE_LENGTH:
+        raise ValueError(
+            f"YouTube title exceeds {MAX_YOUTUBE_TITLE_LENGTH} chars ({len(title)}): {title}"
+        )
+
+    attribution = _ensure_cc_by_attribution(
+        data.get("data_attribution") or data.get("source_disclaimer")
+    )
+
+    scope_line = (
+        f"覆盖全球 {distinct_countries} 个国家/地区共 {total_cities} 座代表城市（Top 3 同国最多上榜 1 城），今日全球最大温差 {spread_label}。"
+        if distinct_countries > 0
+        else f"覆盖全球五大洲 {total_cities} 座代表城市（Top 3 同国最多上榜 1 城），今日全球最大温差 {spread_label}。"
+    )
+
+    lines = [
+        f"全球城市档案 · 今日全球城市极温 & 空气质量红黑榜 | {market_date}",
+        scope_line,
+        "",
+        "1. 极温两极榜（°C）：",
+        "   [今日最热 TOP 3]",
+    ]
+    for item in list(temp["hottest_top3"])[:3]:
+        lines.append(
+            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
+            f"：{item['temperature_label']}｜{item.get('weather_label_zh', '实测')}"
+        )
+
+    lines.append("   [今日最冷 TOP 3]")
+    for item in list(temp["coldest_top3"])[:3]:
+        lines.append(
+            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
+            f"：{item['temperature_label']}｜{item.get('weather_label_zh', '实测')}"
+        )
+
+    lines.extend(
+        [
+            "",
+            "2. 呼吸红黑榜（US AQI & PM2.5）：",
+            "   [呼吸红榜 · 空气最纯净 TOP 3]",
+        ]
+    )
+    for item in list(air["cleanest_top3"])[:3]:
+        lines.append(
+            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
+            f"：US AQI {item['us_aqi']}（{item.get('aqi_level', '优')}）｜PM2.5 {item.get('pm2_5_label', '—')}"
+        )
+
+    lines.append("   [呼吸黑榜 · 空气最差 TOP 3]")
+    for item in list(air["polluted_top3"])[:3]:
+        lines.append(
+            f"   - TOP {item.get('rank', '?')} {item['name_zh']}（{item['country_zh']}）"
+            f"：US AQI {item['us_aqi']}（{item.get('aqi_level', '污染')}）｜PM2.5 {item.get('pm2_5_label', '—')}"
+        )
+
+    lines.extend(
+        [
+            "",
+            f"今日纯净之最：{clean1['name_zh']}（US AQI {clean1['us_aqi']}）；污染最重：{bad1['name_zh']}（US AQI {bad1['us_aqi']}，PM2.5 {bad1.get('pm2_5_label', '—')}）。",
+            "你所在的城市今天几度、空气怎么样？欢迎在评论区报坐标！",
+            "关注「全球城市档案」，每日 16 秒打卡全球极温与呼吸红黑榜。",
+            attribution,
+            "",
+            "#Shorts #全球城市档案 #全球气温 #空气质量 #AQI #PM25 #极温榜 #城市图鉴 #OpenMeteo",
+        ]
+    )
+    description = "\n".join(lines) + "\n"
+    content = f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
+    return title, description, content
+
+
+def chrome_path() -> str | None:
+    """Prefer installed Chrome (GitHub runners ship one); None falls back to Playwright Chromium."""
+    configured = os.environ.get("CHROME_PATH", "").strip()
+    return configured or shutil.which("google-chrome") or shutil.which("chromium")
+
+
+async def _open(browser, model: dict[str, Any]) -> Page:
+    page = await browser.new_page(viewport={"width": W, "height": H})
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    await page.add_init_script(f"window.DATA = {json.dumps(model, ensure_ascii=False)};")
+    await page.goto(TEMPLATE.as_uri(), wait_until="load")
+    fonts = await page.evaluate("document.fonts.load('40px Smiley', '全球城市档案').then(f => f.length)")
+    if errors or not fonts:
+        raise RuntimeError(f"Short template failed to load: {errors or 'display font missing'}")
+    problems = await page.evaluate("layout()")
+    if problems:
+        raise RuntimeError("Short layout check failed: " + "; ".join(problems))
+    return page
+
+
+async def _render_async(
+    data: dict[str, Any],
+    output_dir: Path,
+    frames_dir: Path | None,
+) -> list[Path]:
+    model = view_model(data)
+    cards = [output_dir / name for name in CARD_NAMES]
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=chrome_path())
+        try:
+            page = await _open(browser, model)
+            end = 0.0
+            for card, seconds in zip(cards, SCENE_SECONDS):
+                end += seconds
+                await page.evaluate("t => seek(t)", end - 0.05)
+                await page.screenshot(path=card)
+            if frames_dir is not None:
+                pages = [page, *[await _open(browser, model) for _ in range(RENDER_PAGES - 1)]]
+                total = round(sum(SCENE_SECONDS) * FPS)
+
+                async def draw(worker: Page, first: int) -> None:
+                    for index in range(first, total, RENDER_PAGES):
+                        await worker.evaluate("t => seek(t)", index / FPS)
+                        await worker.screenshot(
+                            path=frames_dir / f"{index:04d}.jpg",
+                            type="jpeg",
+                            quality=95,
+                        )
+
+                await asyncio.gather(*(draw(worker, i) for i, worker in enumerate(pages)))
+        finally:
+            await browser.close()
+    return cards
+
+
+def render(data: dict[str, Any], output_dir: Path, frames_dir: Path | None = None) -> list[Path]:
+    """Render scene PNG cards and, when frames_dir is given, 480 video JPEG frames."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if frames_dir is not None:
+        frames_dir.mkdir(parents=True, exist_ok=True)
+    return asyncio.run(_render_async(data, output_dir, frames_dir))
+
+
+def build_video_with_music(
+    frames_dir: Path,
+    output: Path,
+    title: str,
+    *,
+    music_file: Path | None = None,
+) -> dict[str, Any]:
+    """Encode rendered frames + BGM via shared.video_utils (BT.709, faststart, full validation)."""
+    resolved_music = music_file if music_file is not None else resolve_music_file()
+    return video_utils.encode_frames_with_music(
+        frames_dir,
+        output,
+        title,
+        fps=FPS,
+        duration_seconds=DURATION_SECONDS,
+        music_file=resolved_music,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Render 16s 9:16 Short for global-cities (全球城市档案)."
+    )
+    parser.add_argument(
+        "--input",
+        default=str(CHANNEL_DIR / "output" / "latest_data.json"),
+        help="Path to latest_data.json produced by fetch_data.py.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(CHANNEL_DIR / "output" / "media"),
+        help="Directory to write still cards, title_description.txt, and final MP4.",
+    )
+    args = parser.parse_args(argv)
+
+    input_path = Path(args.input)
+    data: dict[str, Any] = json.loads(input_path.read_text(encoding="utf-8"))
+    validate_input_data(data)
+
+    market_date = str(data["market_date"])
+    title = f"{VIDEO_TITLE_PREFIX} {market_date}"
+
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for old_video in output_dir.glob(f"{VIDEO_TITLE_PREFIX} *.mp4"):
+        old_video.unlink()
+    video_path = output_dir / f"{title}.mp4"
+
+    with tempfile.TemporaryDirectory(prefix="global-cities-frames-") as frames:
+        cards = render(data, output_dir, Path(frames))
+        validate_cards(cards)
+        media_info = build_video_with_music(Path(frames), video_path, title)
+
+    yt_title, _yt_desc, metadata_text = build_title_description(data)
+    metadata_path = output_dir / "title_description.txt"
+    metadata_path.write_text(metadata_text, encoding="utf-8")
+
+    print(
+        json.dumps(
+            {
+                "title": title,
+                "youtube_title": yt_title,
+                "cards": [str(p) for p in cards],
+                "metadata": str(metadata_path),
+                "video": str(video_path),
+                "media_info": media_info,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -35,6 +35,11 @@ on:
         type: boolean
         required: false
         default: false
+      global_cities_demo:
+        description: "Run Global Cities Short in demo mode (no upload)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -58,6 +63,7 @@ jobs:
           ANIME_ATLAS_DEMO: ${{ inputs.anime_atlas_demo }}
           SPACE_ARCHIVE_DEMO: ${{ inputs.space_archive_demo }}
           WORLD_ANOMALIES_DEMO: ${{ inputs.world_anomalies_demo }}
+          GLOBAL_CITIES_DEMO: ${{ inputs.global_cities_demo }}
           DISPATCH_STAGGER_SECONDS: "10"
         shell: bash
         run: |
@@ -69,6 +75,7 @@ jobs:
           anime_atlas_demo="${ANIME_ATLAS_DEMO:-false}"
           space_archive_demo="${SPACE_ARCHIVE_DEMO:-false}"
           world_anomalies_demo="${WORLD_ANOMALIES_DEMO:-false}"
+          global_cities_demo="${GLOBAL_CITIES_DEMO:-false}"
           stagger="${DISPATCH_STAGGER_SECONDS:-10}"
 
           dispatched=0
@@ -126,7 +133,13 @@ jobs:
             -f "inputs[demo]=${world_anomalies_demo}" \
             -f "inputs[skip_if_delivered]=${skip}"
 
-          # Future channels (7..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
+          # 7. Global Cities / 全球城市档案 (daily, Mon-Sun; upload-state deduplicates per Toronto date)
+          echo "Queueing global-cities.yml (demo=${global_cities_demo}, skip_if_delivered=${skip})..."
+          dispatch_workflow "global-cities.yml" \
+            -f "inputs[demo]=${global_cities_demo}" \
+            -f "inputs[skip_if_delivered]=${skip}"
+
+          # Future channels (8..9): append `dispatch_workflow "<channel>.yml" ...` calls here.
           # Each dispatch after the first automatically staggers by DISPATCH_STAGGER_SECONDS (10s).
 
           exit "$failed"

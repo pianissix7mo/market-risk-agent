@@ -1,0 +1,1446 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Driven by window.DATA from generate_short.view_model(). seek(t) freezes every CSS animation at second t. -->
+<style>
+@font-face {
+  font-family: Smiley;
+  src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
+}
+:root {
+  --bg: #061024;
+  --bg-grad:
+    radial-gradient(circle at 14% 16%, rgba(249, 115, 22, 0.17), transparent 40%),
+    radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.21), transparent 44%),
+    radial-gradient(circle at 16% 80%, rgba(16, 185, 129, 0.14), transparent 42%),
+    radial-gradient(circle at 86% 84%, rgba(168, 85, 247, 0.18), transparent 44%),
+    linear-gradient(168deg, #061024 0%, #0b1c3d 44%, #10254a 68%, #071329 100%);
+  --panel: rgba(10, 22, 46, 0.88);
+  --panel-hi: rgba(15, 32, 64, 0.92);
+  --panel-inner: rgba(7, 16, 35, 0.86);
+  --line: rgba(148, 197, 255, 0.26);
+  --line-soft: rgba(148, 197, 255, 0.16);
+  --hot: #fb923c;
+  --hot-deep: #f97316;
+  --hot-bright: #fed7aa;
+  --hot-red: #ef4444;
+  --cold: #38bdf8;
+  --cold-deep: #0284c7;
+  --cold-bright: #bae6fd;
+  --clean: #10b981;
+  --clean-bright: #34d399;
+  --clean-soft: #a7f3d0;
+  --polluted: #a855f7;
+  --polluted-bright: #d8b4fe;
+  --polluted-deep: #9333ea;
+  --warn-yellow: #facc15;
+  --warn-red: #f87171;
+  --gold: #fcd34d;
+  --ink: #f8fafc;
+  --sub: #dbeafe;
+  --muted: #93b4d8;
+  --dim: #64748b;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: var(--bg);
+}
+body {
+  font-family: Smiley, "Noto Sans CJK SC", "Liberation Sans", sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", Smiley, monospace;
+}
+.disp {
+  font-family: Smiley, "Noto Sans CJK SC", sans-serif;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--bg-grad);
+}
+
+/* Cartographic magazine meridian grid */
+.atlas-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(148, 197, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 197, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(rgba(252, 211, 77, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(252, 211, 77, 0.025) 1px, transparent 1px);
+  background-size: 180px 180px, 180px 180px, 36px 36px, 36px 36px;
+  pointer-events: none;
+}
+
+/* Subtle day/night hemisphere terminator + compass rose backdrop */
+.atlas-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  pointer-events: none;
+}
+.compass-spin {
+  transform-origin: 918px 252px;
+  animation: compassSpin 28s linear infinite;
+}
+
+/* Top editorial 4-pole spectrum hairline */
+.top-spectrum {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 9px;
+  background: linear-gradient(90deg, #f97316 0%, #fbbf24 25%, #38bdf8 52%, #10b981 76%, #a855f7 100%);
+  box-shadow: 0 2px 24px rgba(56, 189, 248, 0.45);
+}
+
+.abs { position: absolute; white-space: nowrap; }
+
+/* Masthead & Footer strictly inside YouTube Shorts safe bounds */
+.head {
+  left: 44px;
+  top: 106px;
+  width: 972px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.atlas-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1.5px solid rgba(125, 211, 252, 0.65);
+  color: #e0f2fe;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+}
+.atlas-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fcd34d;
+  box-shadow: 0 0 10px #fcd34d;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.brand-name {
+  font-size: 38px;
+  color: var(--ink);
+  letter-spacing: 2px;
+  text-shadow: 0 2px 18px rgba(56, 189, 248, 0.34);
+}
+.brand-en {
+  font-size: 17px;
+  color: rgba(186, 230, 253, 0.78);
+  letter-spacing: 1.6px;
+}
+.date-pill {
+  font-size: 26px;
+  color: #fef3c7;
+  padding: 7px 18px;
+  border-radius: 10px;
+  background: rgba(252, 211, 77, 0.12);
+  border: 1.5px solid rgba(252, 211, 77, 0.48);
+  letter-spacing: 1px;
+}
+
+.eyebrow {
+  left: 44px;
+  top: 184px;
+  font-size: 21px;
+  color: #7dd3fc;
+  letter-spacing: 2.2px;
+}
+.scene-title {
+  left: 44px;
+  top: 218px;
+  font-size: 66px;
+  line-height: 1.1;
+  color: var(--ink);
+  letter-spacing: 1px;
+  text-shadow: 0 4px 28px rgba(15, 23, 42, 0.85);
+}
+
+.foot-bar {
+  left: 44px;
+  top: 1456px;
+  width: 972px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(148, 197, 255, 0.28);
+  font-size: 22px;
+  color: rgba(219, 234, 254, 0.90);
+  letter-spacing: 0.5px;
+}
+.foot-status {
+  color: var(--clean-bright);
+  font-weight: 700;
+}
+
+.ticker-wrap {
+  position: absolute;
+  left: 0;
+  top: 1568px;
+  width: 1080px;
+  height: 80px;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.16), rgba(14, 165, 233, 0.22), rgba(16, 185, 129, 0.16), rgba(168, 85, 247, 0.18));
+  border-top: 1.5px solid rgba(125, 211, 252, 0.42);
+  border-bottom: 1.5px solid rgba(168, 85, 247, 0.36);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker {
+  white-space: nowrap;
+  font-size: 33px;
+  color: rgba(224, 242, 254, 0.88);
+  letter-spacing: 2px;
+  animation: ticker 16s linear both;
+}
+
+/* Editorial Atlas Card Base */
+.atlas-card {
+  position: relative;
+  border-radius: 22px;
+  background: linear-gradient(155deg, var(--panel-hi) 0%, var(--panel) 84%);
+  border: 1.5px solid var(--line);
+  box-shadow:
+    0 20px 44px rgba(2, 8, 23, 0.62),
+    inset 0 1px 0 rgba(224, 242, 254, 0.16);
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.atlas-card.accent-hot {
+  border-color: rgba(251, 146, 60, 0.56);
+  box-shadow:
+    0 20px 44px rgba(2, 8, 23, 0.65),
+    0 0 30px rgba(249, 115, 22, 0.15),
+    inset 0 1px 0 rgba(254, 215, 170, 0.22);
+}
+.atlas-card.accent-cold {
+  border-color: rgba(56, 189, 248, 0.56);
+  box-shadow:
+    0 20px 44px rgba(2, 8, 23, 0.65),
+    0 0 30px rgba(56, 189, 248, 0.15),
+    inset 0 1px 0 rgba(186, 230, 253, 0.22);
+}
+.atlas-card.accent-clean {
+  border-color: rgba(16, 185, 129, 0.56);
+  box-shadow:
+    0 20px 44px rgba(2, 8, 23, 0.65),
+    0 0 28px rgba(16, 185, 129, 0.14),
+    inset 0 1px 0 rgba(167, 243, 208, 0.22);
+}
+.atlas-card.accent-polluted {
+  border-color: rgba(168, 85, 247, 0.58);
+  box-shadow:
+    0 20px 44px rgba(2, 8, 23, 0.65),
+    0 0 30px rgba(168, 85, 247, 0.17),
+    inset 0 1px 0 rgba(216, 180, 254, 0.22);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sec-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 24px;
+  color: var(--sub);
+  letter-spacing: 0.8px;
+}
+.sec-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.20);
+  border: 1px solid rgba(125, 211, 252, 0.52);
+  color: #e0f2fe;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sec-num.hot {
+  background: rgba(249, 115, 22, 0.24);
+  border-color: rgba(251, 146, 60, 0.62);
+  color: #ffedd5;
+}
+.sec-num.cold {
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(56, 189, 248, 0.62);
+  color: #e0f2fe;
+}
+.sec-num.clean {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.62);
+  color: #d1fae5;
+}
+.sec-num.polluted {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: rgba(192, 132, 252, 0.68);
+  color: #f3e8ff;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1.5px solid rgba(125, 211, 252, 0.48);
+  color: #e0f2fe;
+}
+.chip-hot {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.72);
+  color: #ffedd5;
+}
+.chip-cold {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+.chip-clean {
+  background: rgba(16, 185, 129, 0.20);
+  border-color: rgba(52, 211, 153, 0.70);
+  color: #a7f3d0;
+}
+.chip-moderate {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+.chip-usg {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.72);
+  color: #fed7aa;
+}
+.chip-unhealthy {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.78);
+  color: #fecaca;
+}
+.chip-polluted {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: rgba(192, 132, 252, 0.78);
+  color: #f3e8ff;
+}
+.chip-gold {
+  background: rgba(252, 211, 77, 0.16);
+  border-color: rgba(252, 211, 77, 0.62);
+  color: #fef3c7;
+}
+
+/* Glowing AQI status LED indicator */
+.aqi-led {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+}
+.aqi-led.clean {
+  background: #34d399;
+  box-shadow: 0 0 12px #10b981, 0 0 22px rgba(16, 185, 129, 0.75);
+  animation: ledGlow 1.9s ease-in-out infinite;
+}
+.aqi-led.polluted {
+  background: #c084fc;
+  box-shadow: 0 0 12px #a855f7, 0 0 24px rgba(168, 85, 247, 0.85);
+  animation: ledPulseFast 1.2s ease-in-out infinite;
+}
+
+/* =========================================================
+   SCENE 1: DUAL-PARTITION OVERVIEW (THERMAL + MAP + AIR)
+   ========================================================= */
+.s1-stack {
+  position: absolute;
+  left: 44px;
+  top: 312px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.s1-temp-card { height: 374px; }
+.s1-map-card { height: 344px; }
+.s1-aqi-card { height: 362px; }
+
+.pole-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.pole-box {
+  border-radius: 16px;
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pole-box.hot {
+  height: 224px;
+  background: linear-gradient(142deg, rgba(154, 52, 18, 0.36) 0%, rgba(15, 23, 42, 0.90) 76%);
+  border: 1.5px solid rgba(251, 146, 60, 0.62);
+}
+.pole-box.cold {
+  height: 224px;
+  background: linear-gradient(142deg, rgba(3, 105, 161, 0.38) 0%, rgba(15, 23, 42, 0.90) 76%);
+  border: 1.5px solid rgba(56, 189, 248, 0.62);
+}
+.pole-box.clean {
+  height: 226px;
+  background: linear-gradient(142deg, rgba(6, 95, 70, 0.38) 0%, rgba(12, 22, 42, 0.92) 78%);
+  border: 1.5px solid rgba(52, 211, 153, 0.60);
+}
+.pole-box.polluted {
+  height: 226px;
+  background: linear-gradient(142deg, rgba(107, 33, 168, 0.42) 0%, rgba(15, 18, 42, 0.92) 78%);
+  border: 1.5px solid rgba(192, 132, 252, 0.64);
+}
+.pole-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pole-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+.pole-city-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pole-city {
+  font-size: 40px;
+  line-height: 1.08;
+  color: #fff;
+}
+.pole-country {
+  font-size: 20px;
+  color: var(--muted);
+}
+.pole-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pole-big-val {
+  font-size: 60px;
+  line-height: 0.98;
+  font-weight: 800;
+  letter-spacing: -1.5px;
+  white-space: nowrap;
+}
+.pole-big-val.aqi-big {
+  font-size: 50px;
+  letter-spacing: -1px;
+}
+.pole-sub-val {
+  font-size: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+
+/* Thermal spectrum strip at bottom of Scene 1 upper card */
+.spectrum-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 6px;
+}
+.spectrum-lbl {
+  font-size: 19px;
+  color: var(--muted);
+  flex: none;
+}
+.spectrum-track {
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #60a5fa 26%, #6366f1 48%, #fbbf24 76%, #f97316 90%, #ef4444 100%);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.28);
+  transform-origin: left center;
+}
+
+/* Scene 1 Map Frame */
+.map-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 18px;
+}
+.map-frame {
+  width: 924px;
+  height: 262px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 48%, rgba(15, 39, 78, 0.90) 0%, rgba(5, 13, 30, 0.98) 84%);
+  border: 1.5px solid rgba(125, 211, 252, 0.30);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.map-sweep-beam {
+  animation: mapScan 5.2s linear infinite;
+}
+.pole-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ping 1.6s ease-out infinite;
+}
+
+/* Scene 1 Bottom Air Summary Strip */
+.aqi-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 21px;
+  color: var(--sub);
+}
+
+/* =========================================================
+   SCENE 2: THERMAL EXTREMES TOP 3 VS TOP 3
+   ========================================================= */
+.s2-stack {
+  position: absolute;
+  left: 44px;
+  top: 312px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.s2-half-card { height: 492px; }
+.s2-divider-card {
+  height: 96px;
+  padding: 14px 24px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.24) 0%, rgba(15, 32, 64, 0.94) 48%, rgba(14, 165, 233, 0.26) 100%);
+  border-color: rgba(252, 211, 77, 0.48);
+}
+.s2-span-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.s2-span-k {
+  font-size: 24px;
+  color: var(--sub);
+}
+.s2-span-v {
+  font-size: 48px;
+  font-weight: 800;
+  color: var(--gold);
+  text-shadow: 0 0 22px rgba(252, 211, 77, 0.48);
+}
+.s2-span-right {
+  font-size: 23px;
+  color: #bae6fd;
+}
+
+.temp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  justify-content: center;
+}
+.temp-row {
+  height: 124px;
+  border-radius: 16px;
+  background: var(--panel-inner);
+  border: 1.5px solid var(--line-soft);
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.temp-row.hot-1 {
+  border-color: rgba(251, 146, 60, 0.72);
+  background: linear-gradient(110deg, rgba(154, 52, 18, 0.34) 0%, rgba(8, 17, 36, 0.94) 64%);
+}
+.temp-row.cold-1 {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: linear-gradient(110deg, rgba(3, 105, 161, 0.36) 0%, rgba(8, 17, 36, 0.94) 64%);
+}
+.rank-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  font-weight: 800;
+}
+.rank-badge.hot {
+  background: linear-gradient(145deg, rgba(249, 115, 22, 0.36), rgba(239, 68, 68, 0.22));
+  border: 1.5px solid rgba(251, 146, 60, 0.74);
+  color: #ffedd5;
+}
+.rank-badge.cold {
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.34), rgba(37, 99, 235, 0.22));
+  border: 1.5px solid rgba(125, 211, 252, 0.74);
+  color: #e0f2fe;
+}
+.row-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row-city {
+  font-size: 38px;
+  line-height: 1.08;
+  color: #fff;
+}
+.row-meta {
+  font-size: 21px;
+  color: var(--muted);
+}
+.row-bar-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+}
+.row-right {
+  width: 248px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+.row-temp-val {
+  font-size: 52px;
+  line-height: 1;
+  font-weight: 800;
+}
+.row-coord {
+  font-size: 18px;
+  color: var(--muted);
+}
+
+/* =========================================================
+   SCENE 3: AIR QUALITY RED/BLACK BOARD TOP 3 + CTA
+   ========================================================= */
+.s3-stack {
+  position: absolute;
+  left: 44px;
+  top: 312px;
+  width: 972px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.s3-aqi-half { height: 440px; }
+.s3-cta-card {
+  height: 200px;
+  background: linear-gradient(125deg, rgba(14, 116, 144, 0.34), rgba(15, 32, 64, 0.94) 48%, rgba(126, 34, 206, 0.34));
+  border: 2px solid rgba(125, 211, 252, 0.62);
+}
+
+.aqi-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  flex: 1;
+  justify-content: center;
+}
+.aqi-row {
+  height: 108px;
+  border-radius: 16px;
+  background: var(--panel-inner);
+  border: 1.5px solid var(--line-soft);
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.aqi-row.clean-1 {
+  border-color: rgba(52, 211, 153, 0.72);
+  background: linear-gradient(110deg, rgba(6, 95, 70, 0.34) 0%, rgba(8, 17, 36, 0.94) 64%);
+}
+.aqi-row.polluted-1 {
+  border-color: rgba(192, 132, 252, 0.74);
+  background: linear-gradient(110deg, rgba(107, 33, 168, 0.38) 0%, rgba(8, 17, 36, 0.94) 64%);
+}
+.aqi-led-box {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(6, 14, 30, 0.82);
+  border: 1.5px solid var(--line-soft);
+}
+.aqi-led-rank {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--sub);
+}
+.aqi-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.aqi-right {
+  width: 268px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+.aqi-val-big {
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 800;
+}
+.aqi-pm-val {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.cta-verdict {
+  font-size: 22px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.cta-main {
+  font-size: 42px;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 0 22px rgba(56, 189, 248, 0.48);
+}
+.cta-sub {
+  font-size: 24px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+/* Animations */
+.up { animation: up .50s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.pop { animation: pop .46s cubic-bezier(.22, 1.35, .45, 1) both; animation-delay: var(--d, 0s); }
+.slam { animation: slam .48s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+.grow-x { animation: growX .82s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-1680px); } }
+@keyframes compassSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes mapScan { from { transform: translateX(-120px); } to { transform: translateX(960px); } }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.78); } }
+@keyframes ledGlow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .62; transform: scale(.86); } }
+@keyframes ledPulseFast { 0%, 100% { opacity: 1; transform: scale(1.08); } 50% { opacity: .42; transform: scale(.78); } }
+@keyframes ping { 0% { opacity: 0.92; transform: scale(0.65); } 100% { opacity: 0; transform: scale(2.35); } }
+@keyframes up { from { opacity: 0; transform: translateY(34px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.76); } to { opacity: 1; transform: scale(1); } }
+@keyframes slam { from { opacity: 0; transform: translateX(-70px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+</style>
+<body>
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[ch]));
+
+function aqiAccentColor(code) {
+  if (code === 'good') return '#34d399';
+  if (code === 'moderate') return '#facc15';
+  if (code === 'usg') return '#fb923c';
+  if (code === 'unhealthy') return '#f87171';
+  if (code === 'very_unhealthy') return '#c084fc';
+  if (code === 'hazardous') return '#e879f9';
+  return '#c084fc';
+}
+
+function aqiChipClass(code) {
+  if (code === 'good') return 'chip-clean';
+  if (code === 'moderate') return 'chip-moderate';
+  if (code === 'usg') return 'chip-usg';
+  if (code === 'unhealthy') return 'chip-unhealthy';
+  return 'chip-polluted';
+}
+
+function hotBarPct(tempC) {
+  const t = Number(tempC) || 0;
+  return Math.max(24, Math.min(100, ((t + 10) / 55) * 100)).toFixed(1);
+}
+
+function coldBarPct(tempC) {
+  const t = Number(tempC) || 0;
+  return Math.max(24, Math.min(100, ((25 - t) / 70) * 100)).toFixed(1);
+}
+
+function cleanBarPct(aqi) {
+  const v = Number(aqi) || 0;
+  return Math.max(28, Math.min(100, 100 - v * 1.15)).toFixed(1);
+}
+
+function pollutedBarPct(aqi) {
+  const v = Number(aqi) || 0;
+  return Math.max(26, Math.min(100, (v / 320) * 100)).toFixed(1);
+}
+
+function atlasBackdropSvg() {
+  return `<svg class="atlas-bg-svg" viewBox="0 0 1080 1920" fill="none">
+    <defs>
+      <linearGradient id="terminatorGrad" x1="0" y1="0" x2="1080" y2="1920" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#f97316" stop-opacity="0.10"/>
+        <stop offset="48%" stop-color="#38bdf8" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#020617" stop-opacity="0.34"/>
+      </linearGradient>
+    </defs>
+    <!-- Day/Night curved terminator wash -->
+    <path d="M520 0 C 420 560, 680 1240, 480 1920 L 1080 1920 L 1080 0 Z" fill="url(#terminatorGrad)"/>
+    <path d="M520 0 C 420 560, 680 1240, 480 1920" stroke="#7dd3fc" stroke-opacity="0.14" stroke-width="1.6" stroke-dasharray="10 10"/>
+
+    <!-- Subtle magazine latitude arcs -->
+    <g stroke="#93c5fd" stroke-opacity="0.10" stroke-width="1.2">
+      <path d="M-40 360 Q 540 280 1120 360"/>
+      <path d="M-40 960 Q 540 880 1120 960"/>
+      <path d="M-40 1540 Q 540 1460 1120 1540"/>
+    </g>
+
+    <!-- Editorial compass rose watermark in upper-right -->
+    <g opacity="0.24">
+      <circle cx="918" cy="252" r="154" stroke="#7dd3fc" stroke-width="1.2" stroke-dasharray="6 8"/>
+      <circle cx="918" cy="252" r="108" stroke="#fcd34d" stroke-opacity="0.55" stroke-width="1.1"/>
+      <g class="compass-spin">
+        <path d="M918 112 L930 240 L918 252 L906 240 Z" fill="#fcd34d" fill-opacity="0.45"/>
+        <path d="M918 392 L930 264 L918 252 L906 264 Z" fill="#38bdf8" fill-opacity="0.45"/>
+        <path d="M778 252 L906 240 L918 252 L906 264 Z" fill="#93c5fd" fill-opacity="0.35"/>
+        <path d="M1058 252 L930 240 L918 252 L930 264 Z" fill="#93c5fd" fill-opacity="0.35"/>
+      </g>
+    </g>
+  </svg>`;
+}
+
+function globalAtlasMapSvg(hottest, coldest, cleanest, polluted) {
+  // Equirectangular projection inside (x: 34..890, y: 16..240)
+  const x0 = 34, w = 856, y0 = 16, h = 224;
+  const px = lon => (x0 + ((Number(lon) + 180) / 360) * w);
+  const py = lat => (y0 + ((90 - Number(lat)) / 180) * h);
+
+  const poly = pts => pts.map(([lo, la], i) => `${i === 0 ? 'M' : 'L'}${px(lo).toFixed(1)},${py(la).toFixed(1)}`).join(' ') + ' Z';
+  const continents = [
+    [[-166,64],[-142,70],[-112,68],[-84,62],[-64,52],[-56,47],[-75,35],[-82,25],[-96,19],[-84,9],[-78,8],[-88,15],[-106,20],[-117,32],[-125,48],[-138,58],[-162,56]],
+    [[-52,60],[-42,60],[-20,72],[-24,81],[-54,78],[-56,68]],
+    [[-80,10],[-62,10],[-50,0],[-35,-6],[-39,-16],[-46,-24],[-58,-38],[-68,-54],[-74,-48],[-71,-30],[-72,-18],[-81,-4]],
+    [[-10,36],[-8,44],[2,50],[12,56],[28,70],[60,70],[105,74],[145,70],[170,66],[162,56],[140,52],[132,42],[122,34],[118,22],[106,10],[100,14],[90,22],[78,8],[68,24],[56,24],[44,12],[34,30],[26,38],[14,42],[4,43]],
+    [[-17,15],[-8,35],[10,37],[32,31],[43,12],[51,11],[41,-4],[35,-26],[20,-35],[14,-22],[9,4],[-8,5]],
+    [[114,-22],[130,-12],[142,-11],[153,-26],[149,-37],[138,-35],[124,-34],[114,-32]],
+    [[130,32],[141,36],[145,44],[140,42],[135,35]],
+    [[96,4],[106,-6],[122,-8],[130,-4],[120,0],[104,1]],
+    [[167,-46],[174,-41],[178,-37],[173,-36],[169,-43]],
+  ];
+
+  const latLines = [60, 30, 0, -30, -60];
+  const lonLines = [-120, -60, 0, 60, 120];
+
+  // Cleanest & polluted diamond markers (AQI poles)
+  const cleanMarks = (cleanest || []).slice(0, 3).map((c, i) => {
+    const x = px(c.longitude), y = py(c.latitude);
+    const r = i === 0 ? 7.5 : 5.5;
+    return `<polygon points="${x.toFixed(1)},${(y-r).toFixed(1)} ${(x+r).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y+r).toFixed(1)} ${(x-r).toFixed(1)},${y.toFixed(1)}"
+      fill="#10b981" stroke="#ecfdf5" stroke-width="1.3"/>`;
+  }).join('');
+
+  const badMarks = (polluted || []).slice(0, 3).map((c, i) => {
+    const x = px(c.longitude), y = py(c.latitude);
+    const r = i === 0 ? 7.5 : 5.5;
+    return `<polygon points="${x.toFixed(1)},${(y-r).toFixed(1)} ${(x+r).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y+r).toFixed(1)} ${(x-r).toFixed(1)},${y.toFixed(1)}"
+      fill="#a855f7" stroke="#faf5ff" stroke-width="1.3"/>`;
+  }).join('');
+
+  // Hottest & coldest circle markers + clamped Top-1 callout pills
+  const hot1 = hottest[0];
+  const cold1 = coldest[0];
+  const h1x = px(hot1.longitude), h1y = py(hot1.latitude);
+  const c1x = px(cold1.longitude), c1y = py(cold1.latitude);
+
+  function clampBox(x, y, bw, bh, preferBelow) {
+    let bx = x > 745 ? x - bw - 14 : x + 14;
+    bx = Math.max(x0 + 4, Math.min(x0 + w - bw - 4, bx));
+    let by = preferBelow ? y + 10 : y - bh - 10;
+    if (by < y0 + 4) by = y + 10;
+    if (by + bh > y0 + h - 4) by = y0 + h - bh - 4;
+    return { bx, by };
+  }
+
+  const hotBox = clampBox(h1x, h1y, 126, 25, false);
+  let coldBox = clampBox(c1x, c1y, 134, 25, true);
+  // Prevent callout box overlap if poles are close horizontally/vertically
+  if (
+    Math.abs(hotBox.bx - coldBox.bx) < 136 &&
+    Math.abs(hotBox.by - coldBox.by) < 30
+  ) {
+    coldBox.by = Math.min(y0 + h - 29, hotBox.by + 30);
+  }
+
+  const hotSubMarks = hottest.slice(1, 3).map(c => {
+    const x = px(c.longitude), y = py(c.latitude);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="rgba(249,115,22,0.35)" stroke="#fb923c" stroke-width="1.6"/>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#fed7aa"/>`;
+  }).join('');
+
+  const coldSubMarks = coldest.slice(1, 3).map(c => {
+    const x = px(c.longitude), y = py(c.latitude);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="rgba(56,189,248,0.35)" stroke="#7dd3fc" stroke-width="1.6"/>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#e0f2fe"/>`;
+  }).join('');
+
+  const peakMarksAndPills = `
+    <circle cx="${h1x.toFixed(1)}" cy="${h1y.toFixed(1)}" r="18" stroke="#f97316" stroke-width="2" class="pole-ping"/>
+    <circle cx="${h1x.toFixed(1)}" cy="${h1y.toFixed(1)}" r="9.5" fill="rgba(249,115,22,0.34)" stroke="#fb923c" stroke-width="2"/>
+    <circle cx="${h1x.toFixed(1)}" cy="${h1y.toFixed(1)}" r="4.2" fill="#fff7ed"/>
+
+    <circle cx="${c1x.toFixed(1)}" cy="${c1y.toFixed(1)}" r="18" stroke="#38bdf8" stroke-width="2" class="pole-ping"/>
+    <circle cx="${c1x.toFixed(1)}" cy="${c1y.toFixed(1)}" r="9.5" fill="rgba(56,189,248,0.34)" stroke="#7dd3fc" stroke-width="2"/>
+    <circle cx="${c1x.toFixed(1)}" cy="${c1y.toFixed(1)}" r="4.2" fill="#f0f9ff"/>
+
+    <rect x="${hotBox.bx.toFixed(1)}" y="${hotBox.by.toFixed(1)}" width="126" height="25" rx="6" fill="rgba(154,52,18,0.95)" stroke="#fb923c" stroke-width="1.4"/>
+    <text x="${(hotBox.bx + 63).toFixed(1)}" y="${(hotBox.by + 17).toFixed(1)}" text-anchor="middle" fill="#fff7ed" font-size="14" font-weight="700" font-family="DejaVu Sans Mono, monospace">HOT ${esc(hot1.temperature_label)}</text>
+
+    <rect x="${coldBox.bx.toFixed(1)}" y="${coldBox.by.toFixed(1)}" width="134" height="25" rx="6" fill="rgba(3,105,161,0.95)" stroke="#7dd3fc" stroke-width="1.4"/>
+    <text x="${(coldBox.bx + 67).toFixed(1)}" y="${(coldBox.by + 17).toFixed(1)}" text-anchor="middle" fill="#f0f9ff" font-size="14" font-weight="700" font-family="DejaVu Sans Mono, monospace">COLD ${esc(cold1.temperature_label)}</text>
+  `;
+
+  return `<svg width="924" height="262" viewBox="0 0 924 262" fill="none">
+    <defs>
+      <linearGradient id="atlasSweepGrad" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+        <stop offset="76%" stop-color="#38bdf8" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="#fcd34d" stop-opacity="0.44"/>
+      </linearGradient>
+      <linearGradient id="nightZone" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#020617" stop-opacity="0.52"/>
+        <stop offset="50%" stop-color="#020617" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#020617" stop-opacity="0.48"/>
+      </linearGradient>
+      <clipPath id="atlasClip">
+        <rect x="${x0}" y="${y0}" width="${w}" height="${h}"/>
+      </clipPath>
+    </defs>
+
+    <!-- Day/night shading inside map viewport -->
+    <g clip-path="url(#atlasClip)">
+      <path d="M ${x0} ${y0} L ${x0 + 225} ${y0} C ${x0 + 295} ${y0 + 75}, ${x0 + 185} ${y0 + 165}, ${x0 + 255} ${y0 + h} L ${x0} ${y0 + h} Z" fill="rgba(2, 6, 23, 0.44)"/>
+      <path d="M ${x0 + 660} ${y0} L ${x0 + w} ${y0} L ${x0 + w} ${y0 + h} L ${x0 + 625} ${y0 + h} C ${x0 + 700} ${y0 + 150}, ${x0 + 595} ${y0 + 70}, ${x0 + 660} ${y0} Z" fill="rgba(2, 6, 23, 0.40)"/>
+    </g>
+
+    <!-- Graticule parallels & meridians -->
+    ${latLines.map(la => {
+      const y = py(la).toFixed(1);
+      const isEq = la === 0;
+      const lbl = la === 0 ? '0°' : (la > 0 ? `${la}N` : `${Math.abs(la)}S`);
+      return `
+        <line x1="${x0}" y1="${y}" x2="${x0+w}" y2="${y}" stroke="${isEq ? '#fcd34d' : '#7dd3fc'}" stroke-opacity="${isEq ? 0.36 : 0.16}" stroke-width="${isEq ? 1.3 : 1}" stroke-dasharray="${isEq ? '6 5' : 'none'}"/>
+        <text x="6" y="${(Number(y)+4).toFixed(1)}" fill="#93b4d8" font-size="11" font-family="DejaVu Sans Mono, monospace">${lbl}</text>
+      `;
+    }).join('')}
+    ${lonLines.map(lo => {
+      const x = px(lo).toFixed(1);
+      const lbl = lo === 0 ? '0°' : (lo > 0 ? `${lo}E` : `${Math.abs(lo)}W`);
+      return `
+        <line x1="${x}" y1="${y0}" x2="${x}" y2="${y0+h}" stroke="#7dd3fc" stroke-opacity="0.16" stroke-width="1"/>
+        <text x="${(Number(x)-13).toFixed(1)}" y="255" fill="#93b4d8" font-size="11" font-family="DejaVu Sans Mono, monospace">${lbl}</text>
+      `;
+    }).join('')}
+
+    <!-- World continents -->
+    <g fill="rgba(148, 197, 255, 0.11)" stroke="rgba(186, 230, 253, 0.36)" stroke-width="1.15">
+      ${continents.map(c => `<path d="${poly(c)}"/>`).join('')}
+    </g>
+
+    <!-- Animated meridian sweep beam -->
+    <g clip-path="url(#atlasClip)">
+      <g class="map-sweep-beam">
+        <rect x="0" y="${y0}" width="110" height="${h}" fill="url(#atlasSweepGrad)"/>
+        <line x1="110" y1="${y0}" x2="110" y2="${y0+h}" stroke="#fcd34d" stroke-opacity="0.65" stroke-width="1.6"/>
+      </g>
+    </g>
+
+    <!-- 12 extreme city markers (secondary markers beneath Top-1 callout pills) -->
+    ${cleanMarks}
+    ${badMarks}
+    ${hotSubMarks}
+    ${coldSubMarks}
+    ${peakMarksAndPills}
+  </svg>`;
+}
+
+function shell(inner) {
+  const tickerLine = `◆ 全球城市档案 GLOBAL CITIES ATLAS · 今日全球城市极温 & 空气质量红黑榜 · ${D.data_attribution} · 覆盖五大洲 ${D.total_cities} 城实测 · `.repeat(3);
+  return `<section class="scene">
+    <div class="atlas-grid"></div>
+    ${atlasBackdropSvg()}
+    <div class="top-spectrum"></div>
+    <div class="abs head">
+      <div class="brand-row">
+        <span class="atlas-pill mono" data-t><span class="atlas-dot"></span>ATLAS · 07</span>
+        <span class="brand-name disp" data-t>${esc(D.channel_name)}</span>
+        <span class="brand-en mono" data-t>GLOBAL CITIES</span>
+      </div>
+      <span class="date-pill" data-t>${esc(D.date_label)}</span>
+    </div>
+    ${inner}
+    <div class="abs foot-bar">
+      <span data-t data-fit="650">${esc(D.footer_left)}</span>
+      <span class="foot-status mono" data-t>${esc(D.coverage_label)}</span>
+    </div>
+    <div class="ticker-wrap"><div class="ticker disp">${esc(tickerLine)}</div></div>
+  </section>`;
+}
+
+function sceneOverview() {
+  const T = D.temperature_extremes;
+  const A = D.air_quality_board;
+  const hot1 = T.hottest_top3[0];
+  const cold1 = T.coldest_top3[0];
+  const clean1 = A.cleanest_top3[0];
+  const bad1 = A.polluted_top3[0];
+  const badCol = aqiAccentColor(bad1.aqi_code);
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">WORLD CITIES ARCHIVE · 全球 ${esc(D.total_cities)} 城同步地理图鉴</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">今日全球极温 &amp; 呼吸红黑榜</div>
+
+    <div class="s1-stack">
+      <!-- UPPER PARTITION: THERMAL EXTREMES -->
+      <div class="atlas-card accent-hot s1-temp-card up" style="--d:.12s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num hot mono" data-t>上分区</span><span data-t>极温两极 · 今日地球冰火之最</span></div>
+          <span class="chip chip-gold mono" data-t>全球温差 ${esc(T.spread_label)}</span>
+        </div>
+
+        <div class="pole-grid">
+          <div class="pole-box hot pop" style="--d:.20s">
+            <div class="pole-top">
+              <span class="pole-kicker" style="color:#fed7aa" data-t>🔥 最热 TOP 1</span>
+              <span class="chip chip-hot" data-t>${esc(hot1.weather_label_zh)}</span>
+            </div>
+            <div class="pole-city-row">
+              <span class="pole-city disp" data-t data-fit="235">${esc(hot1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="175">${esc(hot1.country_zh)} · ${esc(hot1.region)}</span>
+            </div>
+            <div class="pole-metric-row">
+              <span class="pole-big-val mono" style="color:#fb923c;text-shadow:0 0 24px rgba(249,115,22,0.58)" data-t>${esc(hot1.temperature_label)}</span>
+              <span class="pole-sub-val mono" style="color:#fed7aa" data-t>烈焰极值</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill grow-x" style="--d:.28s;width:${hotBarPct(hot1.temperature_c)}%;background:linear-gradient(90deg,#fbbf24,#f97316,#ef4444)"></div>
+            </div>
+          </div>
+
+          <div class="pole-box cold pop" style="--d:.24s">
+            <div class="pole-top">
+              <span class="pole-kicker" style="color:#bae6fd" data-t>❄ 最冷 TOP 1</span>
+              <span class="chip chip-cold" data-t>${esc(cold1.weather_label_zh)}</span>
+            </div>
+            <div class="pole-city-row">
+              <span class="pole-city disp" data-t data-fit="235">${esc(cold1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="175">${esc(cold1.country_zh)} · ${esc(cold1.region)}</span>
+            </div>
+            <div class="pole-metric-row">
+              <span class="pole-big-val mono" style="color:#7dd3fc;text-shadow:0 0 24px rgba(56,189,248,0.58)" data-t>${esc(cold1.temperature_label)}</span>
+              <span class="pole-sub-val mono" style="color:#bae6fd" data-t>极寒极值</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill grow-x" style="--d:.32s;width:${coldBarPct(cold1.temperature_c)}%;background:linear-gradient(90deg,#e0f2fe,#38bdf8,#2563eb)"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spectrum-strip">
+          <span class="spectrum-lbl mono" data-t>${esc(cold1.temperature_label)}</span>
+          <div class="spectrum-track grow-x" style="--d:.36s"></div>
+          <span class="spectrum-lbl mono" data-t>${esc(hot1.temperature_label)}</span>
+        </div>
+      </div>
+
+      <!-- MIDDLE ATLAS MAP -->
+      <div class="atlas-card s1-map-card up" style="--d:.22s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num mono" data-t>图鉴</span><span data-t>昼夜经纬坐标 · 全球 12 极值城市定位</span></div>
+          <div class="map-legend">
+            <span style="color:#fb923c" data-t>● 最热</span>
+            <span style="color:#7dd3fc" data-t>● 最冷</span>
+            <span style="color:#34d399" data-t>◆ 净土</span>
+            <span style="color:#c084fc" data-t>◆ 污染</span>
+          </div>
+        </div>
+        <div class="map-frame">
+          ${globalAtlasMapSvg(T.hottest_top3, T.coldest_top3, A.cleanest_top3, A.polluted_top3)}
+        </div>
+      </div>
+
+      <!-- LOWER PARTITION: AIR QUALITY RED/BLACK BOARD -->
+      <div class="atlas-card accent-clean s1-aqi-card up" style="--d:.30s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num clean mono" data-t>下分区</span><span data-t>呼吸红黑榜 · US AQI &amp; PM2.5</span></div>
+          <span class="chip chip-clean mono" data-t>优良 ${esc(A.good_count)} 城 · 污染 ${esc(A.unhealthy_count)} 城</span>
+        </div>
+
+        <div class="pole-grid">
+          <div class="pole-box clean pop" style="--d:.36s">
+            <div class="pole-top">
+              <span class="pole-kicker" style="color:#a7f3d0"><span class="aqi-led clean"></span><span data-t>呼吸红榜 · 最净 TOP 1</span></span>
+              <span class="chip chip-clean" data-t>${esc(clean1.aqi_level)}</span>
+            </div>
+            <div class="pole-city-row">
+              <span class="pole-city disp" data-t data-fit="235">${esc(clean1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="175">${esc(clean1.country_zh)} · ${esc(clean1.region)}</span>
+            </div>
+            <div class="pole-metric-row">
+              <span class="pole-big-val aqi-big mono" style="color:#34d399;text-shadow:0 0 22px rgba(16,185,129,0.52)" data-t data-fit="205">AQI ${esc(clean1.us_aqi)}</span>
+              <span class="pole-sub-val mono" style="color:#a7f3d0" data-t data-fit="195">PM2.5 ${esc(clean1.pm2_5_label)}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill grow-x" style="--d:.44s;width:${cleanBarPct(clean1.us_aqi)}%;background:linear-gradient(90deg,#10b981,#34d399,#6ee7b7)"></div>
+            </div>
+          </div>
+
+          <div class="pole-box polluted pop" style="--d:.40s">
+            <div class="pole-top">
+              <span class="pole-kicker" style="color:#f3e8ff"><span class="aqi-led polluted"></span><span data-t>呼吸黑榜 · 最差 TOP 1</span></span>
+              <span class="chip ${aqiChipClass(bad1.aqi_code)}" data-t>${esc(bad1.aqi_level)}</span>
+            </div>
+            <div class="pole-city-row">
+              <span class="pole-city disp" data-t data-fit="235">${esc(bad1.name_zh)}</span>
+              <span class="pole-country" data-t data-fit="175">${esc(bad1.country_zh)} · ${esc(bad1.region)}</span>
+            </div>
+            <div class="pole-metric-row">
+              <span class="pole-big-val aqi-big mono" style="color:${badCol};text-shadow:0 0 24px ${badCol}77" data-t data-fit="205">AQI ${esc(bad1.us_aqi)}</span>
+              <span class="pole-sub-val mono" style="color:#f3e8ff" data-t data-fit="195">PM2.5 ${esc(bad1.pm2_5_label)}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill grow-x" style="--d:.48s;width:${pollutedBarPct(bad1.us_aqi)}%;background:linear-gradient(90deg,#f97316,#ef4444,#a855f7)"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="aqi-summary-strip">
+          <span data-t data-fit="560">全球 ${esc(D.total_cities)} 城均温 ${esc(T.mean_label)} · 平均 US AQI ${esc(A.mean_us_aqi)}</span>
+          <span class="mono" style="color:#7dd3fc" data-t data-fit="320">${esc(D.rule_badge || 'TOP 3 同国限 1 城')}</span>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneThermalTop3() {
+  const T = D.temperature_extremes;
+
+  const hotRows = T.hottest_top3.slice(0, 3).map((c, idx) => {
+    const delay = (0.18 + idx * 0.11).toFixed(2);
+    const barDelay = (0.30 + idx * 0.11).toFixed(2);
+    return `<div class="temp-row ${idx === 0 ? 'hot-1' : ''} up" style="--d:${delay}s">
+      <div class="rank-badge hot mono" data-t>0${c.rank}</div>
+      <div class="row-mid">
+        <div class="row-title-line">
+          <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="chip chip-hot" data-t>${esc(c.weather_label_zh)}</span>
+        </div>
+        <div class="row-bar-track">
+          <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${hotBarPct(c.temperature_c)}%;background:linear-gradient(90deg,#fbbf24 0%,#f97316 58%,#ef4444 100%)"></div>
+        </div>
+      </div>
+      <div class="row-right">
+        <span class="row-temp-val mono" style="color:#fb923c;text-shadow:0 0 20px rgba(249,115,22,0.52)" data-t>${esc(c.temperature_label)}</span>
+        <span class="row-coord mono" data-t>${esc(c.coords_label)}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  const coldRows = T.coldest_top3.slice(0, 3).map((c, idx) => {
+    const delay = (0.32 + idx * 0.11).toFixed(2);
+    const barDelay = (0.44 + idx * 0.11).toFixed(2);
+    return `<div class="temp-row ${idx === 0 ? 'cold-1' : ''} up" style="--d:${delay}s">
+      <div class="rank-badge cold mono" data-t>0${c.rank}</div>
+      <div class="row-mid">
+        <div class="row-title-line">
+          <span class="row-city disp" data-t data-fit="260">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="185">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="chip chip-cold" data-t>${esc(c.weather_label_zh)}</span>
+        </div>
+        <div class="row-bar-track">
+          <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${coldBarPct(c.temperature_c)}%;background:linear-gradient(90deg,#e0f2fe 0%,#38bdf8 55%,#2563eb 100%)"></div>
+        </div>
+      </div>
+      <div class="row-right">
+        <span class="row-temp-val mono" style="color:#7dd3fc;text-shadow:0 0 20px rgba(56,189,248,0.54)" data-t>${esc(c.temperature_label)}</span>
+        <span class="row-coord mono" data-t>${esc(c.coords_label)}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">THERMAL EXTREMES ATLAS · 全球城市实时极温榜 (°C)</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">极温两极 TOP 3 · 烈焰 vs 极寒</div>
+
+    <div class="s2-stack">
+      <div class="atlas-card accent-hot s2-half-card up" style="--d:.12s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num hot mono" data-t>HOTTEST</span><span data-t>今日最热城市 TOP 3 · 烈焰橙极温条</span></div>
+          <span class="chip chip-hot mono" data-t>OPEN-METEO 2M TEMP</span>
+        </div>
+        <div class="temp-rows">${hotRows}</div>
+      </div>
+
+      <div class="atlas-card s2-divider-card pop" style="--d:.26s">
+        <div class="s2-span-left">
+          <span class="s2-span-k" data-t>今日全球最大温差</span>
+          <span class="s2-span-v mono" data-t>${esc(T.spread_label)}</span>
+        </div>
+        <span class="s2-span-right mono" data-t>全球 ${esc(T.valid_cities)} 城均温 ${esc(T.mean_label)}</span>
+      </div>
+
+      <div class="atlas-card accent-cold s2-half-card up" style="--d:.22s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num cold mono" data-t>COLDEST</span><span data-t>今日最冷城市 TOP 3 · 冰蓝极温条</span></div>
+          <span class="chip chip-cold mono" data-t>OPEN-METEO 2M TEMP</span>
+        </div>
+        <div class="temp-rows">${coldRows}</div>
+      </div>
+    </div>
+  `);
+}
+
+function sceneAirQualityAndCta() {
+  const A = D.air_quality_board;
+
+  const cleanRows = A.cleanest_top3.slice(0, 3).map((c, idx) => {
+    const delay = (0.16 + idx * 0.10).toFixed(2);
+    const barDelay = (0.28 + idx * 0.10).toFixed(2);
+    return `<div class="aqi-row ${idx === 0 ? 'clean-1' : ''} up" style="--d:${delay}s">
+      <div class="aqi-led-box">
+        <span class="aqi-led clean"></span>
+        <span class="aqi-led-rank mono" data-t>0${c.rank}</span>
+      </div>
+      <div class="aqi-mid">
+        <div class="row-title-line">
+          <span class="row-city disp" data-t data-fit="255">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="170">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="chip chip-clean" data-t>${esc(c.aqi_level)}</span>
+        </div>
+        <div class="row-bar-track">
+          <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${cleanBarPct(c.us_aqi)}%;background:linear-gradient(90deg,#10b981 0%,#34d399 65%,#6ee7b7 100%)"></div>
+        </div>
+      </div>
+      <div class="aqi-right">
+        <span class="aqi-val-big mono" style="color:#34d399;text-shadow:0 0 18px rgba(16,185,129,0.50)" data-t>AQI ${esc(c.us_aqi)}</span>
+        <span class="aqi-pm-val mono" style="color:#a7f3d0" data-t data-fit="255">PM2.5 ${esc(c.pm2_5_label)}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  const pollutedRows = A.polluted_top3.slice(0, 3).map((c, idx) => {
+    const delay = (0.28 + idx * 0.10).toFixed(2);
+    const barDelay = (0.40 + idx * 0.10).toFixed(2);
+    const col = aqiAccentColor(c.aqi_code);
+    return `<div class="aqi-row ${idx === 0 ? 'polluted-1' : ''} up" style="--d:${delay}s">
+      <div class="aqi-led-box">
+        <span class="aqi-led polluted" style="background:${col};box-shadow:0 0 12px ${col}, 0 0 22px ${col}aa"></span>
+        <span class="aqi-led-rank mono" data-t>0${c.rank}</span>
+      </div>
+      <div class="aqi-mid">
+        <div class="row-title-line">
+          <span class="row-city disp" data-t data-fit="230">${esc(c.name_zh)}</span>
+          <span class="row-meta" data-t data-fit="160">${esc(c.country_zh)} · ${esc(c.region)}</span>
+          <span class="chip ${aqiChipClass(c.aqi_code)}" data-t>${esc(c.aqi_level)}</span>
+        </div>
+        <div class="row-bar-track">
+          <div class="bar-fill grow-x" style="--d:${barDelay}s;width:${pollutedBarPct(c.us_aqi)}%;background:linear-gradient(90deg,#f97316 0%,#ef4444 45%,#a855f7 100%)"></div>
+        </div>
+      </div>
+      <div class="aqi-right">
+        <span class="aqi-val-big mono" style="color:${col};text-shadow:0 0 20px ${col}66" data-t>AQI ${esc(c.us_aqi)}</span>
+        <span class="aqi-pm-val mono" style="color:#f3e8ff" data-t data-fit="255">PM2.5 ${esc(c.pm2_5_label)}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="abs eyebrow mono slam" data-t data-fit="940">AIR QUALITY INDEX · 全球城市呼吸红黑榜 (US AQI / PM2.5)</div>
+    <div class="abs scene-title disp slam" style="--d:.06s" data-t data-fit="955">呼吸红黑榜 TOP 3 · 净土 vs 雾霾</div>
+
+    <div class="s3-stack">
+      <div class="atlas-card accent-clean s3-aqi-half up" style="--d:.12s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num clean mono" data-t>呼吸红榜</span><span data-t>今日空气最纯净 TOP 3 · 翠绿指示灯</span></div>
+          <span class="chip chip-clean mono" data-t>US AQI 最低</span>
+        </div>
+        <div class="aqi-rows">${cleanRows}</div>
+      </div>
+
+      <div class="atlas-card accent-polluted s3-aqi-half up" style="--d:.22s">
+        <div class="card-head">
+          <div class="sec-tag"><span class="sec-num polluted mono" data-t>呼吸黑榜</span><span data-t>今日空气最差 TOP 3 · 警报紫指示灯</span></div>
+          <span class="chip chip-polluted mono" data-t>US AQI 最高 + PM2.5</span>
+        </div>
+        <div class="aqi-rows">${pollutedRows}</div>
+      </div>
+
+      <div class="atlas-card s3-cta-card up" style="--d:.40s">
+        <div class="cta-verdict" data-t data-fit="915">今日图鉴：${esc(D.headline)}</div>
+        <div class="cta-main disp" data-t data-fit="915">你的城市今天几度、空气怎么样？评论区报坐标！</div>
+        <div class="cta-sub" data-t data-fit="915">关注「全球城市档案」· 每日 16 秒打卡全球极温两极与呼吸红黑榜</div>
+      </div>
+    </div>
+  `);
+}
+
+document.body.innerHTML = sceneOverview() + sceneThermalTop3() + sceneAirQualityAndCta();
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    const el = a.effect && a.effect.target;
+    const isContinuous = el && (
+      el.closest('.ticker')
+      || el.classList.contains('atlas-dot')
+      || el.classList.contains('compass-spin')
+      || el.classList.contains('map-sweep-beam')
+      || el.classList.contains('pole-ping')
+      || el.classList.contains('aqi-led')
+    );
+    a.currentTime = (isContinuous ? t : Math.max(0, t - start)) * 1000;
+  });
+};
+
+// Shrink [data-fit] text into its slot, then verify Shorts-safe bounds and zero overlaps.
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  const problems = [];
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const limit = Number(e.dataset.fit);
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().width;
+    };
+    while (measure() > limit && size > 14) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+    const finalWidth = measure();
+    if (finalWidth > limit + 4) {
+      problems.push(`text "${e.textContent.trim().slice(0, 20)}" exceeds fit limit (${Math.round(finalWidth)} > ${limit})`);
+    }
+  });
+  scenes.forEach((scene, k) => {
+    scene.style.visibility = 'visible';
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const r = range.getBoundingClientRect();
+      const trim = r.height * 0.10;
+      return {
+        name: e.textContent.trim().slice(0, 20),
+        l: r.left,
+        r: r.right,
+        t: r.top + trim,
+        b: r.bottom - trim,
+      };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+        problems.push(
+          `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
+        );
+      }
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
+          problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+        }
+      });
+    });
+  });
+  window.seek(0);
+  return problems;
+};
+</script>

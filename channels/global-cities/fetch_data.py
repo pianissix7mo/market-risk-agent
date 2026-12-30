@@ -1,0 +1,1133 @@
+"""Fetch, validate, and aggregate global city temperature & air-quality extremes for global-cities ("全球城市档案").
+
+Single source of truth for the Chinese ``global-cities`` channel
+("全球城市档案 · 今日全球城市极温 & 空气质量红黑榜"), powered by a
+GeoNames + Wikidata static pool of 500 globally representative cities
+(``cities.json``, built reproducibly via ``build_cities.py``) and chunked
+**POST JSON** Open-Meteo batch requests with polite rate-limit pacing:
+
+1. Open-Meteo Weather Forecast API (chunked POST JSON, keyless):
+   - ``POST https://api.open-meteo.com/v1/forecast``
+   - JSON body: ``{"latitude": [...], "longitude": [...], "current": ["temperature_2m", "weather_code"], "timezone": ["UTC"]}``
+   - Avoids HTTP 414 URI Too Long completely and batches 125 cities per request.
+
+2. Open-Meteo Air Quality API (chunked POST JSON, keyless):
+   - ``POST https://air-quality-api.open-meteo.com/v1/air-quality``
+   - JSON body: ``{"latitude": [...], "longitude": [...], "current": ["us_aqi", "pm2_5"], "timezone": ["UTC"]}``
+
+Rate-limit protection:
+- Free Open-Meteo tier allows up to 600 weighted calls/minute.
+- Default ``BATCH_SIZE = 125`` (500 cities = 4 weather + 4 air-quality POST
+  requests = 8 requests total) with ``DEFAULT_BATCH_SLEEP_SECONDS = 16.0``
+  between consecutive requests keeps peak rolling 60-second volume strictly
+  <= 500 location-calls (< 600/min).
+
+Leaderboard anti-domination rule:
+- Each Top 3 ranking (hottest, coldest, cleanest, most polluted) allows at
+  most 1 city per country (``MAX_TOP_CITIES_PER_COUNTRY = 1``), preventing a
+  single large country from sweeping multiple slots and maximizing global scope.
+
+Fail-closed quality gate:
+- At least 80% of cities in the static pool must return BOTH valid temperature
+  and valid US AQI telemetry; otherwise the collector fails closed with
+  ``RuntimeError`` and blocks publication.
+
+Attribution (CC BY 4.0):
+- Open-Meteo data is licensed under CC BY 4.0; ``Data: Open-Meteo (CC BY 4.0)``
+  is embedded in the standardized payload, video frame footer, and description.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+import re
+import sys
+import time
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import http_utils
+
+CHANNEL_SLUG = "global-cities"
+CHANNEL_NAME = "全球城市档案"
+BOARD_TITLE = "今日全球城市极温 & 空气质量红黑榜"
+DATA_ATTRIBUTION = "Data: Open-Meteo (CC BY 4.0)"
+SOURCE_DISCLAIMER = DATA_ATTRIBUTION
+
+CHANNEL_DIR = Path(__file__).resolve().parent
+DEFAULT_CITIES_PATH = CHANNEL_DIR / "cities.json"
+DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
+CHANNEL_TZ = ZoneInfo("America/Toronto")
+
+GLOBAL_CITIES_USER_AGENT = (
+    "GlobalCitiesAtlas/2.0 (+https://github.com/pianissix7mo/market-risk-agent; "
+    "daily-500-city-extremes-short)"
+)
+
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+WEATHER_CURRENT_FIELDS: tuple[str, ...] = ("temperature_2m", "weather_code")
+AIR_QUALITY_CURRENT_FIELDS: tuple[str, ...] = ("us_aqi", "pm2_5")
+
+# 500 cities / 125 per POST JSON batch = 4 weather + 4 AQI = 8 POST calls.
+# Sleeping 16.0s between consecutive requests caps rolling 60s load to <= 4 * 125 = 500 < 600/min.
+DEFAULT_BATCH_SIZE = 125
+DEFAULT_BATCH_SLEEP_SECONDS = 16.0
+DEFAULT_REQUEST_TIMEOUT = 35.0
+OPEN_METEO_PER_MINUTE_QUOTA = 600
+
+MIN_VALID_COVERAGE_RATIO = 0.80
+TOP_LIMIT = 3
+MAX_TOP_CITIES_PER_COUNTRY = 1
+MIN_TEMP_C = -95.0
+MAX_TEMP_C = 65.0
+MIN_AQI = 0.0
+MAX_AQI = 1000.0
+MIN_PM25 = 0.0
+MAX_PM25 = 2000.0
+
+WMO_WEATHER_CODES: dict[int, tuple[str, str]] = {
+    0: ("晴朗", "clear"),
+    1: ("大部晴朗", "clear"),
+    2: ("局部多云", "partly_cloudy"),
+    3: ("阴天", "cloudy"),
+    45: ("轻雾", "fog"),
+    48: ("冻雾", "fog"),
+    51: ("小毛毛雨", "rain"),
+    53: ("毛毛雨", "rain"),
+    55: ("浓毛毛雨", "rain"),
+    56: ("轻冻毛雨", "snow"),
+    57: ("浓冻毛雨", "snow"),
+    61: ("小雨", "rain"),
+    63: ("中雨", "rain"),
+    65: ("大雨", "rain"),
+    66: ("小冻雨", "snow"),
+    67: ("大冻雨", "snow"),
+    71: ("小雪", "snow"),
+    73: ("中雪", "snow"),
+    75: ("大雪", "snow"),
+    77: ("雪粒", "snow"),
+    80: ("小阵雨", "rain"),
+    81: ("中阵雨", "rain"),
+    82: ("强阵雨", "rain"),
+    85: ("小阵雪", "snow"),
+    86: ("强阵雪", "snow"),
+    95: ("雷暴", "storm"),
+    96: ("雷暴伴雹", "storm"),
+    99: ("强雷暴雹", "storm"),
+}
+
+
+# ---------------------------------------------------------------------------
+# Low-level numeric, coordinate & classification helpers
+# ---------------------------------------------------------------------------
+
+def _clean_text(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return ""
+    return re.sub(r"\s+", " ", raw).strip()
+
+
+def _parse_finite_float(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text or text.lower() in {"null", "none", "nan", "n/a", "-"}:
+            return None
+        raw = text
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
+
+
+def _parse_int_code(raw: Any) -> int | None:
+    val = _parse_finite_float(raw)
+    if val is None:
+        return None
+    rounded = int(round(val))
+    if abs(val - rounded) > 1e-6:
+        return None
+    return rounded
+
+
+def _utc_now(now: datetime | None = None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc)
+
+
+def format_coords(lat: float, lon: float) -> str:
+    """Format geographic latitude/longitude cleanly as e.g. '43.65°N, 79.38°W'."""
+    lat_val = _parse_finite_float(lat)
+    lon_val = _parse_finite_float(lon)
+    if lat_val is None or lon_val is None:
+        raise ValueError(f"Invalid coordinates: lat={lat!r}, lon={lon!r}")
+    if not (-90.0 <= lat_val <= 90.0) or not (-180.0 <= lon_val <= 180.0):
+        raise ValueError(f"Out-of-range coordinates: lat={lat_val}, lon={lon_val}")
+    lat_hemi = "N" if lat_val >= 0 else "S"
+    lon_hemi = "E" if lon_val >= 0 else "W"
+    return f"{abs(lat_val):.2f}°{lat_hemi}, {abs(lon_val):.2f}°{lon_hemi}"
+
+
+def format_temp_c(temp_c: float) -> str:
+    """Format temperature cleanly with sign preservation (avoiding '-0.0°C')."""
+    rounded = round(float(temp_c), 1)
+    if rounded == 0.0:
+        rounded = 0.0
+    sign = "+" if rounded > 0 else ""
+    return f"{sign}{rounded:.1f}°C"
+
+
+def describe_wmo_code(code: int | None) -> dict[str, Any]:
+    """Map an Open-Meteo WMO weather interpretation code to a Chinese label & icon key."""
+    if code is None:
+        return {"code": None, "label_zh": "实测", "icon": "unknown"}
+    label_zh, icon = WMO_WEATHER_CODES.get(code, (f"WMO {code}", "unknown"))
+    return {"code": code, "label_zh": label_zh, "icon": icon}
+
+
+def classify_us_aqi(aqi: int | float) -> dict[str, Any]:
+    """Classify US AQI into official EPA 6-tier Chinese labels and visual severity codes."""
+    val = _parse_finite_float(aqi)
+    if val is None or val < 0:
+        raise ValueError(f"Invalid US AQI value: {aqi!r}")
+    score = int(round(val))
+    if score <= 50:
+        return {"aqi_level": "优", "aqi_code": "good", "aqi_tier": 1}
+    if score <= 100:
+        return {"aqi_level": "良", "aqi_code": "moderate", "aqi_tier": 2}
+    if score <= 150:
+        return {"aqi_level": "轻度污染", "aqi_code": "usg", "aqi_tier": 3}
+    if score <= 200:
+        return {"aqi_level": "中度污染", "aqi_code": "unhealthy", "aqi_tier": 4}
+    if score <= 300:
+        return {"aqi_level": "重度污染", "aqi_code": "very_unhealthy", "aqi_tier": 5}
+    return {"aqi_level": "严重污染", "aqi_code": "hazardous", "aqi_tier": 6}
+
+
+# ---------------------------------------------------------------------------
+# Static City Pool & Chunked POST JSON Builders
+# ---------------------------------------------------------------------------
+
+def load_cities(cities_path: Path = DEFAULT_CITIES_PATH) -> list[dict[str, Any]]:
+    """Load and strictly validate the static global city pool from ``cities.json``."""
+    raw = json.loads(Path(cities_path).read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        items = raw.get("cities")
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ValueError(f"Invalid cities.json root type: {type(raw).__name__}")
+
+    if not isinstance(items, list) or not items:
+        raise ValueError("cities.json must contain a non-empty 'cities' list")
+
+    cities: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for idx, entry in enumerate(items):
+        if not isinstance(entry, dict):
+            raise ValueError(f"City #{idx + 1} must be a JSON object")
+        city_id = _clean_text(entry.get("id"))
+        name_zh = _clean_text(entry.get("name_zh"))
+        country_zh = _clean_text(entry.get("country_zh"))
+        country_code = _clean_text(entry.get("country_code")).upper()
+        continent = _clean_text(entry.get("continent"))
+        region = _clean_text(entry.get("region")) or continent
+        lat = _parse_finite_float(entry.get("latitude"))
+        lon = _parse_finite_float(entry.get("longitude"))
+
+        if not city_id or not name_zh or not country_zh or not continent:
+            raise ValueError(f"City #{idx + 1} missing required metadata fields: {entry!r}")
+        if city_id in seen_ids:
+            raise ValueError(f"Duplicate city id in cities.json: {city_id!r}")
+        if lat is None or lon is None or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+            raise ValueError(f"City {city_id!r} has invalid coordinates: lat={lat!r}, lon={lon!r}")
+
+        seen_ids.add(city_id)
+        geoname_id = _parse_int_code(entry.get("geoname_id"))
+        population = _parse_int_code(entry.get("population"))
+        cities.append(
+            {
+                "id": city_id,
+                "geoname_id": geoname_id,
+                "name_zh": name_zh,
+                "name_en": _clean_text(entry.get("name_en")) or city_id,
+                "country_code": country_code or country_zh,
+                "country_zh": country_zh,
+                "country_en": _clean_text(entry.get("country_en")) or country_zh,
+                "continent": continent,
+                "region": region,
+                "latitude": round(lat, 4),
+                "longitude": round(lon, 4),
+                "population": population,
+                "coords_label": format_coords(lat, lon),
+            }
+        )
+
+    return cities
+
+
+def chunk_cities(
+    cities: list[dict[str, Any]],
+    *,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> list[list[dict[str, Any]]]:
+    """Partition ``cities`` into deterministic batches of at most ``batch_size`` items."""
+    size = int(batch_size)
+    if size <= 0:
+        raise ValueError(f"batch_size must be positive, got {batch_size!r}")
+    if not cities:
+        raise ValueError("City pool cannot be empty when chunking batches")
+    return [cities[i : i + size] for i in range(0, len(cities), size)]
+
+
+def build_weather_post_body(cities: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build Open-Meteo POST JSON body for current temperature & WMO code (avoids HTTP 414)."""
+    if not cities:
+        raise ValueError("City batch cannot be empty")
+    return {
+        "latitude": [round(float(c["latitude"]), 4) for c in cities],
+        "longitude": [round(float(c["longitude"]), 4) for c in cities],
+        "current": list(WEATHER_CURRENT_FIELDS),
+        "timezone": ["UTC"],
+    }
+
+
+def build_air_quality_post_body(cities: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build Open-Meteo POST JSON body for current US AQI & PM2.5 (avoids HTTP 414)."""
+    if not cities:
+        raise ValueError("City batch cannot be empty")
+    return {
+        "latitude": [round(float(c["latitude"]), 4) for c in cities],
+        "longitude": [round(float(c["longitude"]), 4) for c in cities],
+        "current": list(AIR_QUALITY_CURRENT_FIELDS),
+        "timezone": ["UTC"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Open-Meteo Batch Response Normalization
+# ---------------------------------------------------------------------------
+
+def _index_batch_response(
+    payload: Any,
+    expected_count: int,
+    *,
+    source_name: str,
+) -> dict[int, dict[str, Any]]:
+    """Map an Open-Meteo batch JSON response onto city indices ``0..expected_count-1``."""
+    if isinstance(payload, dict):
+        if payload.get("error") is True:
+            reason = _clean_text(payload.get("reason")) or "unknown Open-Meteo API error"
+            raise ValueError(f"{source_name} returned API error: {reason}")
+        if expected_count == 1:
+            items: list[Any] = [payload]
+        else:
+            raise ValueError(
+                f"{source_name} batch response must be a JSON list for {expected_count} cities, "
+                "got dict"
+            )
+    elif isinstance(payload, list):
+        items = payload
+    else:
+        raise ValueError(
+            f"{source_name} batch response must be a JSON list, got {type(payload).__name__}"
+        )
+
+    if len(items) > expected_count:
+        raise ValueError(
+            f"{source_name} returned {len(items)} entries, exceeding city batch size {expected_count}"
+        )
+
+    indexed: dict[int, dict[str, Any]] = {}
+    for pos, entry in enumerate(items):
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("error") is True:
+            continue
+        raw_loc_id = entry.get("location_id")
+        loc_idx = _parse_int_code(raw_loc_id) if raw_loc_id is not None else pos
+        if loc_idx is None or not (0 <= loc_idx < expected_count):
+            continue
+        indexed[loc_idx] = entry
+    return indexed
+
+
+def parse_weather_batch(
+    payload: Any,
+    cities: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Extract per-city temperature (°C) and WMO weather condition from a batch forecast response."""
+    indexed = _index_batch_response(payload, len(cities), source_name="Open-Meteo forecast")
+    results: dict[str, dict[str, Any]] = {}
+
+    for idx, city in enumerate(cities):
+        entry = indexed.get(idx)
+        if not isinstance(entry, dict):
+            continue
+        current = entry.get("current")
+        if not isinstance(current, dict):
+            continue
+
+        temp = _parse_finite_float(current.get("temperature_2m"))
+        if temp is None or not (MIN_TEMP_C <= temp <= MAX_TEMP_C):
+            continue
+
+        temp_rounded = round(temp, 1)
+        if temp_rounded == 0.0:
+            temp_rounded = 0.0
+
+        wmo_code = _parse_int_code(current.get("weather_code"))
+        wmo = describe_wmo_code(wmo_code)
+        obs_time = _clean_text(current.get("time"))
+
+        results[city["id"]] = {
+            "temperature_c": temp_rounded,
+            "temperature_label": format_temp_c(temp_rounded),
+            "weather_code": wmo["code"],
+            "weather_label_zh": wmo["label_zh"],
+            "weather_icon": wmo["icon"],
+            "observed_time_utc": obs_time,
+        }
+    return results
+
+
+def parse_air_quality_batch(
+    payload: Any,
+    cities: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Extract per-city US AQI and PM2.5 (µg/m³) from a batch air-quality response."""
+    indexed = _index_batch_response(payload, len(cities), source_name="Open-Meteo air-quality")
+    results: dict[str, dict[str, Any]] = {}
+
+    for idx, city in enumerate(cities):
+        entry = indexed.get(idx)
+        if not isinstance(entry, dict):
+            continue
+        current = entry.get("current")
+        if not isinstance(current, dict):
+            continue
+
+        raw_aqi = _parse_finite_float(current.get("us_aqi"))
+        if raw_aqi is None or not (MIN_AQI <= raw_aqi <= MAX_AQI):
+            continue
+        aqi_int = int(round(raw_aqi))
+
+        raw_pm25 = _parse_finite_float(current.get("pm2_5"))
+        pm25_val: float | None = None
+        if raw_pm25 is not None and MIN_PM25 <= raw_pm25 <= MAX_PM25:
+            pm25_val = round(raw_pm25, 1)
+
+        grade = classify_us_aqi(aqi_int)
+        obs_time = _clean_text(current.get("time"))
+
+        results[city["id"]] = {
+            "us_aqi": aqi_int,
+            "aqi_label": f"AQI {aqi_int}",
+            "pm2_5": pm25_val,
+            "pm2_5_label": f"{pm25_val:.1f} μg/m³" if pm25_val is not None else "—",
+            **grade,
+            "observed_time_utc": obs_time,
+        }
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Anti-Domination Selection & Fail-Closed Quality Gate
+# ---------------------------------------------------------------------------
+
+def city_country_key(city: dict[str, Any]) -> str:
+    """Return canonical country key for Top-3 per-country anti-domination deduplication."""
+    raw = _clean_text(city.get("country_code")) or _clean_text(city.get("country_zh"))
+    return raw.upper()
+
+
+def select_diverse_top_k(
+    sorted_cities: list[dict[str, Any]],
+    *,
+    limit: int = TOP_LIMIT,
+    max_per_country: int = MAX_TOP_CITIES_PER_COUNTRY,
+) -> list[dict[str, Any]]:
+    """Select Top-K cities from an already-ranked list with at most ``max_per_country`` per country.
+
+    Guarantees distinct countries across Top 3 whenever the input pool spans at
+    least ``limit`` countries; backfills from skipped entries only if the entire
+    pool has fewer than ``limit`` distinct countries (e.g., tiny synthetic tests).
+    """
+    if limit <= 0:
+        return []
+    if max_per_country <= 0:
+        raise ValueError(f"max_per_country must be positive, got {max_per_country!r}")
+
+    chosen: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    country_counts: dict[str, int] = {}
+
+    for city in sorted_cities:
+        key = city_country_key(city)
+        if country_counts.get(key, 0) < max_per_country:
+            chosen.append(city)
+            country_counts[key] = country_counts.get(key, 0) + 1
+            if len(chosen) >= limit:
+                return chosen
+        else:
+            skipped.append(city)
+
+    # Graceful backfill only when total distinct countries in pool < limit
+    for city in skipped:
+        chosen.append(city)
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
+def validate_quality_gate(
+    *,
+    total_cities: int,
+    valid_weather_count: int,
+    valid_aqi_count: int,
+    valid_both_count: int,
+    errors: list[str],
+    min_coverage_ratio: float = MIN_VALID_COVERAGE_RATIO,
+) -> dict[str, Any]:
+    """Fail-closed quality gate requiring >= 80% cities with both valid temperature and US AQI."""
+    if total_cities < TOP_LIMIT:
+        raise RuntimeError(
+            f"Quality gate failed: city pool too small ({total_cities} < {TOP_LIMIT})"
+        )
+
+    weather_coverage = valid_weather_count / total_cities
+    aqi_coverage = valid_aqi_count / total_cities
+    both_coverage = valid_both_count / total_cities
+    min_required_cities = math.ceil(total_cities * min_coverage_ratio - 1e-12)
+    detail = f"; errors={errors}" if errors else ""
+
+    if weather_coverage < min_coverage_ratio or valid_weather_count < TOP_LIMIT:
+        raise RuntimeError(
+            f"Quality gate failed: valid weather temperature coverage "
+            f"{valid_weather_count}/{total_cities} ({weather_coverage:.1%}) "
+            f"is below required {min_coverage_ratio:.0%} ({min_required_cities} cities){detail}"
+        )
+    if aqi_coverage < min_coverage_ratio or valid_aqi_count < TOP_LIMIT:
+        raise RuntimeError(
+            f"Quality gate failed: valid US AQI coverage "
+            f"{valid_aqi_count}/{total_cities} ({aqi_coverage:.1%}) "
+            f"is below required {min_coverage_ratio:.0%} ({min_required_cities} cities){detail}"
+        )
+    if both_coverage < min_coverage_ratio:
+        raise RuntimeError(
+            f"Quality gate failed: cities with BOTH valid temperature & US AQI "
+            f"{valid_both_count}/{total_cities} ({both_coverage:.1%}) "
+            f"is below required {min_coverage_ratio:.0%} ({min_required_cities} cities){detail}"
+        )
+
+    return {
+        "status": "pass",
+        "total_cities": total_cities,
+        "valid_weather_count": valid_weather_count,
+        "valid_aqi_count": valid_aqi_count,
+        "valid_both_count": valid_both_count,
+        "weather_coverage": round(weather_coverage, 4),
+        "aqi_coverage": round(aqi_coverage, 4),
+        "both_coverage": round(both_coverage, 4),
+        "min_required_coverage": min_coverage_ratio,
+        "min_required_cities": min_required_cities,
+    }
+
+
+def _city_temp_entry(
+    city: dict[str, Any],
+    weather: dict[str, Any],
+    aqi: dict[str, Any] | None,
+    *,
+    rank: int,
+) -> dict[str, Any]:
+    return {
+        "rank": rank,
+        "id": city["id"],
+        "geoname_id": city.get("geoname_id"),
+        "name_zh": city["name_zh"],
+        "name_en": city["name_en"],
+        "country_code": city.get("country_code") or city["country_zh"],
+        "country_zh": city["country_zh"],
+        "continent": city["continent"],
+        "region": city["region"],
+        "latitude": city["latitude"],
+        "longitude": city["longitude"],
+        "coords_label": city["coords_label"],
+        "temperature_c": weather["temperature_c"],
+        "temperature_label": weather["temperature_label"],
+        "weather_code": weather["weather_code"],
+        "weather_label_zh": weather["weather_label_zh"],
+        "weather_icon": weather["weather_icon"],
+        "us_aqi": aqi["us_aqi"] if aqi else None,
+        "aqi_level": aqi["aqi_level"] if aqi else None,
+    }
+
+
+def _city_aqi_entry(
+    city: dict[str, Any],
+    aqi: dict[str, Any],
+    weather: dict[str, Any] | None,
+    *,
+    rank: int,
+) -> dict[str, Any]:
+    return {
+        "rank": rank,
+        "id": city["id"],
+        "geoname_id": city.get("geoname_id"),
+        "name_zh": city["name_zh"],
+        "name_en": city["name_en"],
+        "country_code": city.get("country_code") or city["country_zh"],
+        "country_zh": city["country_zh"],
+        "continent": city["continent"],
+        "region": city["region"],
+        "latitude": city["latitude"],
+        "longitude": city["longitude"],
+        "coords_label": city["coords_label"],
+        "us_aqi": aqi["us_aqi"],
+        "aqi_label": aqi["aqi_label"],
+        "pm2_5": aqi["pm2_5"],
+        "pm2_5_label": aqi["pm2_5_label"],
+        "aqi_level": aqi["aqi_level"],
+        "aqi_code": aqi["aqi_code"],
+        "aqi_tier": aqi["aqi_tier"],
+        "temperature_c": weather["temperature_c"] if weather else None,
+        "temperature_label": weather["temperature_label"] if weather else "—",
+    }
+
+
+def _build_daily_headline(
+    hottest_top1: dict[str, Any],
+    coldest_top1: dict[str, Any],
+    cleanest_top1: dict[str, Any],
+    polluted_top1: dict[str, Any],
+    spread_c: float,
+) -> str:
+    return (
+        f"最热 {hottest_top1['name_zh']} {hottest_top1['temperature_label']} · "
+        f"最冷 {coldest_top1['name_zh']} {coldest_top1['temperature_label']} (温差 {spread_c:.1f}°C) · "
+        f"最净 {cleanest_top1['name_zh']} AQI {cleanest_top1['us_aqi']} · "
+        f"最差 {polluted_top1['name_zh']} AQI {polluted_top1['us_aqi']}"
+    )
+
+
+def build_daily_payload(
+    *,
+    cities: list[dict[str, Any]] | None = None,
+    weather_raw: Any = None,
+    air_quality_raw: Any = None,
+    weather_by_id: dict[str, dict[str, Any]] | None = None,
+    aqi_by_id: dict[str, dict[str, Any]] | None = None,
+    weather_error: str | None = None,
+    air_quality_error: str | None = None,
+    extra_errors: list[str] | None = None,
+    batch_meta: dict[str, Any] | None = None,
+    now: datetime | None = None,
+    source_mode: str = "live",
+    min_coverage_ratio: float = MIN_VALID_COVERAGE_RATIO,
+    max_per_country: int = MAX_TOP_CITIES_PER_COUNTRY,
+) -> dict[str, Any]:
+    """Aggregate, anti-domination rank, and quality-gate daily boards from batch API payloads."""
+    city_pool = cities if cities is not None else load_cities()
+    now_utc = _utc_now(now)
+    market_date = now_utc.astimezone(CHANNEL_TZ).date().isoformat()
+    errors: list[str] = list(extra_errors or [])
+
+    if weather_by_id is not None:
+        resolved_weather = dict(weather_by_id)
+    else:
+        resolved_weather = {}
+        if weather_error:
+            errors.append(f"weather: {weather_error}")
+        else:
+            try:
+                resolved_weather = parse_weather_batch(weather_raw, city_pool)
+            except Exception as exc:
+                errors.append(f"weather: {exc}")
+
+    if aqi_by_id is not None:
+        resolved_aqi = dict(aqi_by_id)
+    else:
+        resolved_aqi = {}
+        if air_quality_error:
+            errors.append(f"air_quality: {air_quality_error}")
+        else:
+            try:
+                resolved_aqi = parse_air_quality_batch(air_quality_raw, city_pool)
+            except Exception as exc:
+                errors.append(f"air_quality: {exc}")
+
+    missing_weather_ids = [c["id"] for c in city_pool if c["id"] not in resolved_weather]
+    missing_aqi_ids = [c["id"] for c in city_pool if c["id"] not in resolved_aqi]
+    valid_both_ids = [
+        c["id"] for c in city_pool if c["id"] in resolved_weather and c["id"] in resolved_aqi
+    ]
+
+    if missing_weather_ids and not weather_error:
+        errors.append(
+            f"weather_partial_missing: {len(missing_weather_ids)}/{len(city_pool)} cities "
+            f"({', '.join(missing_weather_ids[:6])}{'...' if len(missing_weather_ids) > 6 else ''})"
+        )
+    if missing_aqi_ids and not air_quality_error:
+        errors.append(
+            f"air_quality_partial_missing: {len(missing_aqi_ids)}/{len(city_pool)} cities "
+            f"({', '.join(missing_aqi_ids[:6])}{'...' if len(missing_aqi_ids) > 6 else ''})"
+        )
+
+    quality_gate = validate_quality_gate(
+        total_cities=len(city_pool),
+        valid_weather_count=len(resolved_weather),
+        valid_aqi_count=len(resolved_aqi),
+        valid_both_count=len(valid_both_ids),
+        errors=errors,
+        min_coverage_ratio=min_coverage_ratio,
+    )
+
+    weather_cities = [c for c in city_pool if c["id"] in resolved_weather]
+    hottest_sorted = sorted(
+        weather_cities,
+        key=lambda c: (-resolved_weather[c["id"]]["temperature_c"], c["id"]),
+    )
+    coldest_sorted = sorted(
+        weather_cities,
+        key=lambda c: (resolved_weather[c["id"]]["temperature_c"], c["id"]),
+    )
+
+    hottest_picked = select_diverse_top_k(
+        hottest_sorted, limit=TOP_LIMIT, max_per_country=max_per_country
+    )
+    coldest_picked = select_diverse_top_k(
+        coldest_sorted, limit=TOP_LIMIT, max_per_country=max_per_country
+    )
+
+    hottest_top3 = [
+        _city_temp_entry(c, resolved_weather[c["id"]], resolved_aqi.get(c["id"]), rank=idx)
+        for idx, c in enumerate(hottest_picked, start=1)
+    ]
+    coldest_top3 = [
+        _city_temp_entry(c, resolved_weather[c["id"]], resolved_aqi.get(c["id"]), rank=idx)
+        for idx, c in enumerate(coldest_picked, start=1)
+    ]
+
+    aqi_cities = [c for c in city_pool if c["id"] in resolved_aqi]
+    cleanest_sorted = sorted(
+        aqi_cities,
+        key=lambda c: (
+            resolved_aqi[c["id"]]["us_aqi"],
+            resolved_aqi[c["id"]]["pm2_5"] if resolved_aqi[c["id"]]["pm2_5"] is not None else 9999.0,
+            c["id"],
+        ),
+    )
+    polluted_sorted = sorted(
+        aqi_cities,
+        key=lambda c: (
+            -resolved_aqi[c["id"]]["us_aqi"],
+            -(resolved_aqi[c["id"]]["pm2_5"] if resolved_aqi[c["id"]]["pm2_5"] is not None else -1.0),
+            c["id"],
+        ),
+    )
+
+    cleanest_picked = select_diverse_top_k(
+        cleanest_sorted, limit=TOP_LIMIT, max_per_country=max_per_country
+    )
+    polluted_picked = select_diverse_top_k(
+        polluted_sorted, limit=TOP_LIMIT, max_per_country=max_per_country
+    )
+
+    cleanest_top3 = [
+        _city_aqi_entry(c, resolved_aqi[c["id"]], resolved_weather.get(c["id"]), rank=idx)
+        for idx, c in enumerate(cleanest_picked, start=1)
+    ]
+    polluted_top3 = [
+        _city_aqi_entry(c, resolved_aqi[c["id"]], resolved_weather.get(c["id"]), rank=idx)
+        for idx, c in enumerate(polluted_picked, start=1)
+    ]
+
+    all_temps = [resolved_weather[c["id"]]["temperature_c"] for c in weather_cities]
+    all_aqis = [resolved_aqi[c["id"]]["us_aqi"] for c in aqi_cities]
+    spread_c = round(hottest_top3[0]["temperature_c"] - coldest_top3[0]["temperature_c"], 1)
+    mean_temp_c = round(sum(all_temps) / len(all_temps), 1)
+    mean_aqi = round(sum(all_aqis) / len(all_aqis), 1)
+    good_aqi_count = sum(1 for v in all_aqis if v <= 50)
+    unhealthy_aqi_count = sum(1 for v in all_aqis if v > 150)
+
+    continents_represented = sorted({c["continent"] for c in city_pool})
+    regions_represented = sorted({c["region"] for c in city_pool})
+    distinct_countries = len({city_country_key(c) for c in city_pool})
+
+    default_chunks = math.ceil(len(city_pool) / DEFAULT_BATCH_SIZE)
+    pool_meta: dict[str, Any] = {
+        "total_cities": len(city_pool),
+        "distinct_countries": distinct_countries,
+        "continents": continents_represented,
+        "regions": regions_represented,
+        "request_method": "POST",
+        "batch_size": DEFAULT_BATCH_SIZE,
+        "weather_batches": default_chunks,
+        "air_quality_batches": default_chunks,
+        "batch_requests": default_chunks * 2,
+        "batch_sleep_seconds": DEFAULT_BATCH_SLEEP_SECONDS,
+        "max_cities_per_country": max_per_country,
+    }
+    if batch_meta:
+        pool_meta.update(batch_meta)
+
+    headline = _build_daily_headline(
+        hottest_top3[0],
+        coldest_top3[0],
+        cleanest_top3[0],
+        polluted_top3[0],
+        spread_c,
+    )
+
+    return {
+        "channel": CHANNEL_SLUG,
+        "channel_name": CHANNEL_NAME,
+        "board_title": BOARD_TITLE,
+        "market_date": market_date,
+        "generated_at": now_utc.isoformat(timespec="seconds"),
+        "source_mode": source_mode,
+        "data_attribution": DATA_ATTRIBUTION,
+        "source_disclaimer": SOURCE_DISCLAIMER,
+        "city_pool": pool_meta,
+        "summary": {
+            "headline": headline,
+            "hottest_city": hottest_top3[0]["name_zh"],
+            "hottest_temp_c": hottest_top3[0]["temperature_c"],
+            "hottest_temp_label": hottest_top3[0]["temperature_label"],
+            "coldest_city": coldest_top3[0]["name_zh"],
+            "coldest_temp_c": coldest_top3[0]["temperature_c"],
+            "coldest_temp_label": coldest_top3[0]["temperature_label"],
+            "temperature_spread_c": spread_c,
+            "mean_temperature_c": mean_temp_c,
+            "cleanest_city": cleanest_top3[0]["name_zh"],
+            "cleanest_aqi": cleanest_top3[0]["us_aqi"],
+            "polluted_city": polluted_top3[0]["name_zh"],
+            "polluted_aqi": polluted_top3[0]["us_aqi"],
+            "polluted_pm2_5": polluted_top3[0]["pm2_5"],
+            "mean_us_aqi": mean_aqi,
+            "good_aqi_count": good_aqi_count,
+            "unhealthy_aqi_count": unhealthy_aqi_count,
+            "max_cities_per_country": max_per_country,
+        },
+        "temperature_extremes": {
+            "hottest_top3": hottest_top3,
+            "coldest_top3": coldest_top3,
+            "spread_c": spread_c,
+            "spread_label": f"{spread_c:.1f}°C",
+            "mean_c": mean_temp_c,
+            "mean_label": format_temp_c(mean_temp_c),
+            "valid_cities": len(resolved_weather),
+        },
+        "air_quality_board": {
+            "cleanest_top3": cleanest_top3,
+            "polluted_top3": polluted_top3,
+            "mean_us_aqi": mean_aqi,
+            "good_count": good_aqi_count,
+            "unhealthy_count": unhealthy_aqi_count,
+            "valid_cities": len(resolved_aqi),
+        },
+        "quality_gate": quality_gate,
+        "errors": errors,
+    }
+
+
+def collect_live_payload(
+    *,
+    cities_path: Path = DEFAULT_CITIES_PATH,
+    now: datetime | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    batch_sleep_seconds: float = DEFAULT_BATCH_SLEEP_SECONDS,
+    timeout: float = DEFAULT_REQUEST_TIMEOUT,
+    poster: Callable[..., Any] = http_utils.post_json,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Fetch Open-Meteo weather & AQI via chunked POST JSON batches with rate-limit sleeps.
+
+    For 500 cities with ``batch_size=125`` and ``batch_sleep_seconds=16.0``:
+    - Sends 4 weather POST JSON batches + 4 air-quality POST JSON batches = 8 calls.
+    - Sleeps 16.0s between consecutive requests so rolling 60-second volume stays
+      strictly <= 500 location-calls (safely below Open-Meteo's 600/min quota).
+    """
+    cities = load_cities(cities_path)
+    batches = chunk_cities(cities, batch_size=batch_size)
+    now_utc = _utc_now(now)
+
+    weather_by_id: dict[str, dict[str, Any]] = {}
+    aqi_by_id: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    request_count = 0
+
+    def _pace_before_request() -> None:
+        nonlocal request_count
+        if request_count > 0 and batch_sleep_seconds > 0:
+            sleep_fn(batch_sleep_seconds)
+        request_count += 1
+
+    # Pass 1: Chunked POST JSON weather batches
+    for idx, batch in enumerate(batches, start=1):
+        _pace_before_request()
+        try:
+            raw = poster(
+                OPEN_METEO_FORECAST_URL,
+                json_body=build_weather_post_body(batch),
+                timeout=timeout,
+                user_agent=GLOBAL_CITIES_USER_AGENT,
+            )
+            weather_by_id.update(parse_weather_batch(raw, batch))
+        except Exception as exc:
+            errors.append(f"weather_batch_{idx}: {exc}")
+
+    # Pass 2: Chunked POST JSON air-quality batches
+    for idx, batch in enumerate(batches, start=1):
+        _pace_before_request()
+        try:
+            raw = poster(
+                OPEN_METEO_AIR_QUALITY_URL,
+                json_body=build_air_quality_post_body(batch),
+                timeout=timeout,
+                user_agent=GLOBAL_CITIES_USER_AGENT,
+            )
+            aqi_by_id.update(parse_air_quality_batch(raw, batch))
+        except Exception as exc:
+            errors.append(f"air_quality_batch_{idx}: {exc}")
+
+    return build_daily_payload(
+        cities=cities,
+        weather_by_id=weather_by_id,
+        aqi_by_id=aqi_by_id,
+        extra_errors=errors,
+        batch_meta={
+            "request_method": "POST",
+            "batch_size": int(batch_size),
+            "weather_batches": len(batches),
+            "air_quality_batches": len(batches),
+            "batch_requests": request_count,
+            "batch_sleep_seconds": float(batch_sleep_seconds),
+        },
+        now=now_utc,
+        source_mode="live",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Deterministic offline synthetic demo fixtures (all 500 cities in batch schema)
+# ---------------------------------------------------------------------------
+
+_DEMO_OVERRIDES_BY_GEONAME: dict[int, tuple[float, int, int, float]] = {
+    # (temperature_2m °C, weather_code, us_aqi, pm2_5 µg/m³)
+    # Include multiple extreme cities in AU/RU/IN to actively demonstrate 1-city-per-country anti-domination!
+    # Hottest extreme candidates (Southern Hemisphere summer & equatorial tropics)
+    2073124: (37.4, 1, 22, 5.2),      # Darwin (AU) -> AU hottest #1
+    2077895: (36.9, 0, 18, 4.1),      # Alice Springs (AU) -> same country AU, filtered by anti-domination!
+    3451190: (35.8, 0, 48, 11.6),     # Rio de Janeiro (BR) -> #2
+    379252: (35.2, 0, 118, 42.3),     # Khartoum (SD) -> #3
+    2147714: (32.6, 0, 19, 4.3),      # Sydney (AU)
+    1880252: (32.4, 80, 42, 10.1),    # Singapore (SG)
+    2332459: (31.9, 2, 128, 46.5),    # Lagos (NG)
+    292223: (26.4, 0, 88, 29.7),      # Dubai (AE)
+    290030: (24.8, 0, 95, 33.1),      # Doha (QA)
+    108410: (22.3, 0, 104, 36.8),     # Riyadh (SA)
+    285787: (21.6, 1, 112, 39.5),     # Kuwait City (KW)
+    3369157: (27.1, 0, 21, 4.8),      # Cape Town (ZA)
+    # Coldest extreme candidates (Northern Hemisphere subarctic winter)
+    2013159: (-42.8, 71, 46, 11.2),   # Yakutsk (RU) -> RU coldest #1
+    1497337: (-38.4, 73, 52, 13.1),   # Norilsk (RU) -> same country RU, filtered by anti-domination!
+    6185377: (-31.6, 1, 14, 3.1),     # Yellowknife (CA) -> #2
+    5861897: (-27.4, 71, 21, 4.9),    # Fairbanks (US) -> #3
+    2028462: (-25.1, 2, 174, 99.6),   # Ulaanbaatar (MN)
+    2037013: (-20.4, 0, 86, 28.9),    # Harbin (CN)
+    5879400: (-14.6, 73, 17, 3.9),    # Anchorage (US)
+    6167865: (-6.4, 2, 24, 5.7),      # Toronto (CA)
+    3413829: (-2.8, 2, 6, 1.4),       # Reykjavik (IS) -> Cleanest #1
+    1816670: (-3.6, 0, 68, 20.4),     # Beijing (CN)
+    5128581: (1.4, 2, 33, 7.9),       # New York (US)
+    2657896: (0.8, 3, 11, 2.5),       # Zurich (CH) -> Cleanest #3
+    1850147: (7.8, 0, 29, 6.9),       # Tokyo (JP)
+    1796236: (6.9, 2, 72, 22.0),      # Shanghai (CN)
+    # Cleanest & worst AQI benchmarks
+    3833367: (9.4, 2, 8, 1.8),        # Ushuaia (AR) -> Cleanest #2
+    2193733: (22.6, 1, 12, 2.7),      # Auckland (NZ)
+    1261481: (14.2, 45, 292, 241.6),  # New Delhi (IN) -> Polluted #1
+    1172451: (13.6, 45, 254, 204.2),  # Lahore (PK) -> Polluted #2
+    1185241: (20.4, 45, 218, 168.0),  # Dhaka (BD) -> Polluted #3
+    360630: (18.9, 1, 152, 58.2),     # Cairo (EG)
+    1280737: (-1.2, 0, 25, 6.0),      # Lhasa (CN)
+}
+
+
+def demo_raw_sources(
+    cities: list[dict[str, Any]] | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Build realistic offline batch responses matching Open-Meteo's JSON schema for all cities."""
+    city_pool = cities if cities is not None else load_cities()
+    now_utc = _utc_now(now)
+    obs_iso = now_utc.strftime("%Y-%m-%dT%H:00")
+
+    weather_raw: list[dict[str, Any]] = []
+    air_quality_raw: list[dict[str, Any]] = []
+
+    for idx, city in enumerate(city_pool):
+        gid = city.get("geoname_id")
+        override = _DEMO_OVERRIDES_BY_GEONAME.get(gid) if gid is not None else None
+        if override is not None:
+            temp_c, wmo_code, us_aqi, pm25 = override
+        else:
+            # Deterministic latitude-based seasonal baseline for late December, bounded away from anchor poles
+            lat = city["latitude"]
+            base_temp = 24.5 - 0.56 * max(0.0, lat) + 0.12 * min(0.0, lat)
+            temp_c = round(max(-19.5, min(33.2, base_temp + ((idx % 9) - 4) * 0.8)), 1)
+            wmo_code = (0, 1, 2, 3, 61)[idx % 5]
+            us_aqi = 22 + ((idx * 19) % 118)
+            pm25 = round(max(4.5, us_aqi * 0.30), 1)
+
+        w_entry: dict[str, Any] = {
+            "latitude": city["latitude"],
+            "longitude": city["longitude"],
+            "timezone": "GMT",
+            "timezone_abbreviation": "GMT",
+            "current_units": {
+                "time": "iso8601",
+                "interval": "seconds",
+                "temperature_2m": "°C",
+                "weather_code": "wmo code",
+            },
+            "current": {
+                "time": obs_iso,
+                "interval": 900,
+                "temperature_2m": temp_c,
+                "weather_code": wmo_code,
+            },
+        }
+        aq_entry: dict[str, Any] = {
+            "latitude": city["latitude"],
+            "longitude": city["longitude"],
+            "timezone": "GMT",
+            "timezone_abbreviation": "GMT",
+            "current_units": {
+                "time": "iso8601",
+                "interval": "seconds",
+                "us_aqi": "USAQI",
+                "pm2_5": "μg/m³",
+            },
+            "current": {
+                "time": obs_iso,
+                "interval": 3600,
+                "us_aqi": us_aqi,
+                "pm2_5": pm25,
+            },
+        }
+        if idx > 0:
+            w_entry["location_id"] = idx
+            aq_entry["location_id"] = idx
+
+        weather_raw.append(w_entry)
+        air_quality_raw.append(aq_entry)
+
+    return {
+        "cities": city_pool,
+        "weather_raw": weather_raw,
+        "air_quality_raw": air_quality_raw,
+    }
+
+
+def write_payload(payload: dict[str, Any], output_path: Path = DEFAULT_OUTPUT_PATH) -> Path:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return output_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Fetch global city temperature & AQI extremes for global-cities (全球城市档案)."
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Use deterministic offline batch fixtures instead of calling Open-Meteo.",
+    )
+    parser.add_argument(
+        "--cities",
+        default=str(DEFAULT_CITIES_PATH),
+        help="Path to static cities.json city pool.",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=DEFAULT_BATCH_SIZE,
+        help=f"Cities per Open-Meteo POST JSON batch (default: {DEFAULT_BATCH_SIZE}).",
+    )
+    parser.add_argument(
+        "--batch-sleep",
+        type=float,
+        default=DEFAULT_BATCH_SLEEP_SECONDS,
+        help=f"Sleep seconds between consecutive batches to stay under 600/min quota (default: {DEFAULT_BATCH_SLEEP_SECONDS}).",
+    )
+    parser.add_argument(
+        "--output",
+        default=str(DEFAULT_OUTPUT_PATH),
+        help="Output path for latest_data.json.",
+    )
+    args = parser.parse_args(argv)
+
+    now_utc = _utc_now()
+    cities_path = Path(args.cities)
+    if args.demo:
+        cities = load_cities(cities_path)
+        fixtures = demo_raw_sources(cities, now=now_utc)
+        payload = build_daily_payload(
+            **fixtures,
+            now=now_utc,
+            source_mode="demo",
+        )
+    else:
+        payload = collect_live_payload(
+            cities_path=cities_path,
+            now=now_utc,
+            batch_size=args.batch_size,
+            batch_sleep_seconds=args.batch_sleep,
+        )
+
+    output_path = write_payload(payload, Path(args.output))
+    print(
+        json.dumps(
+            {
+                "output": str(output_path),
+                "channel": payload["channel"],
+                "market_date": payload["market_date"],
+                "source_mode": payload["source_mode"],
+                "data_attribution": payload["data_attribution"],
+                "city_pool": payload["city_pool"],
+                "headline": payload["summary"]["headline"],
+                "quality_gate": payload["quality_gate"],
+                "errors": payload["errors"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

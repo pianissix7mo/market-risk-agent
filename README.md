@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 6 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 7 个频道，底座已加固支持平滑扩展至 9 个频道）。
 
 ## 仓库结构
 
@@ -61,6 +61,14 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  global-cities/                 # 频道 7：全球城市档案 · 今日全球城市极温 & 空气质量红黑榜（500 城 POST JSON 分批限流 16 秒 Short）
+    build_cities.py
+    cities.json
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -70,7 +78,8 @@ channels/
   anime-atlas.yml                # Anime Lore Atlas Studio 工作流（独立 Environment anime-atlas，由 publish-all.yml 每日触发）
   space-archive.yml              # 宇宙档案工作流（独立 Environment space-archive，由 publish-all.yml 每日触发）
   world-anomalies.yml            # 世界异常档案工作流（独立 Environment world-anomalies，由 publish-all.yml 每日触发）
-  validate.yml                   # shared、market-risk、tech-pol-odds、anime-atlas、space-archive 与 world-anomalies 的 PR/push 离线校验与契约测试
+  global-cities.yml              # 全球城市档案工作流（独立 Environment global-cities，由 publish-all.yml 每日触发）
+  validate.yml                   # shared 与各频道的 PR/push 离线校验与契约测试
 ```
 
 ---
@@ -84,9 +93,9 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）与 `world-anomalies.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml` 与 `world-anomalies.yml`；
-  - 各频道独立运行、互不影响；未来接入第 7–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）、`world-anomalies.yml`（`demo=false`）与 `global-cities.yml`（`demo=false`）；
+  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml` 与 `global-cities.yml`；
+  - 各频道独立运行、互不影响；未来接入第 8–9 个频道只需在 `publish-all.yml` 追加一行派发即可。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -166,7 +175,23 @@ channels/
 
 ---
 
-## 如何新增第 7–9 个频道与一键绑定 YouTube
+## 频道 7：全球城市档案（Global Cities · 今日全球城市极温 & 空气质量红黑榜）
+
+位于 `channels/global-cities/`，通过可复现脚本 `build_cities.py` 从开源 **GeoNames (`cities15000`) + Wikidata (`zh-CN`)** 筛选生成覆盖全球 **186 个国家/地区、7 大区域（亚洲/欧洲/北美/非洲/南美/中东/大洋洲）的 500 座代表城市**（`cities.json`，空间去重 ≥ 45km），每日通过 **Open-Meteo POST JSON 分批限流查询**，生成 16 秒现代杂志地理图鉴风（昼夜深蓝渐变 + 冰蓝/烈焰橙极温条 + 翠绿/警报紫 AQI 指示灯）9:16 中文 Short：
+
+- **POST JSON 分批 + 限流防超配额（彻底规避 HTTP 414 与 600/min 限流）**：
+  - 默认每批 `125` 城（500 城共 4 批气象 + 4 批空气质量 = 8 次 `POST` JSON 请求），请求体传入数组型 `latitude` / `longitude` / `current` / `timezone: ["UTC"]`；
+  - 批次之间自动间隔 `16s` 休眠，保证任意 60 秒滑动窗口内不超过 `500` 个坐标点调用（严格低于 Open-Meteo 免费版 `600 calls/min` 上限）。
+- **双分区榜单 + Top 3 同国防霸榜**：
+  - **极温两极榜**：今日最热 Top 3 城市 vs 今日最冷 Top 3 城市（°C 与全球最大温差）；
+  - **呼吸红黑榜**：今日空气最纯净 Top 3（US AQI 最低）vs 空气最差 Top 3（US AQI 最高 + PM2.5）；
+  - **防霸榜规则**：每个 Top 3 榜单中同一国家最多上榜 1 座城市，最大化「全球感」。
+- **质量闸门（fail-closed）**：至少 80% 城市（≥ 400/500）同时返回有效温度与有效 US AQI 数据才允许发布；部分城市缺失时自动跳过并记录 `errors`。
+- **CC BY 4.0 合规与音频回退**：画面底部与视频简介均明确标注 `Data: Open-Meteo (CC BY 4.0)`；`.github/workflows/global-cities.yml` 绑定 GitHub Environment `global-cities` 与独立 `concurrency.group`（`global-cities-short`），由 `publish-all.yml` 每日派发；音频优先加载 `shared/assets/audio/global_cities_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
+
+---
+
+## 如何新增第 8–9 个频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
@@ -257,4 +282,20 @@ PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/fetch_da
 PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/generate_short.py \
   --input channels/world-anomalies/output/latest_data.json \
   --output-dir channels/world-anomalies/output/media
+```
+
+### 全球城市档案（Global Cities）频道（离线单测 / Demo / 真实抓取）
+
+```bash
+python -m pip install -r channels/global-cities/requirements.txt
+PYTHONPATH=".:channels/global-cities" python -m unittest discover -s channels/global-cities/tests -v
+
+# （可选）从开源 GeoNames cities15000 + Wikidata 重新生成 500 城 cities.json
+PYTHONPATH=".:channels/global-cities" python channels/global-cities/build_cities.py
+
+# 离线 Demo 或真实 Open-Meteo 500 城 POST JSON 分批限流抓取并渲染 16 秒 Short
+PYTHONPATH=".:channels/global-cities" python channels/global-cities/fetch_data.py --demo
+PYTHONPATH=".:channels/global-cities" python channels/global-cities/generate_short.py \
+  --input channels/global-cities/output/latest_data.json \
+  --output-dir channels/global-cities/output/media
 ```

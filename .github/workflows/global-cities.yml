@@ -1,0 +1,215 @@
+name: Daily Global Cities Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "Use synthetic offline Open-Meteo batch fixture and skip YouTube upload"
+        type: boolean
+        required: false
+        default: false
+      skip_if_delivered:
+        description: "Skip if Global Cities Short was already confirmed in upload-state for today"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: global-cities-short
+  cancel-in-progress: false
+
+jobs:
+  generate-short:
+    environment: global-cities
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: channels/global-cities/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r channels/global-cities/requirements.txt
+
+      - name: Add Monorepo paths to PYTHONPATH
+        run: echo "PYTHONPATH=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/channels/global-cities" >> "$GITHUB_ENV"
+
+      - name: Validate Python sources
+        run: |
+          python -m py_compile \
+            shared/state_sync.py \
+            shared/http_utils.py \
+            shared/video_utils.py \
+            shared/youtube_upload.py \
+            channels/global-cities/build_cities.py \
+            channels/global-cities/fetch_data.py \
+            channels/global-cities/generate_short.py
+
+      - name: Fetch 500-city weather & AQI telemetry (chunked Open-Meteo POST JSON)
+        env:
+          DEMO_MODE: ${{ inputs.demo }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$DEMO_MODE" = "true" ]; then
+            python -u channels/global-cities/fetch_data.py --demo
+          else
+            python -u channels/global-cities/fetch_data.py
+          fi
+
+      - name: Validate latest_data.json and quality gate
+        run: |
+          python -m json.tool channels/global-cities/output/latest_data.json > /dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("channels/global-cities/output/latest_data.json").read_text(encoding="utf-8"))
+          assert data.get("channel") == "global-cities", data
+          assert data.get("market_date"), data
+          assert "Data: Open-Meteo (CC BY 4.0)" in str(data.get("data_attribution") or ""), data
+          gate = data.get("quality_gate") or {}
+          assert gate.get("status") == "pass", gate
+          assert int(gate.get("total_cities", 0)) >= 250, gate
+          assert float(gate.get("both_coverage", 0.0)) >= 0.80, gate
+          temp = data.get("temperature_extremes") or {}
+          air = data.get("air_quality_board") or {}
+          for name, board in (
+              ("hottest_top3", temp.get("hottest_top3") or []),
+              ("coldest_top3", temp.get("coldest_top3") or []),
+              ("cleanest_top3", air.get("cleanest_top3") or []),
+              ("polluted_top3", air.get("polluted_top3") or []),
+          ):
+              assert len(board) == 3, (name, board)
+              countries = [c.get("country_code") or c.get("country_zh") for c in board]
+              assert len(set(countries)) == 3, f"{name} violated 1-city-per-country rule: {countries}"
+          print(
+              f"Validated global-cities JSON (coverage={gate['valid_both_count']}/{gate['total_cities']} "
+              f"{gate['both_coverage']:.1%}, hot={temp['hottest_top3'][0]['name_zh']} {temp['hottest_top3'][0]['temperature_label']}, "
+              f"cold={temp['coldest_top3'][0]['name_zh']} {temp['coldest_top3'][0]['temperature_label']}, gate=pass)."
+          )
+          PY
+
+      - name: Check upload ledger for market_date
+        id: upload-check
+        if: inputs.demo != true
+        env:
+          UPLOAD_STATE_CHANNEL: global-cities
+          YOUTUBE_CHANNEL_KEY: global-cities
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          summary="$(python shared/youtube_upload.py --check-only --channel global-cities --data-path channels/global-cities/output/latest_data.json)"
+          echo "Upload ledger check: $summary"
+          status="$(python - "$summary" <<'PY'
+          import json, sys
+          print(json.loads(sys.argv[1])["status"])
+          PY
+          )"
+          if [ "$status" = "confirmed" ] && [ "$SKIP_IF_DELIVERED" = "true" ]; then
+            echo "Market date already confirmed in upload-state; skipping redundant render and upload."
+            echo "already_delivered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_delivered=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ensure system media tools
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        shell: bash
+        run: |
+          packages=()
+          command -v ffmpeg >/dev/null 2>&1 || packages+=(ffmpeg)
+          if ! command -v fc-list >/dev/null 2>&1 || ! fc-list | grep -qi "Noto Sans CJK"; then
+            packages+=(fonts-noto-cjk)
+          fi
+          if (( ${#packages[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          else
+            echo "ffmpeg and Noto CJK fonts already available; skipping apt install."
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            python -m playwright install --with-deps chromium
+          fi
+
+      - name: Render cards, metadata, and 16-second Short
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        run: |
+          rm -rf channels/global-cities/output/media
+          mkdir -p channels/global-cities/output/media
+          python -u channels/global-cities/generate_short.py \
+            --input channels/global-cities/output/latest_data.json \
+            --output-dir channels/global-cities/output/media
+          test -s channels/global-cities/output/media/title_description.txt
+          grep -Fq "Data: Open-Meteo (CC BY 4.0)" channels/global-cities/output/media/title_description.txt
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: global-cities-failure-debug-${{ github.run_id }}
+          path: channels/global-cities/output/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload rendered media artifact
+        if: steps.upload-check.outputs.already_delivered != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: global-cities-media-${{ github.run_number }}
+          path: |
+            channels/global-cities/output/latest_data.json
+            channels/global-cities/output/media/*.png
+            channels/global-cities/output/media/*.mp4
+            channels/global-cities/output/media/title_description.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Short to YouTube
+        if: inputs.demo != true && steps.upload-check.outputs.already_delivered != 'true'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.GLOBAL_CITIES_REFRESH_TOKEN || secrets.YOUTUBE_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.EXPECTED_YOUTUBE_CHANNEL_ID || vars.GLOBAL_CITIES_CHANNEL_ID || '' }}
+          YOUTUBE_PRIVACY_STATUS: public
+          UPLOAD_STATE_CHANNEL: global-cities
+          YOUTUBE_CHANNEL_KEY: global-cities
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
+            echo "::error::Missing EXPECTED_YOUTUBE_CHANNEL_ID. Configure vars.EXPECTED_YOUTUBE_CHANNEL_ID inside GitHub Environment 'global-cities' (or vars.GLOBAL_CITIES_CHANNEL_ID) to prevent cross-channel uploads."
+            exit 1
+          fi
+          python -u shared/youtube_upload.py \
+            --channel global-cities \
+            --data-path channels/global-cities/output/latest_data.json \
+            --media-dir channels/global-cities/output/media \
+            --receipt-path channels/global-cities/output/upload_receipt.json \
+            --video-glob "Global Cities *.mp4" \
+            --category-id "28" \
+            --tags "Shorts,全球城市档案,全球气温,空气质量,AQI,PM2.5,极温榜,城市图鉴,Open-Meteo"
