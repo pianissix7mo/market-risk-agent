@@ -12,6 +12,7 @@ on:
       - "channels/world-anomalies/**"
       - "channels/global-cities/**"
       - "channels/daily-book/**"
+      - "channels/health-planet/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
@@ -20,6 +21,7 @@ on:
       - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/global-cities.yml"
       - ".github/workflows/daily-book.yml"
+      - ".github/workflows/health-planet.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
   push:
@@ -33,6 +35,7 @@ on:
       - "channels/world-anomalies/**"
       - "channels/global-cities/**"
       - "channels/daily-book/**"
+      - "channels/health-planet/**"
       - ".github/workflows/daily-risk.yml"
       - ".github/workflows/daily-risk-morning-recovery.yml"
       - ".github/workflows/tech-pol-odds.yml"
@@ -41,6 +44,7 @@ on:
       - ".github/workflows/world-anomalies.yml"
       - ".github/workflows/global-cities.yml"
       - ".github/workflows/daily-book.yml"
+      - ".github/workflows/health-planet.yml"
       - ".github/workflows/publish-all.yml"
       - ".github/workflows/validate.yml"
 
@@ -87,7 +91,9 @@ jobs:
             channels/global-cities/fetch_data.py \
             channels/global-cities/generate_short.py \
             channels/daily-book/fetch_data.py \
-            channels/daily-book/generate_short.py
+            channels/daily-book/generate_short.py \
+            channels/health-planet/fetch_data.py \
+            channels/health-planet/generate_short.py
 
       - name: Ensure ffmpeg for offline media tests
         run: |
@@ -114,6 +120,8 @@ jobs:
             python -m unittest discover -s channels/global-cities/tests -v
           PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/daily-book" \
             python -m unittest discover -s channels/daily-book/tests -v
+          PYTHONPATH="${{ github.workspace }}:${{ github.workspace }}/channels/health-planet" \
+            python -m unittest discover -s channels/health-planet/tests -v
 
       - name: Run lightweight upstream invariants
         env:

@@ -1,0 +1,620 @@
+{
+  "schema_version": 1,
+  "source_name": "USDA FoodData Central",
+  "source_dataset": "SR Legacy",
+  "verified_api": "https://api.nal.usda.gov/fdc/v1/foods",
+  "topics": [
+    {
+      "topic_id": "usda:protein_everyday",
+      "category_zh": "高蛋白榜",
+      "title_zh": "每 100g 日常高蛋白食物 Top 5",
+      "subtitle_zh": "减脂增肌常见优质蛋白实测对比",
+      "nutrient_number": "203",
+      "nutrient_id": 1003,
+      "nutrient_name_zh": "蛋白质",
+      "unit": "g",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "熟鸡胸肉与虾仁在保持低脂肪的同时提供高密度优质蛋白；水煮蛋胜在氨基酸谱均衡且便携。",
+      "reference_note_zh": "参考：健康成年人每日蛋白质基础需求约 0.8–1.2 g/kg 体重",
+      "items": [
+        {
+          "fdc_id": 171477,
+          "name_zh": "熟鸡胸肉",
+          "name_en": "Chicken, broilers or fryers, breast, meat only, cooked, roasted",
+          "value": 31.0,
+          "note_zh": "165 kcal · 脂肪 3.6g"
+        },
+        {
+          "fdc_id": 175180,
+          "name_zh": "熟虾仁",
+          "name_en": "Crustaceans, shrimp, cooked",
+          "value": 24.0,
+          "note_zh": "99 kcal · 脂肪 0.3g"
+        },
+        {
+          "fdc_id": 175167,
+          "name_zh": "大西洋三文鱼",
+          "name_en": "Fish, salmon, Atlantic, farmed, raw",
+          "value": 20.4,
+          "note_zh": "208 kcal · 富含不饱和脂肪"
+        },
+        {
+          "fdc_id": 171955,
+          "name_zh": "大西洋鳕鱼",
+          "name_en": "Fish, cod, Atlantic, raw",
+          "value": 17.8,
+          "note_zh": "82 kcal · 低脂海鱼"
+        },
+        {
+          "fdc_id": 173424,
+          "name_zh": "水煮鸡蛋",
+          "name_en": "Egg, whole, cooked, hard-boiled",
+          "value": 12.6,
+          "note_zh": "155 kcal · 优质完全蛋白"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:potassium_produce",
+      "category_zh": "补钾榜",
+      "title_zh": "每 100g 日常蔬果补钾 Top 5",
+      "subtitle_zh": "香蕉竟然只排第 5？这些常见蔬果钾更高",
+      "nutrient_number": "306",
+      "nutrient_id": 1092,
+      "nutrient_name_zh": "钾",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "深绿叶菜、牛油果、带皮烤红薯与毛豆的单位钾含量均高于香蕉，且同时富含膳食纤维。",
+      "reference_note_zh": "WHO 建议成年人每日钾摄入量至少达到 3,510 mg",
+      "items": [
+        {
+          "fdc_id": 168462,
+          "name_zh": "生菠菜",
+          "name_en": "Spinach, raw",
+          "value": 558.0,
+          "note_zh": "23 kcal · 钾热量比极高"
+        },
+        {
+          "fdc_id": 171705,
+          "name_zh": "牛油果",
+          "name_en": "Avocados, raw, all commercial varieties",
+          "value": 485.0,
+          "note_zh": "膳食纤维 6.7g · 单不饱和脂肪"
+        },
+        {
+          "fdc_id": 168483,
+          "name_zh": "烤红薯",
+          "name_en": "Sweet potato, cooked, baked in skin, flesh, without salt",
+          "value": 475.0,
+          "note_zh": "90 kcal · 碳水温和"
+        },
+        {
+          "fdc_id": 168411,
+          "name_zh": "熟毛豆",
+          "name_en": "Edamame, frozen, prepared",
+          "value": 436.0,
+          "note_zh": "蛋白质 11.9g · 纤维 5.2g"
+        },
+        {
+          "fdc_id": 173944,
+          "name_zh": "香蕉",
+          "name_en": "Bananas, raw",
+          "value": 358.0,
+          "note_zh": "89 kcal · 便携常见补钾果"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:fiber_champions",
+      "category_zh": "膳食纤维榜",
+      "title_zh": "每 100g 膳食纤维 Top 5",
+      "subtitle_zh": "种子、坚果与全谷豆类的肠道友好榜",
+      "nutrient_number": "291",
+      "nutrient_id": 1079,
+      "nutrient_name_zh": "膳食纤维",
+      "unit": "g",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "奇亚籽每 100g 含 34.4g 膳食纤维（日常单次建议 10–15g 并足量饮水），燕麦与豆类更适合作为主食主力。",
+      "reference_note_zh": "参考：成年人每日建议摄入 25–30g 膳食纤维",
+      "items": [
+        {
+          "fdc_id": 170554,
+          "name_zh": "干奇亚籽",
+          "name_en": "Seeds, chia seeds, dried",
+          "value": 34.4,
+          "note_zh": "遇水膨胀 · 建议少量泡水"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 12.5,
+          "note_zh": "蛋白质 21.2g · 镁 270mg"
+        },
+        {
+          "fdc_id": 169705,
+          "name_zh": "干燕麦",
+          "name_en": "Oats",
+          "value": 10.6,
+          "note_zh": "富含 β-葡聚糖可溶纤维"
+        },
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 9.3,
+          "note_zh": "蛋白质 36.5g · 钾 1800mg"
+        },
+        {
+          "fdc_id": 173735,
+          "name_zh": "熟黑豆",
+          "name_en": "Beans, black, mature seeds, cooked, boiled, without salt",
+          "value": 8.7,
+          "note_zh": "132 kcal · 熟重直接食用"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:hidden_sugar_top5",
+      "category_zh": "隐形含糖榜",
+      "title_zh": "每 100g 隐形含糖量 Top 5",
+      "subtitle_zh": "果干与调味酱的含糖量，远超新鲜水果",
+      "nutrient_number": "269",
+      "nutrient_id": 2000,
+      "nutrient_name_zh": "总含糖量",
+      "unit": "g",
+      "per_label": "每 100g",
+      "is_caution_metric": true,
+      "takeaway_zh": "脱水浓缩的葡萄干与常见烧烤酱、番茄酱含糖密度极高；控糖时建议优先查看配料表与营养成分表。",
+      "reference_note_zh": "WHO 建议成年人每日游离糖控制在 25–50g 以内",
+      "items": [
+        {
+          "fdc_id": 168164,
+          "name_zh": "无籽葡萄干",
+          "name_en": "Raisins, golden, seedless",
+          "value": 65.7,
+          "note_zh": "脱水浓缩 · 约 301 kcal"
+        },
+        {
+          "fdc_id": 174523,
+          "name_zh": "烧烤酱",
+          "name_en": "Sauce, barbecue",
+          "value": 33.2,
+          "note_zh": "同时含钠 1030mg · 易忽略"
+        },
+        {
+          "fdc_id": 168556,
+          "name_zh": "番茄酱",
+          "name_en": "Catsup",
+          "value": 21.3,
+          "note_zh": "咸口调味里的隐形糖大户"
+        },
+        {
+          "fdc_id": 173944,
+          "name_zh": "香蕉",
+          "name_en": "Bananas, raw",
+          "value": 12.2,
+          "note_zh": "天然果糖伴随纤维 2.6g"
+        },
+        {
+          "fdc_id": 168153,
+          "name_zh": "绿奇异果",
+          "name_en": "Kiwifruit, green, raw",
+          "value": 9.0,
+          "note_zh": "同时含维 C 92.7mg"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:plant_protein_top5",
+      "category_zh": "植物蛋白榜",
+      "title_zh": "每 100g 植物蛋白 Top 5",
+      "subtitle_zh": "豆类与种籽的硬核蛋白密度排行",
+      "nutrient_number": "203",
+      "nutrient_id": 1003,
+      "nutrient_name_zh": "蛋白质",
+      "unit": "g",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "干黄豆与南瓜籽仁每 100g 蛋白均超 30g；干重食材热量较高，搭配谷物或熟豆食用更利于氨基酸互补。",
+      "reference_note_zh": "提示：坚果种籽建议每日控制在 10–25g 左右",
+      "items": [
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 36.5,
+          "note_zh": "优质大豆完全蛋白"
+        },
+        {
+          "fdc_id": 170556,
+          "name_zh": "南瓜籽仁",
+          "name_en": "Seeds, pumpkin and squash seed kernels, dried",
+          "value": 30.2,
+          "note_zh": "镁 592mg · 铁 8.8mg"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 21.2,
+          "note_zh": "纤维 12.5g · 钙 269mg"
+        },
+        {
+          "fdc_id": 170554,
+          "name_zh": "干奇亚籽",
+          "name_en": "Seeds, chia seeds, dried",
+          "value": 16.5,
+          "note_zh": "纤维 34.4g · 钙 631mg"
+        },
+        {
+          "fdc_id": 168411,
+          "name_zh": "熟毛豆",
+          "name_en": "Edamame, frozen, prepared",
+          "value": 11.9,
+          "note_zh": "121 kcal · 低热量熟豆"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:vitamin_c_top5",
+      "category_zh": "维 C 榜",
+      "title_zh": "每 100g 天然维生素 C Top 5",
+      "subtitle_zh": "红甜椒与西兰花的维 C 含量竟不输水果",
+      "nutrient_number": "401",
+      "nutrient_id": 1162,
+      "nutrient_name_zh": "维生素 C",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "红甜椒每 100g 维 C 高达 128 mg，仅半个即可接近成年人全天推荐摄入量；快炒或凉拌更能减少水溶性维 C 流失。",
+      "reference_note_zh": "参考：成年人每日维生素 C 推荐摄入量约 75–100 mg",
+      "items": [
+        {
+          "fdc_id": 170108,
+          "name_zh": "红甜椒",
+          "name_en": "Peppers, sweet, red, raw",
+          "value": 128.0,
+          "note_zh": "26 kcal · 低糖高维 C"
+        },
+        {
+          "fdc_id": 168153,
+          "name_zh": "绿奇异果",
+          "name_en": "Kiwifruit, green, raw",
+          "value": 92.7,
+          "note_zh": "61 kcal · 生食保留率高"
+        },
+        {
+          "fdc_id": 170379,
+          "name_zh": "生西兰花",
+          "name_en": "Broccoli, raw",
+          "value": 89.2,
+          "note_zh": "34 kcal · 建议快蒸或焯烫"
+        },
+        {
+          "fdc_id": 168462,
+          "name_zh": "生菠菜",
+          "name_en": "Spinach, raw",
+          "value": 28.1,
+          "note_zh": "23 kcal · 钾 558mg"
+        },
+        {
+          "fdc_id": 168483,
+          "name_zh": "烤红薯",
+          "name_en": "Sweet potato, cooked, baked in skin, flesh, without salt",
+          "value": 19.6,
+          "note_zh": "90 kcal · 主食中维 C 亮眼"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:calcium_top5",
+      "category_zh": "高钙榜",
+      "title_zh": "每 100g 高钙食物 Top 5",
+      "subtitle_zh": "除了喝牛奶，还有这些官方高钙选项",
+      "nutrient_number": "301",
+      "nutrient_id": 1087,
+      "nutrient_name_zh": "钙",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "硫酸钙点卤的老豆腐每 100g 含钙 201 mg 且热量低，是乳糖不耐人群非常实用的日常补钙来源。",
+      "reference_note_zh": "参考：成年人每日钙推荐摄入量约 800–1,000 mg",
+      "items": [
+        {
+          "fdc_id": 170554,
+          "name_zh": "干奇亚籽",
+          "name_en": "Seeds, chia seeds, dried",
+          "value": 631.0,
+          "note_zh": "植物种籽高钙冠军"
+        },
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 277.0,
+          "note_zh": "豆制品钙源基础"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 269.0,
+          "note_zh": "坚果中的高钙代表"
+        },
+        {
+          "fdc_id": 172448,
+          "name_zh": "北豆腐（老豆腐）",
+          "name_en": "Tofu, firm, prepared with calcium sulfate and magnesium chloride",
+          "value": 201.0,
+          "note_zh": "78 kcal · 钙质易消化"
+        },
+        {
+          "fdc_id": 170903,
+          "name_zh": "无糖希腊酸奶",
+          "name_en": "Yogurt, Greek, plain, lowfat",
+          "value": 115.0,
+          "note_zh": "73 kcal · 蛋白 10g"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:magnesium_top5",
+      "category_zh": "补镁榜",
+      "title_zh": "每 100g 补镁食物 Top 5",
+      "subtitle_zh": "神经肌肉与能量代谢必需的矿物质榜",
+      "nutrient_number": "304",
+      "nutrient_id": 1090,
+      "nutrient_name_zh": "镁",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "仅需一小把（约 25g）南瓜籽仁即可提供近 150 mg 镁，搭配全谷物燕麦与深绿叶菜更易满足每日需求。",
+      "reference_note_zh": "参考：成年人每日镁推荐摄入量约 310–420 mg",
+      "items": [
+        {
+          "fdc_id": 170556,
+          "name_zh": "南瓜籽仁",
+          "name_en": "Seeds, pumpkin and squash seed kernels, dried",
+          "value": 592.0,
+          "note_zh": "公认的天然补镁王"
+        },
+        {
+          "fdc_id": 170554,
+          "name_zh": "干奇亚籽",
+          "name_en": "Seeds, chia seeds, dried",
+          "value": 335.0,
+          "note_zh": "同时含纤维 34.4g"
+        },
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 280.0,
+          "note_zh": "高蛋白高镁豆类"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 270.0,
+          "note_zh": "便携坚果加餐选项"
+        },
+        {
+          "fdc_id": 169705,
+          "name_zh": "干燕麦",
+          "name_en": "Oats",
+          "value": 177.0,
+          "note_zh": "全谷主食稳定镁源"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:iron_plant_top5",
+      "category_zh": "高铁榜",
+      "title_zh": "每 100g 植物含铁量 Top 5",
+      "subtitle_zh": "豆类与种籽的非血红素铁含量排行",
+      "nutrient_number": "303",
+      "nutrient_id": 1089,
+      "nutrient_name_zh": "铁",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "植物性铁属于非血红素铁，与红甜椒、奇异果等富含维生素 C 的食材同餐搭配，可显著提升吸收率。",
+      "reference_note_zh": "参考：成年男性日需铁约 8–12 mg，女性约 18–20 mg",
+      "items": [
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 15.7,
+          "note_zh": "植物高铁代表食材"
+        },
+        {
+          "fdc_id": 170556,
+          "name_zh": "南瓜籽仁",
+          "name_en": "Seeds, pumpkin and squash seed kernels, dried",
+          "value": 8.82,
+          "note_zh": "高镁高铁双优种籽"
+        },
+        {
+          "fdc_id": 170554,
+          "name_zh": "干奇亚籽",
+          "name_en": "Seeds, chia seeds, dried",
+          "value": 7.72,
+          "note_zh": "可搭配酸奶或燕麦"
+        },
+        {
+          "fdc_id": 169705,
+          "name_zh": "干燕麦",
+          "name_en": "Oats",
+          "value": 4.72,
+          "note_zh": "全谷早餐稳定铁源"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 3.71,
+          "note_zh": "蛋白 21.2g · 纤维 12.5g"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:fiber_ready_to_eat",
+      "category_zh": "即食纤维榜",
+      "title_zh": "每 100g 即食高纤维食物 Top 5",
+      "subtitle_zh": "按实际吃进嘴里的熟重/鲜重对比",
+      "nutrient_number": "291",
+      "nutrient_id": 1079,
+      "nutrient_name_zh": "膳食纤维",
+      "unit": "g",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "按实际食用的熟重和鲜重看，黑豆、扁豆、牛油果与毛豆表现非常扎实，一碗杂豆饭即可轻松补足近半日纤维。",
+      "reference_note_zh": "提示：逐步增加纤维摄入并配合充足饮水更舒适",
+      "items": [
+        {
+          "fdc_id": 173735,
+          "name_zh": "熟黑豆",
+          "name_en": "Beans, black, mature seeds, cooked, boiled, without salt",
+          "value": 8.7,
+          "note_zh": "132 kcal · 蛋白 8.9g"
+        },
+        {
+          "fdc_id": 172421,
+          "name_zh": "熟扁豆",
+          "name_en": "Lentils, mature seeds, cooked, boiled, without salt",
+          "value": 7.9,
+          "note_zh": "116 kcal · 铁 3.3mg"
+        },
+        {
+          "fdc_id": 171705,
+          "name_zh": "牛油果",
+          "name_en": "Avocados, raw, all commercial varieties",
+          "value": 6.7,
+          "note_zh": "低糖高钾健康脂肪"
+        },
+        {
+          "fdc_id": 168411,
+          "name_zh": "熟毛豆",
+          "name_en": "Edamame, frozen, prepared",
+          "value": 5.2,
+          "note_zh": "121 kcal · 蛋白 11.9g"
+        },
+        {
+          "fdc_id": 168483,
+          "name_zh": "烤红薯",
+          "name_en": "Sweet potato, cooked, baked in skin, flesh, without salt",
+          "value": 3.3,
+          "note_zh": "90 kcal · 优质慢碳"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:hidden_sodium_top5",
+      "category_zh": "隐形钠榜",
+      "title_zh": "每 100g 隐形钠含量对比 Top 5",
+      "subtitle_zh": "不觉得咸的调味酱，钠含量竟是天然食材 10 倍",
+      "nutrient_number": "307",
+      "nutrient_id": 1093,
+      "nutrient_name_zh": "钠",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": true,
+      "takeaway_zh": "酸甜口味的烧烤酱与番茄酱极易掩盖咸味，每 100g 含钠量接近每日推荐上限的一半，蘸酱时建议控制用量。",
+      "reference_note_zh": "WHO 建议成年人每日钠摄入低于 2,000 mg（约 5g 盐）",
+      "items": [
+        {
+          "fdc_id": 174523,
+          "name_zh": "烧烤酱",
+          "name_en": "Sauce, barbecue",
+          "value": 1030.0,
+          "note_zh": "高糖高钠双重叠加"
+        },
+        {
+          "fdc_id": 168556,
+          "name_zh": "番茄酱",
+          "name_en": "Catsup",
+          "value": 907.0,
+          "note_zh": "酸甜掩盖高钠 · 需控量"
+        },
+        {
+          "fdc_id": 173424,
+          "name_zh": "水煮鸡蛋",
+          "name_en": "Egg, whole, cooked, hard-boiled",
+          "value": 124.0,
+          "note_zh": "天然食材本底钠含量"
+        },
+        {
+          "fdc_id": 175180,
+          "name_zh": "熟虾仁",
+          "name_en": "Crustaceans, shrimp, cooked",
+          "value": 111.0,
+          "note_zh": "未加盐水煮本底值"
+        },
+        {
+          "fdc_id": 168462,
+          "name_zh": "生菠菜",
+          "name_en": "Spinach, raw",
+          "value": 79.0,
+          "note_zh": "高钾低钠绿叶蔬菜"
+        }
+      ]
+    },
+    {
+      "topic_id": "usda:potassium_super_top5",
+      "category_zh": "高钾全榜",
+      "title_zh": "每 100g 超高钾食材 Top 5",
+      "subtitle_zh": "高钠饮食时代，这些天然食材钾密度领跑",
+      "nutrient_number": "306",
+      "nutrient_id": 1092,
+      "nutrient_name_zh": "钾",
+      "unit": "mg",
+      "per_label": "每 100g",
+      "is_caution_metric": false,
+      "takeaway_zh": "豆类、坚果种籽与深绿叶菜是天然高钾主力；肾功能异常人士调整高钾食物前应先咨询专业医生。",
+      "reference_note_zh": "WHO 建议成年人每日钾摄入量至少 3,510 mg",
+      "items": [
+        {
+          "fdc_id": 174270,
+          "name_zh": "干黄豆",
+          "name_en": "Soybeans, mature seeds, raw",
+          "value": 1800.0,
+          "note_zh": "高钾高蛋白全能豆类"
+        },
+        {
+          "fdc_id": 170556,
+          "name_zh": "南瓜籽仁",
+          "name_en": "Seeds, pumpkin and squash seed kernels, dried",
+          "value": 809.0,
+          "note_zh": "镁钾双高坚果种籽"
+        },
+        {
+          "fdc_id": 168164,
+          "name_zh": "无籽葡萄干",
+          "name_en": "Raisins, golden, seedless",
+          "value": 746.0,
+          "note_zh": "高钾但含糖 65.7g 需限量"
+        },
+        {
+          "fdc_id": 170567,
+          "name_zh": "扁桃仁",
+          "name_en": "Nuts, almonds",
+          "value": 733.0,
+          "note_zh": "无盐原味更利于钾钠平衡"
+        },
+        {
+          "fdc_id": 168462,
+          "name_zh": "生菠菜",
+          "name_en": "Spinach, raw",
+          "value": 558.0,
+          "note_zh": "每 100g 仅 23 kcal"
+        }
+      ]
+    }
+  ]
+}

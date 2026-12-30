@@ -1,0 +1,1364 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Driven by window.DATA from generate_short.view_model(). seek(t) freezes every CSS animation at second t. -->
+<style>
+@font-face {
+  font-family: Smiley;
+  src: url(../../../shared/assets/fonts/SmileySans-Oblique.woff2);
+}
+:root {
+  --bg-base: #f9faf6;
+  --bg-canvas:
+    radial-gradient(circle at 14% 12%, rgba(52, 211, 153, 0.16), transparent 42%),
+    radial-gradient(circle at 88% 18%, rgba(16, 185, 129, 0.11), transparent 44%),
+    radial-gradient(circle at 18% 82%, rgba(167, 243, 208, 0.24), transparent 46%),
+    radial-gradient(circle at 84% 86%, rgba(254, 243, 199, 0.34), transparent 44%),
+    linear-gradient(172deg, #fbfbf7 0%, #f3f9f5 48%, #edf6f0 100%);
+  --card: #ffffff;
+  --card-soft: linear-gradient(160deg, #ffffff 0%, #f5fbf7 100%);
+  --card-mint: linear-gradient(155deg, #ecfdf5 0%, #f6fdf9 100%);
+  --card-border: rgba(15, 118, 92, 0.16);
+  --card-border-strong: rgba(5, 150, 105, 0.34);
+  --card-shadow: 0 14px 36px rgba(6, 78, 59, 0.08), 0 2px 8px rgba(6, 78, 59, 0.04);
+
+  --mint-light: #d1fae5;
+  --mint-mid: #6ee7b7;
+  --mint: #10b981;
+  --emerald: #059669;
+  --forest: #065f46;
+  --forest-deep: #064e3b;
+  --bar-grad: linear-gradient(90deg, #34d399 0%, #10b981 48%, #047857 100%);
+  --bar-grad-top: linear-gradient(90deg, #10b981 0%, #059669 52%, #065f46 100%);
+
+  --caution-light: #fef3c7;
+  --caution-border: rgba(217, 119, 6, 0.36);
+  --caution-ink: #b45309;
+  --caution-bar: linear-gradient(90deg, #fbbf24 0%, #f59e0b 48%, #d97706 100%);
+  --caution-bar-top: linear-gradient(90deg, #f59e0b 0%, #ea580c 58%, #c2410c 100%);
+
+  --ink: #0f2922;
+  --ink-secondary: #2d5146;
+  --ink-muted: #58786e;
+  --ink-soft: #75948a;
+  --track-bg: #e7f3ec;
+  --caution-track: #f9efe1;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+body {
+  font-family: "Noto Sans CJK SC", "Noto Sans CJK TC", "Liberation Sans", sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.disp {
+  font-family: Smiley, "Noto Sans CJK SC", sans-serif;
+}
+.sans {
+  font-family: "Noto Sans CJK SC", "Noto Sans CJK TC", sans-serif;
+}
+.mono {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--bg-canvas);
+}
+
+/* Subtle clinical editorial dot/coordinate texture */
+.clinical-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(6, 95, 70, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 95, 70, 0.032) 1px, transparent 1px);
+  background-size: 72px 72px;
+  pointer-events: none;
+}
+.top-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 10px;
+  background: linear-gradient(90deg, #6ee7b7 0%, #10b981 36%, #059669 72%, #065f46 100%);
+}
+.top-accent-bar.caution {
+  background: linear-gradient(90deg, #fde68a 0%, #f59e0b 45%, #ea580c 82%, #c2410c 100%);
+}
+.bg-botanical-svg {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  pointer-events: none;
+}
+.pulse-halo {
+  transform-origin: 890px 330px;
+  animation: haloBreath 16s ease-in-out both;
+}
+
+.abs { position: absolute; white-space: nowrap; }
+
+/* Masthead & Footer strictly inside YouTube Shorts safe bounds (x: 30..1030, y: 90..1515) */
+.head {
+  left: 48px;
+  top: 108px;
+  width: 964px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #059669 0%, #065f46 100%);
+  color: #ffffff;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.24);
+}
+.brand-cross {
+  width: 22px;
+  height: 22px;
+  display: inline-block;
+  flex: none;
+}
+.slot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid var(--card-border-strong);
+  color: var(--forest);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 12px rgba(6, 78, 59, 0.06);
+}
+.slot-pill.caution {
+  border-color: var(--caution-border);
+  color: var(--caution-ink);
+  background: #fffbeb;
+}
+.slot-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mint);
+  flex: none;
+}
+.slot-dot.caution {
+  background: #f59e0b;
+}
+.date-pill {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid var(--card-border);
+}
+
+/* Source Attribution Corner Badge */
+.source-corner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1.5px solid rgba(5, 150, 105, 0.32);
+  color: var(--forest);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.source-corner .src-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #059669;
+  flex: none;
+}
+
+/* Mandatory Medical Disclaimer Footer Bar (strictly inside y <= 1515) */
+.foot-bar {
+  left: 48px;
+  top: 1458px;
+  width: 964px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(15, 118, 92, 0.20);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.foot-disclaimer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+}
+.foot-shield {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--emerald);
+  flex: none;
+}
+.foot-source {
+  color: var(--forest);
+  font-weight: 700;
+}
+
+/* Subtle ticker below safe area */
+.ticker-wrap {
+  position: absolute;
+  left: 0;
+  top: 1568px;
+  width: 1080px;
+  height: 74px;
+  background: linear-gradient(90deg, rgba(236, 253, 245, 0.92), rgba(255, 255, 255, 0.95), rgba(236, 253, 245, 0.92));
+  border-top: 1.5px solid rgba(16, 185, 129, 0.20);
+  border-bottom: 1.5px solid rgba(16, 185, 129, 0.14);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker {
+  white-space: nowrap;
+  font-size: 28px;
+  font-weight: 600;
+  color: rgba(6, 95, 70, 0.52);
+  letter-spacing: 3px;
+  animation: ticker 16s linear both;
+}
+
+/* Shared Content Container */
+.content-col {
+  position: absolute;
+  left: 48px;
+  top: 196px;
+  width: 964px;
+}
+
+/* Scene 1: Hero Cover */
+.s1-kicker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.cat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 20px;
+  border-radius: 12px;
+  background: var(--mint-light);
+  color: var(--forest-deep);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.cat-pill.caution {
+  background: var(--caution-light);
+  color: var(--caution-ink);
+}
+.s1-title {
+  font-size: 66px;
+  line-height: 1.16;
+  color: var(--ink);
+  letter-spacing: 1px;
+  margin-bottom: 16px;
+  white-space: nowrap;
+}
+.s1-subtitle {
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  line-height: 1.38;
+  margin-bottom: 34px;
+  white-space: nowrap;
+}
+
+.hero-card {
+  position: relative;
+  width: 964px;
+  border-radius: 32px;
+  background: var(--card);
+  border: 2px solid var(--card-border-strong);
+  box-shadow: var(--card-shadow);
+  padding: 44px 44px 40px;
+  overflow: hidden;
+}
+.hero-card.caution {
+  border-color: var(--caution-border);
+}
+.hero-card-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 11px;
+  background: var(--bar-grad-top);
+}
+.hero-card-bar.caution {
+  background: var(--caution-bar-top);
+}
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 30px;
+}
+.rank-one-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.rank-one-chip.caution {
+  background: linear-gradient(135deg, #f59e0b 0%, #c2410c 100%);
+}
+.hero-main-name {
+  font-size: 80px;
+  line-height: 1.12;
+  color: var(--ink);
+  margin-bottom: 16px;
+  white-space: nowrap;
+}
+.hero-big-val {
+  font-size: 122px;
+  line-height: 1.04;
+  color: var(--emerald);
+  letter-spacing: 1px;
+  margin-bottom: 24px;
+  white-space: nowrap;
+}
+.hero-big-val.caution {
+  color: var(--caution-ink);
+}
+.hero-sub-line {
+  font-size: 27px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding-top: 22px;
+  border-top: 1.5px solid rgba(15, 118, 92, 0.14);
+  white-space: nowrap;
+}
+
+.s1-preview-strip {
+  margin-top: 30px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.preview-tile {
+  background: var(--card-soft);
+  border: 1.5px solid var(--card-border);
+  border-radius: 24px;
+  padding: 28px 30px;
+  box-shadow: 0 8px 22px rgba(6, 78, 59, 0.05);
+}
+.preview-rank {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--emerald);
+  letter-spacing: 1px;
+  margin-bottom: 10px;
+}
+.preview-rank.caution {
+  color: var(--caution-ink);
+}
+.preview-name {
+  font-size: 36px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 10px;
+  white-space: nowrap;
+}
+.preview-val {
+  font-size: 46px;
+  color: var(--forest);
+  white-space: nowrap;
+}
+.preview-val.caution {
+  color: var(--caution-ink);
+}
+
+.s1-teaser-banner {
+  margin-top: 30px;
+  border-radius: 22px;
+  background: var(--card-mint);
+  border: 1.5px solid var(--card-border-strong);
+  padding: 26px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.s1-teaser-left {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--forest-deep);
+  white-space: nowrap;
+}
+.s1-teaser-right {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--emerald);
+  white-space: nowrap;
+}
+
+/* Scene 2: Top 5 Dynamic Horizontal Bar Chart */
+.s2-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.s2-title {
+  font-size: 54px;
+  color: var(--ink);
+  line-height: 1.14;
+  white-space: nowrap;
+}
+.s2-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 26px;
+}
+.s2-metric-label {
+  font-size: 25px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.bar-card {
+  background: var(--card);
+  border: 1.5px solid var(--card-border);
+  border-radius: 24px;
+  padding: 25px 30px 23px;
+  box-shadow: 0 10px 24px rgba(6, 78, 59, 0.06);
+}
+.bar-card.top-one {
+  background: linear-gradient(155deg, #ffffff 0%, #f0fdf7 100%);
+  border: 2px solid var(--card-border-strong);
+  box-shadow: 0 14px 32px rgba(5, 150, 105, 0.13);
+}
+.bar-card.top-one.caution {
+  background: linear-gradient(155deg, #ffffff 0%, #fffbeb 100%);
+  border-color: var(--caution-border);
+  box-shadow: 0 14px 32px rgba(217, 119, 6, 0.13);
+}
+.bar-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.bar-left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.rank-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  background: var(--mint-light);
+  color: var(--forest-deep);
+  flex: none;
+}
+.rank-circle.top-one {
+  background: linear-gradient(135deg, #10b981 0%, #065f46 100%);
+  color: #ffffff;
+}
+.rank-circle.top-one.caution {
+  background: linear-gradient(135deg, #f59e0b 0%, #c2410c 100%);
+  color: #ffffff;
+}
+.bar-name-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bar-name {
+  font-size: 36px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.bar-sub {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.bar-val {
+  font-size: 46px;
+  color: var(--forest);
+  white-space: nowrap;
+}
+.bar-val.top-one {
+  color: var(--emerald);
+  font-size: 50px;
+}
+.bar-val.caution {
+  color: var(--caution-ink);
+}
+.bar-track {
+  width: 100%;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--track-bg);
+  overflow: hidden;
+}
+.bar-track.caution {
+  background: var(--caution-track);
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bar-grad);
+  transform-origin: left center;
+  animation: barGrow 0.95s cubic-bezier(0.22, 1, 0.36, 1) var(--bd, 0.15s) both;
+}
+.bar-fill.top-one {
+  background: var(--bar-grad-top);
+}
+.bar-fill.caution {
+  background: var(--caution-bar);
+}
+.bar-fill.top-one.caution {
+  background: var(--caution-bar-top);
+}
+.s2-footnote-pill {
+  margin-top: 24px;
+  border-radius: 18px;
+  background: var(--card-mint);
+  border: 1.5px solid var(--card-border-strong);
+  padding: 18px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 23px;
+  font-weight: 700;
+  color: var(--forest-deep);
+}
+.s2-footnote-pill.caution {
+  background: #fffbeb;
+  border-color: var(--caution-border);
+  color: var(--caution-ink);
+}
+
+/* Scene 1 & 2 for Friday Research Digest & Sunday Prevention Checklist */
+.paper-cover-card {
+  position: relative;
+  width: 964px;
+  border-radius: 30px;
+  background: var(--card);
+  border: 2px solid var(--card-border-strong);
+  box-shadow: var(--card-shadow);
+  padding: 44px 44px 40px;
+  overflow: hidden;
+}
+.journal-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 26px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+  color: #ffffff;
+  font-size: 29px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.pmid-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1.5px solid rgba(5, 150, 105, 0.35);
+  color: var(--forest);
+  font-size: 23px;
+  font-weight: 700;
+}
+.paper-en-title {
+  font-size: 35px;
+  font-weight: 700;
+  line-height: 1.44;
+  color: var(--ink);
+  margin: 28px 0 24px;
+}
+.paper-authors {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  padding-top: 20px;
+  border-top: 1.5px solid rgba(15, 118, 92, 0.14);
+  white-space: nowrap;
+}
+.paper-highlight-box {
+  margin-top: 30px;
+  border-radius: 26px;
+  background: var(--card-mint);
+  border: 1.5px solid var(--card-border-strong);
+  padding: 32px 36px;
+}
+.paper-hl-tag {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--emerald);
+  letter-spacing: 1.2px;
+  margin-bottom: 14px;
+}
+.paper-hl-text {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.50;
+  color: var(--ink);
+}
+
+.step-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+.step-card {
+  position: relative;
+  background: var(--card);
+  border: 1.5px solid var(--card-border-strong);
+  border-radius: 26px;
+  padding: 36px 38px 36px 46px;
+  box-shadow: 0 12px 28px rgba(6, 78, 59, 0.07);
+  overflow: hidden;
+}
+.step-stripe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background: var(--bar-grad-top);
+}
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+.step-num-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #10b981 0%, #065f46 100%);
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 800;
+  flex: none;
+}
+.step-headline {
+  font-size: 38px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.step-detail {
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.54;
+  color: var(--ink-secondary);
+}
+
+/* Scene 3: Takeaway, Benchmark/Citation & CTA */
+.s3-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+.bench-card {
+  background: var(--card);
+  border: 1.5px solid var(--card-border-strong);
+  border-radius: 26px;
+  padding: 32px 36px;
+  box-shadow: var(--card-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+}
+.bench-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bench-kicker {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--emerald);
+  letter-spacing: 1px;
+}
+.bench-sub {
+  font-size: 27px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  line-height: 1.42;
+}
+.bench-val-pill {
+  padding: 18px 28px;
+  border-radius: 20px;
+  background: var(--mint-light);
+  color: var(--forest-deep);
+  font-size: 48px;
+  flex: none;
+  white-space: nowrap;
+}
+.insight-card {
+  position: relative;
+  background: var(--card);
+  border: 1.5px solid var(--card-border);
+  border-radius: 26px;
+  padding: 36px 38px 36px 46px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+.insight-stripe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background: var(--bar-grad);
+}
+.insight-tag {
+  font-size: 25px;
+  font-weight: 800;
+  color: var(--forest);
+  letter-spacing: 1px;
+  margin-bottom: 16px;
+}
+.insight-body {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.cite-card {
+  background: var(--card-soft);
+  border: 1.5px solid var(--card-border);
+  border-radius: 22px;
+  padding: 26px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cite-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cite-label {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  letter-spacing: 0.8px;
+}
+.cite-ref {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--forest-deep);
+  white-space: nowrap;
+}
+.cite-badge {
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: #065f46;
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cta-card {
+  border-radius: 28px;
+  background: linear-gradient(135deg, #065f46 0%, #047857 52%, #059669 100%);
+  color: #ffffff;
+  padding: 38px 40px;
+  box-shadow: 0 18px 36px rgba(5, 150, 105, 0.24);
+}
+.cta-kicker {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  color: #a7f3d0;
+  margin-bottom: 12px;
+}
+.cta-main {
+  font-size: 42px;
+  line-height: 1.24;
+  color: #ffffff;
+  margin-bottom: 14px;
+  white-space: nowrap;
+}
+.cta-sub {
+  font-size: 25px;
+  font-weight: 600;
+  color: #d1fae5;
+  white-space: nowrap;
+}
+
+/* Motion Keyframes (frozen cleanly by seek(t)) */
+.up {
+  animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0s) both;
+}
+.pop {
+  animation: popIn 0.58s cubic-bezier(0.2, 0.9, 0.25, 1.12) var(--d, 0.08s) both;
+}
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes barGrow {
+  from { transform: scaleX(0.06); }
+  to { transform: scaleX(1); }
+}
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes haloBreath {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.07); opacity: 1; }
+}
+</style>
+
+<body></body>
+
+<script>
+const D = window.DATA;
+const DURATIONS = D.durations || [4.5, 7.0, 4.5];
+const CAUTION = Boolean(D.is_caution_metric);
+const cCls = CAUTION ? ' caution' : '';
+
+const esc = s => String(s ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+const crossSvg = `<svg class="brand-cross" viewBox="0 0 24 24" fill="none">
+  <rect x="9.2" y="3" width="5.6" height="18" rx="2" fill="#a7f3d0"/>
+  <rect x="3" y="9.2" width="18" height="5.6" rx="2" fill="#ffffff"/>
+</svg>`;
+
+const bgDecorSvg = `<svg class="bg-botanical-svg" viewBox="0 0 1080 1920" fill="none">
+  <circle class="pulse-halo" cx="890" cy="330" r="210" stroke="rgba(16,185,129,0.14)" stroke-width="2" stroke-dasharray="8 8"/>
+  <circle cx="890" cy="330" r="145" stroke="rgba(5,150,105,0.09)" stroke-width="1.5"/>
+  <circle cx="130" cy="1380" r="180" stroke="rgba(16,185,129,0.10)" stroke-width="1.5"/>
+  <path d="M 48 1538 L 360 1538 L 392 1538 L 408 1510 L 426 1562 L 444 1524 L 458 1538 L 1032 1538"
+        stroke="rgba(5,150,105,0.16)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+function shell(inner) {
+  const tickerUnit = `健康星球 · HEALTH PLANET · ${esc(D.column_badge)} · 来源：${esc(D.source_ref)} · 循证科普不造谣 · `;
+  return `<section class="scene">
+    <div class="clinical-grid"></div>
+    ${bgDecorSvg}
+    <div class="top-accent-bar${cCls}"></div>
+
+    <div class="abs head">
+      <div class="brand-row">
+        <div class="brand-badge disp" data-t>${crossSvg}${esc(D.channel_name)}</div>
+        <div class="slot-pill sans${cCls}" data-t data-fit="420"><span class="slot-dot${cCls}"></span>${esc(D.column_badge)}</div>
+      </div>
+      <div class="date-pill sans" data-t data-fit="230">${esc(D.date_label)}</div>
+    </div>
+
+    <div class="content-col">
+      ${inner}
+    </div>
+
+    <div class="abs foot-bar sans">
+      <span class="foot-disclaimer" data-t data-fit="640"><span class="foot-shield"></span>${esc(D.disclaimer)}</span>
+      <span class="foot-source" data-t data-fit="290">${esc(D.source_name)}</span>
+    </div>
+
+    <div class="ticker-wrap">
+      <div class="ticker sans">${tickerUnit}${tickerUnit}</div>
+    </div>
+  </section>`;
+}
+
+function sourceCorner(label) {
+  return `<div class="source-corner sans" data-t data-fit="540"><span class="src-dot"></span>来源：${esc(label)}</div>`;
+}
+
+/* =========================================================================
+   MODE A: RANKING SLOTS (Monday WHO GHO & Wednesday USDA FDC)
+   ========================================================================= */
+function rankingScene1() {
+  const items = D.ranking_items || [];
+  const lead = items[0];
+  const second = items[1];
+  const third = items[2];
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans${cCls}" data-t data-fit="260">${esc(D.category_zh)}</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh)}</div>
+
+    <div class="hero-card${cCls} up" style="--d:.18s">
+      <div class="hero-card-bar${cCls}"></div>
+      <div class="hero-top-row">
+        <div class="rank-one-chip sans${cCls}" data-t data-fit="420">TOP 01 · ${esc(D.metric_label_zh)}</div>
+        <div class="pmid-chip mono" data-t data-fit="320">${esc(lead.code)}</div>
+      </div>
+      <div class="hero-main-name disp pop" style="--d:.24s" data-t data-fit="880">${esc(lead.label_zh)}</div>
+      <div class="hero-big-val disp${cCls} pop" style="--d:.30s" data-t data-fit="880">${esc(lead.value_label)}</div>
+      <div class="hero-sub-line sans" data-t data-fit="880">${esc(D.hero_stat_sub)}</div>
+    </div>
+
+    <div class="s1-preview-strip">
+      <div class="preview-tile up" style="--d:.34s">
+        <div class="preview-rank sans${cCls}" data-t>TOP 02</div>
+        <div class="preview-name sans" data-t data-fit="410">${esc(second.label_zh)}</div>
+        <div class="preview-val disp${cCls}" data-t data-fit="410">${esc(second.value_label)}</div>
+      </div>
+      <div class="preview-tile up" style="--d:.40s">
+        <div class="preview-rank sans${cCls}" data-t>TOP 03</div>
+        <div class="preview-name sans" data-t data-fit="410">${esc(third.label_zh)}</div>
+        <div class="preview-val disp${cCls}" data-t data-fit="410">${esc(third.value_label)}</div>
+      </div>
+    </div>
+
+    <div class="s1-teaser-banner up" style="--d:.46s">
+      <div class="s1-teaser-left sans" data-t data-fit="640">接下来揭晓完整 Top 5 动态对比榜单</div>
+      <div class="s1-teaser-right sans" data-t data-fit="240">纯循证官方数据 →</div>
+    </div>
+  `);
+}
+
+function rankingScene2() {
+  const rows = (D.ranking_items || []).slice(0, 5).map((item, idx) => {
+    const isTop = idx === 0;
+    const delay = (0.06 + idx * 0.11).toFixed(2);
+    const barDelay = (0.18 + idx * 0.11).toFixed(2);
+    const rankStr = String(item.rank).padStart(2, '0');
+    return `<div class="bar-card${isTop ? ' top-one' : ''}${cCls} up" style="--d:${delay}s">
+      <div class="bar-row-top">
+        <div class="bar-left">
+          <div class="rank-circle disp${isTop ? ' top-one' : ''}${cCls}" data-t>${rankStr}</div>
+          <div class="bar-name-col">
+            <div class="bar-name sans" data-t data-fit="540">${esc(item.label_zh)}</div>
+            <div class="bar-sub sans" data-t data-fit="540">${esc(item.sub_label)}</div>
+          </div>
+        </div>
+        <div class="bar-val disp${isTop ? ' top-one' : ''}${cCls}" data-t data-fit="260">${esc(item.value_label)}</div>
+      </div>
+      <div class="bar-track${cCls}">
+        <div class="bar-fill${isTop ? ' top-one' : ''}${cCls}" style="width:${item.bar_pct}%;--bd:${barDelay}s"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="s2-header up">
+      <div class="s2-title disp" data-t data-fit="960">${esc(D.title_zh)}</div>
+    </div>
+    <div class="s2-meta-row up" style="--d:.06s">
+      <div class="s2-metric-label sans" data-t data-fit="360">指标：${esc(D.metric_label_zh)}</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="bar-list">${rows}</div>
+    <div class="s2-footnote-pill sans${cCls} up" style="--d:.62s">
+      <span data-t data-fit="640">${esc(D.benchmark_label_zh)}：${esc(D.benchmark_sub_zh)}</span>
+      <span data-t data-fit="240">${esc(D.benchmark_value_label)}</span>
+    </div>
+  `);
+}
+
+function rankingScene3() {
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans${cCls}" data-t data-fit="280">循证数据解读</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">看懂数据背后的健康参考</div>
+
+    <div class="s3-stack" style="margin-top:20px;">
+      <div class="bench-card up" style="--d:.12s">
+        <div class="bench-left">
+          <div class="bench-kicker sans" data-t data-fit="580">${esc(D.benchmark_label_zh)}</div>
+          <div class="bench-sub sans" data-t data-fit-height="96" style="max-width:580px;">${esc(D.benchmark_sub_zh)}</div>
+        </div>
+        <div class="bench-val-pill disp pop" style="--d:.20s" data-t data-fit="280">${esc(D.benchmark_value_label)}</div>
+      </div>
+
+      <div class="insight-card up" style="--d:.22s">
+        <div class="insight-stripe"></div>
+        <div class="insight-tag sans" data-t>权威科普要点</div>
+        <div class="insight-body sans" data-t data-fit-height="230">${esc(D.takeaway_zh)}</div>
+      </div>
+
+      <div class="cite-card up" style="--d:.30s">
+        <div class="cite-left">
+          <div class="cite-label sans" data-t>原始数据出处核验</div>
+          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+        </div>
+        <div class="cite-badge sans" data-t data-fit="190">已核验来源</div>
+      </div>
+
+      <div class="cta-card up" style="--d:.38s">
+        <div class="cta-kicker sans" data-t>HEALTH PLANET · MON / WED / FRI / SUN</div>
+        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="890">关注「健康星球」· 每周一 / 三 / 五 / 日 循证健康数据更新</div>
+      </div>
+    </div>
+  `);
+}
+
+/* =========================================================================
+   MODE B: FRIDAY RESEARCH DIGEST (Europe PMC Top Journals)
+   ========================================================================= */
+function researchScene1() {
+  const st = D.study;
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans" data-t data-fit="260">${esc(D.category_zh)}</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(D.subtitle_zh)}</div>
+
+    <div class="paper-cover-card up" style="--d:.18s">
+      <div class="hero-card-bar"></div>
+      <div class="hero-top-row">
+        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="440">${esc(st.journal)} · ${esc(st.pub_year)}</div>
+        <div class="pmid-chip mono" data-t data-fit="320">PMID:${esc(st.pmid)}</div>
+      </div>
+      <div class="paper-en-title sans" data-t data-fit-height="250">${esc(st.paper_title)}</div>
+      <div class="paper-authors sans" data-t data-fit="880">作者：${esc(st.authors)} · 发表：${esc(st.pub_date)}</div>
+    </div>
+
+    <div class="paper-highlight-box up" style="--d:.34s">
+      <div class="paper-hl-tag sans" data-t>一句话核心发现</div>
+      <div class="paper-hl-text sans" data-t data-fit-height="200">${esc(st.summary_zh)}</div>
+    </div>
+  `);
+}
+
+function researchScene2() {
+  const st = D.study;
+  const cards = (st.key_points || []).slice(0, 3).map((pt, idx) => {
+    const delay = (0.08 + idx * 0.16).toFixed(2);
+    return `<div class="step-card up" style="--d:${delay}s">
+      <div class="step-stripe"></div>
+      <div class="step-head">
+        <div class="step-num-badge disp" data-t>0${idx + 1}</div>
+        <div class="step-headline sans" data-t data-fit="760">${esc(pt.tag)}</div>
+      </div>
+      <div class="step-detail sans" data-t data-fit-height="210">${esc(pt.text)}</div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="s2-header up">
+      <div class="s2-title disp" data-t data-fit="960">${esc(st.journal)} 论文核心拆解</div>
+    </div>
+    <div class="s2-meta-row up" style="--d:.06s">
+      <div class="s2-metric-label sans" data-t data-fit="380">主题：${esc(st.theme_zh)}</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="step-stack">${cards}</div>
+    <div class="s2-footnote-pill sans up" style="--d:.56s">
+      <span data-t data-fit="640">原始同行评审文献可查证 · ${esc(st.journal)} (${esc(st.pub_year)})</span>
+      <span class="mono" data-t data-fit="240">PMID:${esc(st.pmid)}</span>
+    </div>
+  `);
+}
+
+function researchScene3() {
+  const st = D.study;
+  const doiLine = st.doi ? `DOI: ${st.doi}` : `Europe PMC · MED/${st.pmid}`;
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans" data-t data-fit="280">顶刊循证总结</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">文献溯源与日常参考</div>
+
+    <div class="s3-stack" style="margin-top:20px;">
+      <div class="insight-card up" style="--d:.14s">
+        <div class="insight-stripe"></div>
+        <div class="insight-tag sans" data-t>研究结论摘要</div>
+        <div class="insight-body sans" data-t data-fit-height="260">${esc(st.summary_zh)}</div>
+      </div>
+
+      <div class="cite-card up" style="--d:.24s">
+        <div class="cite-left">
+          <div class="cite-label sans" data-t>同行评审文献编号（可查证）</div>
+          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+        </div>
+        <div class="cite-badge sans" data-t data-fit="190">Europe PMC</div>
+      </div>
+
+      <div class="bench-card up" style="--d:.32s">
+        <div class="bench-left">
+          <div class="bench-kicker sans" data-t>文献索引标识</div>
+          <div class="bench-sub mono" data-t data-fit="620">${esc(doiLine)}</div>
+        </div>
+        <div class="bench-val-pill disp" data-t data-fit="220">${esc(st.pub_year)}</div>
+      </div>
+
+      <div class="cta-card up" style="--d:.40s">
+        <div class="cta-kicker sans" data-t>FRIDAY TOP JOURNAL DIGEST</div>
+        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="890">关注「健康星球」· 每周五精读 1 篇顶刊循证新研究</div>
+      </div>
+    </div>
+  `);
+}
+
+/* =========================================================================
+   MODE C: SUNDAY PREVENTION CHECKLIST (HHS/NIH ODPHP MyHealthfinder v4)
+   ========================================================================= */
+function checklistScene1() {
+  const cl = D.checklist;
+  const upd = cl.last_updated ? `官方指南更新：${cl.last_updated}` : '美国卫生部 ODPHP 循证预防指南';
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans" data-t data-fit="260">${esc(D.category_zh)}</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.06s" data-t data-fit="960">${esc(D.title_zh)}</div>
+    <div class="s1-subtitle sans up" style="--d:.12s" data-t data-fit="960">${esc(cl.title_en)}</div>
+
+    <div class="paper-cover-card up" style="--d:.18s">
+      <div class="hero-card-bar"></div>
+      <div class="hero-top-row">
+        <div class="journal-seal sans pop" style="--d:.22s" data-t data-fit="460">NIH ODPHP · 循证预防</div>
+        <div class="pmid-chip mono" data-t data-fit="300">Topic #${esc(cl.topic_id)}</div>
+      </div>
+      <div class="hero-main-name disp" style="font-size:62px;margin-bottom:14px;" data-t data-fit="880">3 条核心体检与行动要点</div>
+      <div class="hero-sub-line sans" data-t data-fit="880">${esc(upd)}</div>
+    </div>
+
+    <div class="paper-highlight-box up" style="--d:.34s">
+      <div class="paper-hl-tag sans" data-t>本期核对预告</div>
+      <div class="paper-hl-text sans" data-t data-fit-height="220">
+        01 ${esc(cl.actions[0].headline)}<br>
+        02 ${esc(cl.actions[1].headline)}<br>
+        03 ${esc(cl.actions[2].headline)}
+      </div>
+    </div>
+  `);
+}
+
+function checklistScene2() {
+  const cl = D.checklist;
+  const cards = (cl.actions || []).slice(0, 3).map((act, idx) => {
+    const delay = (0.08 + idx * 0.16).toFixed(2);
+    return `<div class="step-card up" style="--d:${delay}s">
+      <div class="step-stripe"></div>
+      <div class="step-head">
+        <div class="step-num-badge disp" data-t>✓ ${esc(act.step)}</div>
+        <div class="step-headline sans" data-t data-fit="740">${esc(act.headline)}</div>
+      </div>
+      <div class="step-detail sans" data-t data-fit-height="210">${esc(act.detail)}</div>
+    </div>`;
+  }).join('');
+
+  return shell(`
+    <div class="s2-header up">
+      <div class="s2-title disp" data-t data-fit="960">${esc(D.title_zh)}</div>
+    </div>
+    <div class="s2-meta-row up" style="--d:.06s">
+      <div class="s2-metric-label sans" data-t data-fit="380">3 条循证行动核对项</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="step-stack">${cards}</div>
+    <div class="s2-footnote-pill sans up" style="--d:.56s">
+      <span data-t data-fit="640">美国卫生部 ODPHP 循证预防服务建议</span>
+      <span class="mono" data-t data-fit="240">Topic #${esc(cl.topic_id)}</span>
+    </div>
+  `);
+}
+
+function checklistScene3() {
+  const cl = D.checklist;
+  return shell(`
+    <div class="s1-kicker-row up">
+      <div class="cat-pill sans" data-t data-fit="280">周日预防提醒</div>
+      ${sourceCorner(D.source_ref)}
+    </div>
+    <div class="s1-title disp up" style="--d:.05s" data-t data-fit="960">把体检预防落到日常行动</div>
+
+    <div class="s3-stack" style="margin-top:20px;">
+      <div class="insight-card up" style="--d:.14s">
+        <div class="insight-stripe"></div>
+        <div class="insight-tag sans" data-t>循证健康提示</div>
+        <div class="insight-body sans" data-t data-fit-height="270">${esc(D.takeaway_zh)}</div>
+      </div>
+
+      <div class="cite-card up" style="--d:.26s">
+        <div class="cite-left">
+          <div class="cite-label sans" data-t>权威指南出处</div>
+          <div class="cite-ref mono" data-t data-fit="680">${esc(D.source_ref)}</div>
+        </div>
+        <div class="cite-badge sans" data-t data-fit="190">MyHealthfinder</div>
+      </div>
+
+      <div class="cta-card up" style="--d:.36s">
+        <div class="cta-kicker sans" data-t>SUNDAY EVIDENCE-BASED CHECKLIST</div>
+        <div class="cta-main disp" data-t data-fit="890">${esc(D.cta_question_zh)}</div>
+        <div class="cta-sub sans" data-t data-fit="890">收藏转发给家人 · 关注「健康星球」周一 / 三 / 五 / 日见</div>
+      </div>
+    </div>
+  `);
+}
+
+if (D.kind === 'epmc_research_digest') {
+  document.body.innerHTML = researchScene1() + researchScene2() + researchScene3();
+} else if (D.kind === 'odphp_prevention_checklist') {
+  document.body.innerHTML = checklistScene1() + checklistScene2() + checklistScene3();
+} else {
+  document.body.innerHTML = rankingScene1() + rankingScene2() + rankingScene3();
+}
+
+const scenes = [...document.querySelectorAll('.scene')];
+
+window.seek = t => {
+  let start = 0, k = 0;
+  while (k < scenes.length - 1 && t >= start + DURATIONS[k] - 1e-6) start += DURATIONS[k++];
+  scenes.forEach((s, i) => { s.style.visibility = i === k ? 'visible' : 'hidden'; });
+  document.getAnimations().forEach(a => {
+    a.pause();
+    const target = a.effect && a.effect.target;
+    const isContinuous = target && (
+      target.closest('.ticker') ||
+      target.classList.contains('pulse-halo')
+    );
+    a.currentTime = (isContinuous ? t : Math.max(0, t - start)) * 1000;
+  });
+};
+
+window.layout = () => {
+  document.getAnimations().forEach(a => { a.pause(); a.currentTime = 60000; });
+  const problems = [];
+
+  document.querySelectorAll('[data-fit]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const limit = Number(e.dataset.fit);
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().width;
+    };
+    while (measure() > limit && size > 14) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+    const finalWidth = measure();
+    if (finalWidth > limit + 4) {
+      problems.push(`text "${e.textContent.trim().slice(0, 22)}" exceeds fit limit (${Math.round(finalWidth)} > ${limit})`);
+    }
+  });
+
+  document.querySelectorAll('[data-fit-height]').forEach(e => {
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    const maxHeight = Number(e.dataset.fitHeight);
+    while (e.getBoundingClientRect().height > maxHeight && size > 17) {
+      size -= 1;
+      e.style.fontSize = `${size}px`;
+    }
+    const finalHeight = e.getBoundingClientRect().height;
+    if (finalHeight > maxHeight + 4) {
+      problems.push(`block "${e.textContent.trim().slice(0, 22)}" exceeds height limit (${Math.round(finalHeight)} > ${maxHeight})`);
+    }
+  });
+
+  scenes.forEach((scene, k) => {
+    scene.style.visibility = 'visible';
+    const boxes = [...scene.querySelectorAll('[data-t]')].filter(e => e.textContent.trim()).map(e => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const r = range.getBoundingClientRect();
+      const trim = r.height * 0.08;
+      return {
+        name: e.textContent.trim().slice(0, 22),
+        l: r.left,
+        r: r.right,
+        t: r.top + trim,
+        b: r.bottom - trim,
+      };
+    });
+    boxes.forEach((a, i) => {
+      if (a.l < 30 || a.r > 1030 || a.t < 90 || a.b > 1515) {
+        problems.push(
+          `scene ${k + 1}: "${a.name}" leaves safe area (${Math.round(a.l)}-${Math.round(a.r)}, ${Math.round(a.t)}-${Math.round(a.b)})`
+        );
+      }
+      boxes.slice(i + 1).forEach(b => {
+        if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
+          problems.push(`scene ${k + 1}: "${a.name}" overlaps "${b.name}"`);
+        }
+      });
+    });
+  });
+
+  window.seek(0);
+  return problems;
+};
+</script>

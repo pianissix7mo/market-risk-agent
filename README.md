@@ -1,6 +1,6 @@
 # YouTube Shorts Multi-Channel Monorepo
 
-本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 8 个频道，底座已加固支持平滑扩展至 9 个频道）。
+本仓库是面向多频道每日 YouTube Shorts 自动生产的 Monorepo（当前运行 9 个频道，底座已加固支持平滑扩展）。
 
 ## 仓库结构
 
@@ -75,6 +75,13 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+  health-planet/                 # 频道 9：健康星球 · 循证健康数据科普（每周 4 更：周一 WHO / 周三 USDA / 周五 Europe PMC / 周日 ODPHP，永久去重 + 医疗合规闸门）
+    data/usda_curated_topics.json
+    fetch_data.py
+    generate_short.py
+    templates/short.html
+    tests/
+    requirements.txt
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -86,6 +93,7 @@ channels/
   world-anomalies.yml            # 世界异常档案工作流（独立 Environment world-anomalies，由 publish-all.yml 每日触发）
   global-cities.yml              # 全球城市档案工作流（独立 Environment global-cities，由 publish-all.yml 每日触发）
   daily-book.yml                 # 一日一书工作流（独立 Environment daily-book，由 publish-all.yml 每日触发）
+  health-planet.yml              # 健康星球工作流（独立 Environment health-planet，由 publish-all.yml 于周一/三/五/日派发）
   validate.yml                   # shared 与各频道的 PR/push 离线校验与契约测试
 ```
 
@@ -100,9 +108,10 @@ channels/
 - **Body**：`{"ref":"main"}`（也兼容 `{"ref":"main","inputs":{"skip_if_delivered":true}}`）
 - **鉴权**：沿用已有的 `Actions: Read and write` GitHub Token，无需额外 `Contents: write` 权限
 - **分发行为**：
-  - 周一至周五并行派发 `daily-risk.yml`（美股休市日由账本自动跳过）、`ai-ranking.yml`（`demo=false`）、`tech-pol-odds.yml`（`demo=false`）、`anime-atlas.yml`（`demo=false`）、`space-archive.yml`（`demo=false`）、`world-anomalies.yml`（`demo=false`）、`global-cities.yml`（`demo=false`）与 `daily-book.yml`（`demo=false`）；
-  - 周六、周日自动跳过 `daily-risk.yml`，派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml`、`global-cities.yml` 与 `daily-book.yml`；
-  - 各频道独立运行、互不影响；未来接入第 9 个频道只需在 `publish-all.yml` 追加一行派发即可。
+  - 周一至周五派发 `daily-risk.yml`（美股休市日由账本自动跳过），周六、周日自动跳过；
+  - 每天派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml`、`global-cities.yml` 与 `daily-book.yml`；
+  - 仅在 America/Toronto **周一(1)、周三(3)、周五(5)、周日(7)** 派发 `health-planet.yml`，周二/四/六自动跳过；
+  - 各频道独立运行、互不影响；每个派发之间自动错峰 10 秒以平滑 `upload-state` 并发写入。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---
@@ -212,7 +221,23 @@ channels/
 
 ---
 
-## 如何新增第 9 个频道与一键绑定 YouTube
+## 频道 9：健康星球（Health Planet · 循证健康数据科普，每周 4 更）
+
+位于 `channels/health-planet/`，采用清新医疗科普风（浅白/奶油底 + 治愈薄荷绿/森林绿数据条 + 清晰来源角标），与深色系频道形成鲜明视觉反差；专注纯数据/循证权威健康榜单，**每周 4 更（周一 / 周三 / 周五 / 周日）**：
+
+- **四大权威子栏目（按星期自动路由，支持 `--slot mon|wed|fri|sun`）**：
+  - **周一（全球健康数据榜 — WHO GHO OData API，免 Key）**：内置 36 个精选 WHO 指标（预期寿命、HALE、身体活动不足率、高血压、肥胖率、吸烟率、医护密度、UHC 指数、疫苗接种率等；空气质量已并入 `global-cities`），拉取最新年份全球 Top 5；
+  - **周三（食物营养成分 Top 5 / PK — USDA FoodData Central）**：内置经 USDA FDC SR Legacy 官方数值核验的本地精选营养题库 `data/usda_curated_topics.json`（每 100g 蛋白质/钾/膳食纤维/隐形含糖量/维 C/钙/镁/铁/隐形钠等），免 Key 稳定跑通，配置 `USDA_FDC_API_KEY` 后实时调 `api.nal.usda.gov/fdc/v1/foods` 校验更新；
+  - **周五（顶刊健康新研究速递 — Europe PMC API，完全免 Key）**：限定顶刊（Lancet / BMJ / JAMA / NEJM / Nature Medicine）与日常健康主题（sleep / diet / exercise / nutrition / longevity），按发表时间倒序提取最新未发论文的标题、期刊名、年份、PMID 与关键发现摘要；
+  - **周日（循证体检与预防清单 — 美国卫生部 MyHealthfinder API v4，免 Key）**：拉取循证预防主题并提取 3 条核心行动要点。
+- **永久去重与医疗合规 Fail-Closed 闸门**：
+  - 通过 `shared/history_store.py` 永久写入 `history/health-planet.json`，绝不重复发布同一指标/题库/PMID/主题；
+  - 严格强制非空 `source_name` 与 `source_ref`、内置医疗违禁词（“根治”“包治百病”“替代药物”“停药”“抗癌神药”等）全字段递归拦截、画面底栏与视频简介固定附带 `仅供健康科普参考，不构成医疗诊断或治疗建议`。
+- **独立 Environment 与周更 4 次排期**：`.github/workflows/health-planet.yml` 绑定 GitHub Environment `health-planet` 与独立 `concurrency.group`（`health-planet-short`），由 `publish-all.yml` 仅在 America/Toronto 周一(1)/周三(3)/周五(5)/周日(7) 派发；音频优先加载 `shared/assets/audio/health_planet_16s.mp3`，缺失时回退 `shared/assets/audio/a_night_alone_16s.mp3`。
+
+---
+
+## 如何新增频道与一键绑定 YouTube
 
 1. **新建频道目录**：在 `channels/<new-channel>/` 下放置数据抓取、渲染脚本、模板、`requirements.txt`（或 `requirements.lock`）和 `tests/`。
 2. **复用公共底座**：
@@ -332,4 +357,17 @@ PYTHONPATH=".:channels/daily-book" python channels/daily-book/fetch_data.py --de
 PYTHONPATH=".:channels/daily-book" python channels/daily-book/generate_short.py \
   --input channels/daily-book/output/latest_data.json \
   --output-dir channels/daily-book/output/media
+```
+
+### 健康星球（Health Planet）频道（离线单测 / Demo / 4 栏目测试）
+
+```bash
+python -m pip install -r channels/health-planet/requirements.txt
+PYTHONPATH=".:channels/health-planet" python -m unittest discover -s channels/health-planet/tests -v
+
+# 离线 Demo（支持 --slot mon|wed|fri|sun 测试任意星期栏目）并渲染 16 秒 Short
+PYTHONPATH=".:channels/health-planet" python channels/health-planet/fetch_data.py --demo --slot wed
+PYTHONPATH=".:channels/health-planet" python channels/health-planet/generate_short.py \
+  --input channels/health-planet/output/latest_data.json \
+  --output-dir channels/health-planet/output/media
 ```
