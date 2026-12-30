@@ -28,7 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import http_utils
+from shared import history_store, http_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
@@ -40,7 +40,7 @@ POLYMARKET_QUERY_PARAMS: dict[str, Any] = {
     "closed": "false",
     "order": "volume24hr",
     "ascending": "false",
-    "limit": 50,
+    "limit": 100,
 }
 
 MIN_VALID_EVENTS = 4
@@ -199,6 +199,20 @@ EXCLUDED_TEXT_RE = re.compile(
     r"|\b(what\s+price\s+will\s+(?:bitcoin|btc|ethereum|eth|solana|sol|xrp|doge|dogecoin|hyperliquid|hype)|"
     r"(?:bitcoin|btc|ethereum|eth|solana|sol)\s+(?:above|below|reach|dip|hit)\b|"
     r"satoshi\s+move|memecoin|highest\s+temperature|rainfall|snowfall)\b)"
+)
+
+CRYPTO_RE = re.compile(
+    r"(?i)\b(bitcoin|btc|ethereum|eth|solana|sol|xrp|doge|dogecoin|hyperliquid|crypto|cryptocurrency)\b"
+)
+POLICY_RE = re.compile(
+    r"(?i)\b(regulat(?:e|ion|ions|ory)|legislation|bill|law|act|ban|bans)\b"
+    r"|\bsec\b.{0,60}\b(approv\w*|reject\w*|deny|denial)\b"
+    r"|\b(approval|approved|rejected)\b.{0,40}\bsec\b"
+)
+NOISE_RE = re.compile(
+    r"(?i)\b(up or down|updown|price on|truth social posts?|elon musk posts?|"
+    r"(?:how many|number of|count of) (?:x |twitter )?posts?|post count)\b"
+    r"|#\s*(?:of\s+)?(?:tweets?|posts?)\b"
 )
 
 # Category taxonomy (ordered by specificity when classifying matched events)
@@ -376,10 +390,6 @@ CATEGORY_TEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"invade|invasion|military\s+strike|regime|diplomacy|peace\s+deal|cuba|venezuela)\b"
         ),
     ),
-)
-
-PLACEHOLDER_OUTCOME_RE = re.compile(
-    r"(?i)^(?:person\s+[a-z0-9]+|candidate\s+[a-z0-9]+|other|field|none\s+of\s+the\s+above)$"
 )
 
 MONTH_MAP: dict[str, int] = {
@@ -652,6 +662,13 @@ def classify_event_domain(event: dict[str, Any]) -> tuple[bool, str | None, str]
     if EXCLUDED_TEXT_RE.search(combined):
         return False, None, "excluded_text_pattern"
 
+    if NOISE_RE.search(combined):
+        return False, None, "price_or_post_count"
+    if CRYPTO_RE.search(combined):
+        if POLICY_RE.search(combined):
+            return True, "地缘政经", "crypto_policy"
+        return False, None, "crypto_speculation"
+
     # Positive domain classification (tag priority, then text regex fallback)
     for category, cat_tags in CATEGORY_TAGS.items():
         if tags & cat_tags:
@@ -726,20 +743,6 @@ def parse_market_odds(market: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _is_categorical_event(event: dict[str, Any], parsed_markets: list[dict[str, Any]]) -> bool:
-    if event.get("negRisk") is True:
-        return True
-    title_l = str(event.get("title") or "").lower()
-    if any(
-        cue in title_l
-        for cue in ("which ", "who will", "winner", "nominee", "decision", "leader", "next ")
-    ):
-        # Exclude pure date ladders ("... by ...?", "... through ...?")
-        if not re.search(r"\b(by|through|before)\s*\.{2,}\??$", title_l):
-            return True
-    return False
-
-
 def select_primary_market(event: dict[str, Any]) -> dict[str, Any]:
     """Select the most representative active market from an event."""
     raw_markets = event.get("markets")
@@ -751,9 +754,12 @@ def select_primary_market(event: dict[str, Any]) -> dict[str, Any]:
     for market in raw_markets:
         if not isinstance(market, dict):
             continue
-        if market.get("closed") is True or market.get("active") is False:
+        if market.get("active") is not True or market.get("closed") is not False:
             continue
-        if market.get("outcomePrices") is None and market.get("active") is not True:
+        question = str(market.get("question") or "")
+        if NOISE_RE.search(question) or EXCLUDED_TEXT_RE.search(question):
+            continue
+        if CRYPTO_RE.search(question) and not POLICY_RE.search(f"{event.get('title')} {question}"):
             continue
         try:
             parsed_markets.append(parse_market_odds(market))
@@ -767,24 +773,16 @@ def select_primary_market(event: dict[str, Any]) -> dict[str, Any]:
     if len(parsed_markets) == 1:
         return parsed_markets[0]
 
-    non_placeholder = [
-        m
-        for m in parsed_markets
-        if not PLACEHOLDER_OUTCOME_RE.match(m["group_item_title"] or m["outcome_label"])
-    ]
-    pool = non_placeholder or parsed_markets
+    contested = [m for m in parsed_markets if 0.05 <= m["probability"] <= 0.95]
+    if not contested:
+        return max(parsed_markets, key=lambda m: (m["probability"], m["market_volume_24hr"]))
 
-    if _is_categorical_event(event, pool):
-        # Mutually exclusive candidates: lead by YES probability so we report the
-        # consensus favorite (e.g. Fed 25bps, OpenAI, JD Vance) rather than a 0.2% tail.
-        traded = [m for m in pool if m["market_volume_24hr"] > 0]
-        candidates = traded or pool
-        return max(candidates, key=lambda m: (m["probability"], m["market_volume_24hr"]))
-
-    # Date or threshold ladder: prefer live contested rungs (3%–96%) with top 24h volume.
-    contested = [m for m in pool if 0.03 <= m["probability"] <= 0.96]
-    candidates = contested or pool
-    return max(candidates, key=lambda m: (m["market_volume_24hr"], m["probability"]))
+    max_vol = max(m["market_volume_24hr"] for m in contested)
+    return max(contested, key=lambda m: (
+        compute_rank_score(m["market_volume_24hr"], 100 * (m["one_day_price_change"] or 0),
+                           m["probability"], max_volume=max_vol),
+        m["market_volume_24hr"], m["probability"],
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -871,10 +869,14 @@ def build_rule_title_zh(
     question: str = "",
 ) -> str:
     """Map an English Polymarket event title into a crisp, card-safe Chinese headline."""
+    option = outcome_label.strip()
+    if option.casefold() in {"yes", "no"} or option.casefold() in event_title.casefold():
+        option = ""
+    return with_option(_rule_headline(event_title, option), event_title, option)
+
+
+def _rule_headline(event_title: str, outcome: str) -> str:
     title = re.sub(r"\s+", " ", (event_title or "").strip())
-    outcome = (outcome_label or "").strip()
-    if outcome.lower() in {"yes", "no"}:
-        outcome = ""
     title_l = title.lower()
 
     # 1. Fed rate decision
@@ -882,7 +884,7 @@ def build_rule_title_zh(
     if m:
         month_zh = _format_date_zh(m.group(1)) if m.group(1) else ""
         action = _format_fed_outcome_zh(outcome) if outcome else "利率决议"
-        return truncate_title_zh(f"Fed {month_zh}议息：{action}".replace("  ", " "))
+        return truncate_title_zh(f"Fed {month_zh}议息 · {action}".replace("  ", " "))
 
     m = re.search(r"(?i)\bfed\s+(?:cut|decrease|hike|increase)\s+interest\s+rates?", title)
     if m:
@@ -895,7 +897,7 @@ def build_rule_title_zh(
     if re.search(r"(?i)\bbest\s+ai\s+model\b", title):
         year_m = re.search(r"\b(20\d{2})\b", title)
         year = year_m.group(1) if year_m else ""
-        leader = f"：{outcome}领跑" if outcome else ""
+        leader = f" · {outcome}" if outcome else ""
         return truncate_title_zh(f"{year}最强AI模型{leader}")
 
     # 3. US Presidential Nominee / Winner
@@ -903,20 +905,20 @@ def build_rule_title_zh(
     if m:
         party = "共和党" if m.group(1).lower() == "republican" else "民主党"
         year = m.group(2) or ""
-        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        leader = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{year}{party}提名{leader}")
 
     m = re.search(r"(?i)\b(?:us\s+)?presidential\s+election\s+winner\s*(20\d{2})?", title)
     if m and not re.search(r"(?i)\b(french|france|brazil|mexico|korean|taiwan|polish|german)\b", title):
         year = m.group(1) or ""
-        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        leader = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{year}美国总统大选{leader}")
 
     # 4. International Elections
     m = re.search(r"(?i)^([A-Za-z.\s]+?)\s+(?:presidential|general|parliamentary)?\s*election(?:\s+winner)?", title)
     if m:
         country = _country_zh(m.group(1))
-        leader = f"：{_shorten_person(outcome)}领跑" if outcome else ""
+        leader = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{country}大选{leader}")
 
     # 5. Effective ceasefire continues through ...
@@ -1006,7 +1008,7 @@ def build_rule_title_zh(
     if m:
         country = _country_zh(m.group(1))
         year = m.group(2)
-        who = f"：{_shorten_person(outcome)}" if outcome else ""
+        who = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{year}年底{country}掌权者{who}")
 
     # 10. Big Tech / AI company milestones
@@ -1084,10 +1086,26 @@ def build_rule_title_zh(
         translated = re.sub(pattern, repl, translated)
 
     translated = re.sub(r"\s+", " ", translated).strip(" .…")
-    if is_multi_market and outcome and outcome.lower() not in translated.lower():
-        short_out = _shorten_person(outcome) if not re.search(r"\d", outcome) else _format_date_zh(outcome)
-        translated = f"{translated}：{short_out}"
     return truncate_title_zh(translated)
+
+
+def with_option(headline: str, title: str, option: str) -> str:
+    """Reserve headline space for the selected option, including after LLM polish."""
+    if not option or option.casefold() in {"yes", "no"} or option.casefold() in title.casefold():
+        return headline
+    label = SHORT_PERSON_MAP.get(option.lower(), option)
+    if re.search(r"(?i)\b(fed|fomc|federal reserve)\b", title):
+        label = _format_fed_outcome_zh(option)
+    elif re.fullmatch(r"[A-Za-z]+ \d{1,2}(?:,? 20\d{2})?", option):
+        label = _format_date_zh(option)
+    normalized = headline.casefold().replace("基点", "bp")
+    if any(x.casefold() in normalized for x in (option, label)):
+        return headline
+    if " · " in headline and headline.endswith("…"):
+        headline = headline.split(" · ", 1)[0]
+    label = truncate_title_zh(label, 11)
+    base = truncate_title_zh(headline, MAX_TITLE_WEIGHT - _visual_weight(" · " + label))
+    return f"{base} · {label}"
 
 
 def maybe_polish_titles_with_llm(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
@@ -1134,6 +1152,7 @@ def maybe_polish_titles_with_llm(items: list[dict[str, Any]]) -> tuple[list[dict
                 "content": (
                     "你是财经科技短视频编辑。把给定 Polymarket 英文盘口改写为精准、克制、新闻快讯风的"
                     "中文短标题（每条不超过16个汉字宽度，保留 Fed/OpenAI/Nvidia/Trump 等常见专有名词）。"
+                    "保留子选项及方向，不要把选中的子盘称为领跑者。"
                     "返回严格 JSON：{\"titles\": {\"<id>\": \"<中文短标题>\"}}。"
                 ),
             },
@@ -1158,7 +1177,9 @@ def maybe_polish_titles_with_llm(items: list[dict[str, Any]]) -> tuple[list[dict
         for item in items:
             candidate = titles_map.get(item["id"])
             if isinstance(candidate, str) and candidate.strip():
-                item["title_zh"] = truncate_title_zh(candidate.strip())
+                item["title_zh"] = with_option(
+                    truncate_title_zh(candidate.strip()), item["title_en"], item.get("group_item_title", "")
+                )
                 applied = True
         return items, applied
     except Exception as exc:
@@ -1209,7 +1230,7 @@ def compute_rank_score(
     vol_norm = min(1.0, max(0.0, log_vol / log_max)) if log_max > 0 else 0.0
     move_norm = min(1.5, abs(delta_pp) / 15.0)
     liveness = 0.25 if 0.02 <= probability <= 0.98 else -0.45
-    return round(0.55 * vol_norm + 0.45 * move_norm + liveness, 4)
+    return round(0.30 * vol_norm + 0.70 * move_norm + liveness, 4)
 
 
 def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any]:
@@ -1226,7 +1247,7 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
     if not math.isfinite(prob) or not (0.0 <= prob <= 1.0):
         raise ValueError(f"Event {event.get('slug')!r} has out-of-range probability: {prob!r}")
 
-    delta_pp, delta_label, delta_direction = format_delta_pct(primary["one_day_price_change"])
+    _, delta_label, delta_direction = format_delta_pct(primary["one_day_price_change"])
     raw_markets = event.get("markets") or []
     is_multi = len(raw_markets) > 1
     title_en = str(event.get("title") or "").strip()
@@ -1249,12 +1270,14 @@ def build_event_record(event: dict[str, Any], category_zh: str) -> dict[str, Any
         "category": category_zh,
         "title_en": title_en,
         "title_zh": title_zh,
+        "group_item_title": primary["group_item_title"],
+        "market_id": primary["market_id"],
         "question_en": primary["question"],
         "outcome_label": outcome_for_title or primary["outcome_label"],
-        "probability": round(prob, 4),
+        "probability": prob,
         "probability_pct": round(prob * 100.0, 1),
         "probability_label": format_probability_pct(prob),
-        "delta_24h_pp": delta_pp,
+        "delta_24h_pp": (primary["one_day_price_change"] or 0) * 100,
         "delta_label": delta_label,
         "delta_direction": delta_direction,
         "volume_24hr": round(volume_24hr, 2),
@@ -1269,12 +1292,18 @@ def select_top_events(
     *,
     top_n: int = TOP_N,
     max_per_cluster: int = 1,
+    recent: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    if not candidates:
+    if not candidates or top_n <= 0:
         return []
     max_vol = max(item["volume_24hr"] for item in candidates)
     scored: list[dict[str, Any]] = []
+    cooled = []
+    seen = set()
     for item in candidates:
+        if not item["id"] or item["id"] in seen:
+            continue
+        seen.add(item["id"])
         copy = dict(item)
         copy["rank_score"] = compute_rank_score(
             item["volume_24hr"],
@@ -1282,7 +1311,16 @@ def select_top_events(
             item["probability"],
             max_volume=max_vol,
         )
-        scored.append(copy)
+        entry = (recent or {}).get(item["id"])
+        meta = entry.get("meta") if isinstance(entry, dict) else None
+        previous = parse_finite_float(meta.get("probability")) if isinstance(meta, dict) else None
+        # Compare unrounded prices, never the rounded percentages on the cards.
+        if (previous is not None and 0 <= previous <= 1
+                and round(abs(item["probability"] - previous), 12) < 0.03
+                and abs(item["delta_24h_pp"]) < 3):
+            cooled.append(copy)
+        else:
+            scored.append(copy)
 
     scored.sort(
         key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"]), x["slug"]),
@@ -1313,6 +1351,10 @@ def select_top_events(
         key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"])),
         reverse=True,
     )
+    missing = min(top_n, MIN_VALID_EVENTS) - len(selected)
+    if missing > 0:
+        cooled.sort(key=lambda x: x["volume_24hr"], reverse=True)
+        selected.extend(cooled[:missing])
     for rank, item in enumerate(selected, start=1):
         item["rank"] = rank
     return selected
@@ -1381,6 +1423,7 @@ def build_daily_payload(
     *,
     now: datetime | None = None,
     source_mode: str = "live",
+    history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Full single-source-of-truth transform from raw Polymarket events to standardized JSON."""
     current = (now or datetime.now(CHANNEL_TZ)).astimezone(CHANNEL_TZ)
@@ -1413,7 +1456,12 @@ def build_daily_payload(
             malformed_errors=malformed_errors,
         )
 
-    top_events = select_top_events(valid_records, top_n=TOP_N, max_per_cluster=1)
+    recent = {"entries": {
+        key: entry for key, entry in (history or {}).get("entries", {}).items()
+        if isinstance(entry, dict) and entry.get("recorded_at")
+    }}
+    history_store.prune_entries(recent, ttl_days=2, now=current)
+    top_events = select_top_events(valid_records, recent=recent["entries"])
     top_events, llm_polished = maybe_polish_titles_with_llm(top_events)
 
     quality_gate = validate_quality_gate(
@@ -1642,7 +1690,8 @@ def main(argv: list[str] | None = None) -> int:
         raw_events = fetch_raw_events()
         source_mode = "live"
 
-    payload = build_daily_payload(raw_events, source_mode=source_mode)
+    history = None if args.demo else history_store.HistoryStore("tech-pol-odds").load()
+    payload = build_daily_payload(raw_events, source_mode=source_mode, history=history)
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

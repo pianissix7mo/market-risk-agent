@@ -290,6 +290,76 @@ def _sample_polymarket_batch() -> list[dict]:
 
 
 class PolymarketParsingAndFilteringTests(unittest.TestCase):
+    def test_noise_overrides_positive_tags_and_policy_survives(self):
+        def keep(title):
+            return fetch_data.classify_event_domain({"tags": ["politics", "tech"], "title": title})[0]
+
+        for name in ("BTC", "ETH", "SOL", "XRP", "DOGE", "Solana", "Bitcoin", "Ethereum"):
+            self.assertFalse(keep(f"Will {name} close above $500 today?"))
+        for title in ("Up or down", "Price on Friday", "Elon Musk tweets this week",
+                      "Trump # of tweets", "How many tweets?", "Truth Social posts",
+                      "How many X posts by Elon Musk?"):
+            self.assertFalse(keep(title), title)
+        self.assertTrue(keep("Will the SEC approve an ETH ETF?"))
+        self.assertTrue(keep("Will Congress pass a Bitcoin regulation bill?"))
+        self.assertTrue(keep("Will the Netherlands hold an election?"))
+
+    def test_market_selection_and_option(self):
+        event = fetch_data.demo_raw_events()[1]
+        hold, cut = event["markets"]
+        cut.update(oneDayPriceChange=-0.15, outcomePrices=[0.05, 0.95])
+        for invalid in ({"closed": True}, {"active": False}, {"active": None},
+                        {"closed": None}, {"outcomePrices": "[0.5]"}):
+            event["markets"].insert(0, dict(hold, oneDayPriceChange=0.8, **invalid))
+        record = fetch_data.build_event_record(event, "宏观利率")
+        self.assertEqual(record["market_id"], cut["id"])
+        self.assertIn("降息25bp", record["title_zh"])
+        cut.update(outcomePrices=[0.049, 0.951])
+        self.assertEqual(fetch_data.select_primary_market(event)["market_id"], hold["id"])
+        hold.update(outcomePrices=[0.02, 0.98])
+        self.assertEqual(fetch_data.select_primary_market(event)["market_id"], cut["id"])
+        headline = fetch_data.with_option("美国对华关税落地", "Tariffs on China?", "25%")
+        self.assertTrue(headline.endswith(" · 25%"))
+        self.assertEqual(fetch_data.with_option(headline, "Tariffs on China?", "25%"), headline)
+
+    def test_cooldown_precision_expiry_and_minimum_volume_backfill(self):
+        now = datetime(2026, 12, 30, 12, tzinfo=TORONTO_TZ)
+        batch = [_make_event(event_id=str(i), slug=f"news-{i}", title=f"Election {i}",
+                             tags=["politics"], one_day_change=0.02999,
+                             volume24hr=1_000_000 * (6 - i)) for i in range(5)]
+        entries = {}
+        def rank():
+            result = fetch_data.build_daily_payload(batch, now=now, history={"entries": entries})
+            return [r["id"] for r in result["events"]]
+
+        def seen(day, price):
+            return {"recorded_at": f"2026-12-{day}T17:00:00Z", "meta": {"probability": price}}
+
+        entries["0"] = seen(28, 0.65001)
+        self.assertEqual(rank(), ["1", "2", "3", "4"])
+        entries["1"] = seen(29, 0.68)
+        self.assertEqual(rank(), ["2", "3", "4", "0"])
+        entries.pop("1")
+        for delta in (0.03, -0.03):
+            batch[0]["markets"][0]["oneDayPriceChange"] = delta
+            self.assertEqual(rank()[0], "0")
+        batch[0]["markets"][0]["oneDayPriceChange"] = 0.01
+        entries["0"] = seen(29, 0.65)
+        self.assertIn("0", rank())
+        entries["0"] = seen(27, 0.68)
+        self.assertIn("0", rank())
+        batch[:] = batch[:3] + [batch[0]]
+        with self.assertRaisesRegex(RuntimeError, "Only 3 valid"):
+            rank()
+
+    @mock.patch.object(fetch_data.history_store.HistoryStore, "load")
+    @mock.patch.object(fetch_data.history_store.HistoryStore, "record")
+    def test_demo_ignores_history(self, record, load):
+        with tempfile.TemporaryDirectory() as tmp:
+            fetch_data.main(["--demo", "--output", str(Path(tmp) / "demo.json")])
+        load.assert_not_called()
+        record.assert_not_called()
+
     def test_parse_json_list_and_market_odds_handles_encoded_strings_and_errors(self) -> None:
         self.assertEqual(fetch_data.parse_json_list('["Yes", "No"]'), ["Yes", "No"])
         self.assertEqual(fetch_data.parse_json_list('["0.68","0.32"]'), ["0.68", "0.32"])
@@ -472,13 +542,15 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
                 ]
             )
 
-    def test_fetch_data_main_queries_exact_gamma_endpoint_and_writes_json(self) -> None:
+    @mock.patch.object(fetch_data.history_store.HistoryStore, "load", return_value={"entries": {}})
+    def test_fetch_data_main_queries_exact_gamma_endpoint_and_writes_json(self, load) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_file = Path(tmp) / "latest_data.json"
             with mock.patch.object(
                 fetch_data.http_utils, "get_json", return_value=_sample_polymarket_batch()
             ) as get_mock:
                 rc = fetch_data.main(["--output", str(out_file)])
+            load.assert_called_once()
             self.assertEqual(rc, 0)
             self.assertTrue(out_file.is_file())
             get_mock.assert_called_once()
@@ -490,7 +562,7 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
                     "closed": "false",
                     "order": "volume24hr",
                     "ascending": "false",
-                    "limit": 50,
+                    "limit": 100,
                 },
             )
             saved = json.loads(out_file.read_text(encoding="utf-8"))
@@ -580,8 +652,10 @@ class RenderAndContractTests(unittest.TestCase):
             parsed_long, _ = youtube_upload.parse_metadata(meta)
         self.assertEqual(parsed_long, long_title)
 
-    def test_youtube_upload_cli_contract_for_tech_pol_odds_channel(self) -> None:
+    @mock.patch.object(youtube_upload.history_store.HistoryStore, "record")
+    def test_youtube_upload_cli_contract_for_tech_pol_odds_channel(self, record) -> None:
         payload = self._sample_payload(count=5)
+        payload["source_mode"] = "live"
         _t, _d, content = generate_short.build_title_description(payload)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -637,6 +711,10 @@ class RenderAndContractTests(unittest.TestCase):
                                         ]
                                     )
 
+            record.assert_called_once()
+            meta = record.call_args.kwargs["meta_by_id"]
+            self.assertEqual({k: v["probability"] for k, v in meta.items()},
+                             {e["id"]: e["probability"] for e in payload["events"]})
             self.assertEqual(save_mock.call_count, 2)
             self.assertEqual(save_mock.call_args.kwargs["channel"], "tech-pol-odds")
             self.assertEqual(captured_upload_kwargs["category_id"], "25")

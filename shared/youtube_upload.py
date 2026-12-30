@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import state_sync
+from shared import history_store, state_sync
 
 
 SCOPES = [
@@ -776,6 +776,15 @@ def main(argv: list[str] | None = None) -> None:
             f"Video uploaded to YouTube (video_id={video_id}) but failed to persist "
             f"confirmed state for {key}: {exc}"
         ) from exc
+
+    if channel == "tech-pol-odds":
+        data = json.loads(data_path.read_text(encoding="utf-8"))
+        if data.get("source_mode") == "live":
+            metadata = {
+                item["id"]: {"probability": item["probability"], "market_id": item.get("market_id")}
+                for item in data["events"]
+            }
+            history_store.HistoryStore(channel, ttl_days=2).record(metadata.keys(), meta_by_id=metadata)
 
 
 if __name__ == "__main__":
