@@ -54,7 +54,10 @@ class Tests(unittest.TestCase):
     @patch('daily.render')
     @patch('daily.authorize')
     @patch('daily.upload',side_effect=TimeoutError)
-    def test_uncertain(self,upload,*args):
+    def test_uncertain(self,upload,authorize,render,fetch):
+        # Match the production renderer contract; metadata normalization now
+        # handles actual text rather than a chain of MagicMock attributes.
+        render.return_value = {"title": "Fixture title", "description": "Fixture description"}
         store=Mock(data={})
         with self.assertRaises(TimeoutError): daily.run(D,store,'private')
         with self.assertRaises(RuntimeError): daily.run(D,store,'private')
