@@ -28,7 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store, http_utils
+from shared import gemini_copy, history_store, http_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
@@ -46,7 +46,6 @@ POLYMARKET_QUERY_PARAMS: dict[str, Any] = {
 MIN_VALID_EVENTS = 4
 TOP_N = 5
 MAX_TITLE_WEIGHT = 18.0
-DEFAULT_LLM_TIMEOUT = 12.0
 
 # ---------------------------------------------------------------------------
 # Domain taxonomy: strict exclusions ALWAYS override inclusions.
@@ -907,7 +906,19 @@ def build_rule_title_zh(
     option = outcome_label.strip()
     if option.casefold() in {"yes", "no"} or option.casefold() in event_title.casefold():
         option = ""
-    return truncate_title_zh(neutral_title(with_option(_rule_headline(event_title, option), event_title, option)))
+    headline = _rule_headline(event_title, option)
+    # A rule may have cut the decisive condition. Recover a complete source question.
+    if headline.endswith("…") or "..." in headline or headline == event_title.strip():
+        if question and question.rstrip(" ?") != event_title.rstrip(" ?"):
+            # The specific submarket question already includes the selected leg,
+            # except for a non-binary event option absent from the question.
+            headline = question
+            if is_multi_market and option and set(re.findall(r"\w+", option.casefold())) <= set(
+                    re.findall(r"\w+", question.casefold())):
+                return neutral_title(headline)
+        else:
+            headline = event_title
+    return neutral_title(with_option(headline, headline, option))
 
 
 def _rule_headline(event_title: str, outcome: str) -> str:
@@ -1104,50 +1115,8 @@ def _rule_headline(event_title: str, outcome: str) -> str:
             model = model_m.group(1).upper() if model_m else "重磅新品"
             return truncate_title_zh(f"{brand}发布{model}")
 
-    # 11. General rule-based glossary cleaner (fallback for arbitrary unseen events)
-    translated = title
-    translated = re.sub(r"(?i)^will\s+(?:the\s+)?", "", translated)
-    translated = re.sub(r"\?+$", "", translated).strip()
-
-    glossary: tuple[tuple[str, str], ...] = (
-        (r"(?i)\bUnited States\b|\bU\.S\.A?\.?\b", "美国"),
-        (r"(?i)\bFederal Reserve\b", "Fed"),
-        (r"(?i)\bChina\b", "中国"),
-        (r"(?i)\bTaiwan\b", "台湾"),
-        (r"(?i)\bIran\b", "伊朗"),
-        (r"(?i)\bIsrael\b", "以色列"),
-        (r"(?i)\bRussia\b", "俄罗斯"),
-        (r"(?i)\bUkraine\b", "乌克兰"),
-        (r"(?i)\bCuba\b", "古巴"),
-        (r"(?i)\bVenezuela\b", "委内瑞拉"),
-        (r"(?i)\bFrance\b|\bFrench\b", "法国"),
-        (r"(?i)\bGermany\b|\bGerman\b", "德国"),
-        (r"(?i)\bJapan\b|\bJapanese\b", "日本"),
-        (r"(?i)\bEuropean Union\b", "欧盟"),
-        (r"(?i)\bSupreme Court\b", "美最高法"),
-        (r"(?i)\binterest rates?\b", "利率"),
-        (r"(?i)\brate cut\b", "降息"),
-        (r"(?i)\brate hike\b", "加息"),
-        (r"(?i)\btariffs?\b", "关税"),
-        (r"(?i)\binflation\b", "通胀"),
-        (r"(?i)\brecession\b", "衰退"),
-        (r"(?i)\bceasefire\b", "停火"),
-        (r"(?i)\bsanctions?\b", "制裁"),
-        (r"(?i)\belection\b", "大选"),
-        (r"(?i)\bpresident(?:ial)?\b", "总统"),
-        (r"(?i)\bsemiconductors?\b|\bchips?\b", "芯片"),
-        (r"(?i)\bin\s+us\s+custody\b", "遭美方拘押"),
-        (r"(?i)\bpeace\s+deal\b", "和平协议"),
-        (r"(?i)\bnuclear\s+deal\b", "核协议"),
-        (r"(?i)\bby\s+end\s+of\s+(20\d{2})\b", r"\1年底前"),
-        (r"(?i)\bbefore\s+(20\d{2})\b", r"\1年前"),
-        (r"(?i)\bin\s+(20\d{2})\b", r"\1年"),
-    )
-    for pattern, repl in glossary:
-        translated = re.sub(pattern, repl, translated)
-
-    translated = re.sub(r"\s+", " ", translated).strip(" .…")
-    return truncate_title_zh(translated)
+    # An unknown title reads better intact than cut in half by a mixed-language glossary.
+    return title
 
 
 def with_option(headline: str, title: str, option: str) -> str:
@@ -1164,91 +1133,79 @@ def with_option(headline: str, title: str, option: str) -> str:
         return headline
     if " · " in headline and headline.endswith("…"):
         headline = headline.split(" · ", 1)[0]
-    label = truncate_title_zh(label, 11)
-    base = truncate_title_zh(headline, MAX_TITLE_WEIGHT - _visual_weight(" · " + label))
-    return f"{base} · {label}"
+    return f"{headline} · {label}"
 
 
-def maybe_polish_titles_with_llm(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """Optionally polish Chinese titles using an OpenAI-compatible LLM when a key is set.
+def _preserves_conditions(candidate: str, question: str, option: str) -> bool:
+    source = question + " " + option
+    if re.search(r"(?i)\bno release|\bnot release|\bwill not|\bwon't", source) and not re.search(
+        r"未|不|无|没有", candidate
+    ):
+        return False
+    for version in re.findall(r"(?<!\d)\d+\.\d+\+?", source):
+        if version.endswith("+"):
+            if not re.search(re.escape(version[:-1]) + r"(?:\+|及以上|或更高|以上)", candidate):
+                return False
+        elif version not in candidate:
+            return False
+    for mon, day, year in re.findall(
+        r"(?i)\b(" + "|".join(MONTH_MAP) + r")\s+(\d{1,2})(?:,?\s+(20\d{2}))?\b", source
+    ):
+        m, d = MONTH_MAP[mon.lower()], int(day)
+        if not re.search(rf"(?<!\d)0?{m}(?:月|/|\.)0?{d}(?!\d)", candidate):
+            if not (m == 12 and d == 31 and ("年底" in candidate or "年末" in candidate)):
+                return False
+    # Bps, percentages, and numeric ranges in a selected option must survive translation.
+    numeric_option = re.sub(r"(?i)\b(?:" + "|".join(MONTH_MAP) + r")\s+\d{1,2}(?:,?\s+20\d{2})?", "", option)
+    return all(re.search(r"(?<![\d.])" + re.escape(n) + r"(?![\d.])", candidate)
+               for n in re.findall(r"\d+(?:\.\d+)?", numeric_option))
 
-    Guarantees zero network calls when no API key is configured, and silently falls back
-    to deterministic rule-based titles on any error or malformed response.
-    """
-    if os.environ.get("DISABLE_LLM_TITLES", "").strip().lower() in {"1", "true", "yes"}:
+
+def maybe_polish_titles_with_llm(
+    items: list[dict[str, Any]], *, source_events: dict[str, dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """One bounded editorial pass over the selected board, never over its numbers."""
+    if any(os.getenv(k, "").strip().lower() in {"1", "true", "yes"} for k in ("DISABLE_LLM_TITLES", "DISABLE_LLM")):
         return items, False
 
-    api_key = (
-        os.environ.get("LLM_API_KEY")
-        or os.environ.get("OPENAI_API_KEY")
-        or ""
-    ).strip()
-    if not api_key:
-        return items, False
+    rows: list[dict[str, str]] = []
+    for item in items:
+        source = (source_events or {}).get(item["id"], {})
+        market = next((m for m in (source.get("markets") or []) if isinstance(m, dict)
+                       and str(m.get("id") or "") == str(item.get("market_id") or "")), {})
+        row = {"id": item["id"], "title": str(source.get("title") or item["title_en"]),
+               "question": str(market.get("question") or item.get("question_en") or ""),
+               "option": str(market.get("groupItemTitle") or item.get("group_item_title")
+                             or item.get("outcome_label") or ""),
+               "outcome": str(item.get("outcome_label") or ""),
+               "end_date": str(item.get("end_date") or ""),
+               "direction_24h": str(item.get("delta_direction") or "")}
+        # Skip this record rather than truncate the condition at the end of a question.
+        if all(len(v) <= 700 for v in row.values()):
+            rows.append(row)
 
-    base_url = (
-        os.environ.get("LLM_BASE_URL")
-        or os.environ.get("OPENAI_BASE_URL")
-        or "https://api.openai.com/v1"
-    ).strip().rstrip("/")
-    model = (os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
-
-    prompt_items = [
-        {
-            "id": item["id"],
-            "title_en": item["title_en"],
-            "outcome": item["outcome_label"],
-            "rule_title_zh": item["title_zh"],
-            "probability": item["probability_label"],
-        }
-        for item in items
-    ]
-    payload = {
-        "model": model,
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "你是财经科技短视频编辑。把给定 Polymarket 英文盘口改写为精准、克制、新闻快讯风的"
-                    "中文短标题（每条不超过16个汉字宽度，保留 Fed/OpenAI/Nvidia/Trump 等常见专有名词）。"
-                    "保留子选项及方向，不要把选中的子盘称为领跑者。"
-                    "返回严格 JSON：{\"titles\": {\"<id>\": \"<中文短标题>\"}}。"
-                ),
-            },
-            {"role": "user", "content": json.dumps(prompt_items, ensure_ascii=False)},
-        ],
-    }
-
-    try:
-        response = http_utils.post_json(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json_body=payload,
-            timeout=DEFAULT_LLM_TIMEOUT,
-            max_attempts=2,
-        )
-        content = response["choices"][0]["message"]["content"]
-        parsed = json.loads(content)
-        titles_map = parsed.get("titles") if isinstance(parsed, dict) else None
-        if not isinstance(titles_map, dict):
-            return items, False
-        applied = False
-        for item in items:
-            candidate = titles_map.get(item["id"])
-            if isinstance(candidate, str) and candidate.strip():
-                item["title_zh"] = with_option(
-                    truncate_title_zh(candidate.strip()), item["title_en"], item.get("group_item_title", "")
-                )
-                applied = True
-        return items, applied
-    except Exception as exc:
-        print(
-            f"WARNING: Optional LLM title polish failed ({exc}); keeping deterministic rule titles.",
-            file=sys.stderr,
-        )
-        return items, False
+    source_by_id = {row["id"]: row for row in rows}
+    titles = gemini_copy.request_copy(
+        "为政经/科技预测事件写简短自然中文问句，通常12–22字，最多两行。"
+        "必须保留可识别的主体、条件、时间和被选子选项；英文专名可保留，但不要夹杂半句英文。"
+        "有月份和日期要用阿拉伯数字写出月日，负向选项务必明确否定，版本号与加号保留。"
+        "question才是具体盘口；end_date是结算时间，绝不能替换问题的截止日。以问句或假设表述。"
+        "不要把问题写成已经发生的新闻，或把选项说成胜者。不复述概率或变动，不添加事实、下注措辞或建议。"
+        "若意思不清请返回空字符串，而不是补猜。", rows, "titles")
+    applied = False
+    for item in items:
+        candidate = titles.get(item["id"], "").strip()
+        if (gemini_copy.plain_zh(candidate, low=4, high=56) and _visual_weight(candidate) <= 32
+                and not _GAMBLING.search(candidate)):
+            # Preserve checkable numeric sub-options even when an otherwise fluent
+            # response omits them. Leave the deterministic original if in doubt.
+            row = source_by_id[item["id"]]
+            question, option = row["question"], row["option"]
+            if not _preserves_conditions(candidate, question, option):
+                continue
+            item["title_zh"] = candidate
+            applied = True
+    return items, applied
 
 
 # ---------------------------------------------------------------------------
@@ -1529,10 +1486,10 @@ def build_daily_payload(
     }}
     history_store.prune_entries(recent, ttl_days=2, now=current)
     top_events = select_top_events(valid_records, recent=recent["entries"])
-    top_events, llm_polished = maybe_polish_titles_with_llm(top_events)
-    if llm_polished:
-        for item in top_events:
-            item["title_zh"] = truncate_title_zh(neutral_title(item["title_zh"]))
+    llm_polished = False
+    if source_mode == "live":
+        source_events = {str(e.get("id") or e.get("slug") or ""): e for e, _ in domain_events}
+        top_events, llm_polished = maybe_polish_titles_with_llm(top_events, source_events=source_events)
 
     quality_gate = validate_quality_gate(
         top_events,

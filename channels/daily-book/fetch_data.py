@@ -25,7 +25,7 @@ Single source of truth for the Chinese ``daily-book`` channel ("一日一书"):
     0: 中文付费畅销 Top 5; 1: 中文热门免费 Top 5; 2: 全球飙升热读 Top 5;
     3: 本周学科专题书单 Top 5 (from the current ISO week's Tier 3 subject).
 - Chinese-channel presentation for English books:
-  * Supports optional OpenAI-compatible LLM env vars (``LLM_API_KEY`` / ``OPENAI_API_KEY``,
+  * Supports optional Google Gemini display copy (``LLM_API_KEY``,
     ``LLM_BASE_URL``, ``LLM_MODEL``) to generate a concise Chinese one-sentence intro.
   * Zero-LLM-key mode formats a structured Chinese card summary with standard prefix
     (e.g. ``【全球热读 · 心理学】``), concise original title, author, and heat metrics.
@@ -59,7 +59,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store, http_utils
+from shared import gemini_copy, history_store, http_utils
 
 CHANNEL_SLUG = "daily-book"
 CHANNEL_NAME = "一日一书"
@@ -85,7 +85,6 @@ OPEN_LIBRARY_SEARCH_URL = "https://openlibrary.org/search.json"
 OPEN_LIBRARY_WORK_URL = "https://openlibrary.org/works/{olid}.json"
 OPEN_LIBRARY_COVER_URL = "https://covers.openlibrary.org/b/id/{cover_i}-L.jpg?default=false"
 
-DEFAULT_LLM_TIMEOUT = 12.0
 
 # Ordered Tier 1 Apple Books RSS Top 100 feeds: TW paid/free + HK paid/free primary, US paid supplement.
 APPLE_CHART_FEEDS: tuple[dict[str, Any], ...] = (
@@ -718,17 +717,15 @@ def synthesize_fallback_summary(book: dict[str, Any]) -> str:
     """Build a natural Chinese one-sentence summary when upstream description is absent."""
     source_label = _clean_text(book.get("source_label")) or "热门书榜"
     rank = _parse_positive_int(book.get("chart_rank") or book.get("rank"))
-    genre = _clean_text(book.get("genre_label")) or "精选书目"
     year = _parse_positive_int(book.get("publish_year"))
     editions = _parse_positive_int(book.get("edition_count"))
-    author = _clean_text(book.get("author")) or "知名作者"
-
-    rank_part = f"登上{source_label}第 {rank} 名" if rank else f"入选{source_label}"
-    if year and editions and editions >= 5:
-        return f"{author}代表作，首版于 {year} 年并累计 {editions} 个版本，今日{rank_part}。"
+    rank_part = f"{source_label}第 {rank} 名" if rank else f"入选{source_label}"
+    facts = [rank_part]
     if year:
-        return f"{author}于 {year} 年推出的{genre}关注之作，今日热度攀升并{rank_part}。"
-    return f"{author}创作的{genre}热门读物，今日读者关注度飙升，{rank_part}。"
+        facts.append(f"目录所列出版年份为 {year} 年")
+    if editions:
+        facts.append(f"收录 {editions} 个版本")
+    return "，".join(facts) + "。"
 
 
 def _pick_chinese_category_tag(book: dict[str, Any]) -> str:
@@ -803,103 +800,24 @@ def maybe_localize_summaries_with_llm(
     *,
     errors: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Optionally generate concise Chinese one-sentence book intros via repo's LLM env vars.
-
-    Uses the repository's existing optional OpenAI-compatible env vars:
-    ``LLM_API_KEY`` / ``OPENAI_API_KEY``, ``LLM_BASE_URL`` / ``OPENAI_BASE_URL``,
-    and ``LLM_MODEL`` / ``OPENAI_MODEL``. Guarantees zero network calls when no API key
-    is configured or no English book requires localization, and silently keeps the
-    structured Chinese fallback summary on any error or malformed response.
-    """
-    if (
-        os.environ.get("DISABLE_LLM_SUMMARIES", "").strip().lower() in {"1", "true", "yes"}
-        or os.environ.get("DISABLE_LLM", "").strip().lower() in {"1", "true", "yes"}
-    ):
+    """Summarize catalog descriptions; never infer content from a title or ranking."""
+    if any(os.getenv(k, "").lower() in {"1", "true", "yes"}
+           for k in ("DISABLE_LLM", "DISABLE_LLM_SUMMARIES")):
         return books, False
-
-    api_key = (
-        os.environ.get("LLM_API_KEY")
-        or os.environ.get("OPENAI_API_KEY")
-        or ""
-    ).strip()
-    if not api_key:
-        return books, False
-
-    targets = [b for b in books if b.get("needs_zh_localization")]
-    if not targets:
-        return books, False
-
-    base_url = (
-        os.environ.get("LLM_BASE_URL")
-        or os.environ.get("OPENAI_BASE_URL")
-        or "https://api.openai.com/v1"
-    ).strip().rstrip("/")
-    model = (os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
-
-    prompt_items = [
-        {
-            "book_id": b["book_id"],
-            "title": b["title"],
-            "author": b["author"],
-            "category_zh": _pick_chinese_category_tag(b),
-            "publish_year": b.get("publish_year"),
-            "source_label": b.get("source_label"),
-            "raw_description": _clean_text(b.get("raw_description"))[:260],
-        }
-        for b in targets
-    ]
-    payload = {
-        "model": model,
-        "temperature": 0.3,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "你是中文读书短视频编辑。请根据给定的英文图书元信息与简介，为每本书撰写一句凝练、"
-                    "准确、适合中文书房频道展示的中文一句话导读（30~60个汉字，不虚构未提及情节）。"
-                    "返回严格 JSON：{\"summaries\": {\"<book_id>\": \"<中文一句话简介>\"}}。"
-                ),
-            },
-            {"role": "user", "content": json.dumps(prompt_items, ensure_ascii=False)},
-        ],
-    }
-
-    try:
-        response = http_utils.post_json(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json_body=payload,
-            timeout=DEFAULT_LLM_TIMEOUT,
-            max_attempts=2,
-            user_agent=DAILY_BOOK_USER_AGENT,
-        )
-        content = response["choices"][0]["message"]["content"]
-        parsed = json.loads(content)
-        summaries_map = parsed.get("summaries") if isinstance(parsed, dict) else None
-        if not isinstance(summaries_map, dict):
-            return books, False
-
-        applied = False
-        for book in targets:
-            candidate = summaries_map.get(book["book_id"])
-            if isinstance(candidate, str) and has_cjk(candidate) and len(candidate.strip()) >= 8:
-                cleaned = clean_summary_text(candidate.strip(), max_cjk_chars=68)
-                if cleaned and has_cjk(cleaned):
-                    book["summary"] = cleaned
-                    book["summary_source"] = "llm_zh"
-                    book["needs_zh_localization"] = False
-                    applied = True
-        return books, applied
-    except Exception as exc:
-        msg = f"optional_llm_summary: {exc}"
-        if errors is not None:
-            errors.append(msg)
-        print(
-            f"WARNING: Optional LLM Chinese summary failed ({exc}); keeping structured Chinese summary.",
-            file=sys.stderr,
-        )
-        return books, False
+    targets = [b for b in books if len(_clean_text(b.get("raw_description"))) >= 24]
+    items = [{"id": str(b["book_id"]), "title": _clean_text(b.get("title"))[:180],
+              "description": _clean_text(b["raw_description"])[:1200]} for b in targets]
+    summaries = gemini_copy.request_copy(
+        "根据随附的出版方或目录简介，用一句自然大白话说这本书讲什么，目标25–35个中文字，不写推荐语、套话或读后感。"
+        "不得仅复述书名、作者、排名、评分，不引述原文，不添加任何简介没有的人物、情节或结论。"
+        "资料仅为版本广告、开场引语或不足以提炼时，该条返回空字符串。", items, "summaries")
+    applied = False
+    for book in targets:
+        candidate = summaries.get(str(book["book_id"]), "").strip()
+        if gemini_copy.plain_zh(candidate, low=10, high=48):
+            book.update(summary=candidate, summary_source="llm_zh", needs_zh_localization=False)
+            applied = True
+    return books, applied
 
 
 def normalize_genres(raw_genres: Any) -> tuple[list[str], str]:
@@ -1277,10 +1195,7 @@ def parse_open_library_work(
         raw.get("ratings_average") if raw.get("ratings_average") is not None else extra.get("ratings_average"),
         raw.get("ratings_count") if raw.get("ratings_count") is not None else extra.get("ratings_count"),
     )
-    first_sentence_raw = extra.get("first_sentence")
-    if isinstance(first_sentence_raw, list) and first_sentence_raw:
-        first_sentence_raw = first_sentence_raw[0]
-    raw_desc = clean_summary_text(raw.get("description") or first_sentence_raw, max_cjk_chars=68, max_en_chars=240)
+    raw_desc = clean_summary_text(raw.get("description"), max_cjk_chars=550, max_en_chars=1200)
 
     genres, genre_label = normalize_genres(raw.get("subject") or raw.get("subjects"))
     subject_slug = str(subject_meta["slug"]) if isinstance(subject_meta, dict) and subject_meta.get("slug") else None
@@ -1422,7 +1337,7 @@ def enrich_apple_candidate(
         if _clean_text(info.get("artistName")):
             enriched["author"] = to_simplified_zh(_clean_text(info["artistName"]))
 
-        raw_desc = clean_summary_text(info.get("description"), max_cjk_chars=68, max_en_chars=240)
+        raw_desc = clean_summary_text(info.get("description"), max_cjk_chars=550, max_en_chars=1200)
         if raw_desc:
             enriched["raw_description"] = raw_desc
             if has_cjk(raw_desc):
@@ -1463,7 +1378,7 @@ def enrich_open_library_candidate(
                 errors.append(f"open_library_work({enriched['book_id']}): {exc}")
             work_info = None
         if isinstance(work_info, dict):
-            raw_desc = clean_summary_text(work_info.get("description"), max_cjk_chars=68, max_en_chars=240)
+            raw_desc = clean_summary_text(work_info.get("description"), max_cjk_chars=550, max_en_chars=1200)
             if raw_desc:
                 enriched["raw_description"] = raw_desc
                 if has_cjk(raw_desc):

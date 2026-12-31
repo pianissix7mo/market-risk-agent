@@ -789,7 +789,14 @@ window.layout = () => {
       range.selectNodeContents(e);
       return range.getBoundingClientRect().width;
     };
-    while (measure() > limit && size > 14) {
+    const headline = e.matches('.hero-event-name, .row-title, .focus-event-title, .pulse-sub');
+    if (headline) {
+      e.style.whiteSpace = 'normal';
+      e.style.overflowWrap = 'anywhere';
+      e.style.maxWidth = limit + 'px';
+      e.style.lineHeight = '1.12';
+    }
+    while ((measure() > limit + 0.5 || (headline && e.getBoundingClientRect().height > size * 2.3)) && size > 14) {
       size -= 1;
       e.style.fontSize = `${size}px`;
     }

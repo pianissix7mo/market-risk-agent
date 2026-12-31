@@ -246,6 +246,12 @@ def _sample_eonet_v3() -> dict:
 
 
 class UsgsEarthquakeParsingTests(unittest.TestCase):
+    def test_usgs_offset_keeps_long_named_reference_without_a_dictionary_hit(self):
+        self.assertEqual(fetch_data.localize_seismic_place("50 km WNW of San Antonio de los Cobres, Argentina"),
+                         "阿根廷 · San Antonio de los Cobres 西北偏西50km")
+        self.assertIn("Long Untranslated Town", fetch_data.localize_seismic_place("20 km E of Long Untranslated Town, Unlisted Region"))
+
+
     def test_usgs_endpoint_constant_matches_official_keyless_geojson_feed(self) -> None:
         self.assertEqual(
             fetch_data.USGS_ALL_DAY_URL,

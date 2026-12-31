@@ -823,6 +823,24 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
         now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
         return fetch_data.demo_slot_payload(slot, now=now)
 
+    def test_wednesday_fan_metric_visible_only_once_in_compact_and_poster(self):
+        import asyncio
+        from playwright.async_api import async_playwright
+        async def check():
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch(executable_path=generate_short.chrome_path())
+                try:
+                    for style in ("poster", "compact"):
+                        model = generate_short.view_model(self._demo_payload("wed"), prefetch_covers=False, style_override=style)
+                        self.assertEqual(model["stat2_label"],"FANS TRACKING")
+                        page = await generate_short._open(browser,model)
+                        text = await page.locator(".scene").first.text_content()
+                        self.assertEqual(text.count("FANS TRACKING"),1)
+                        await page.close()
+                finally:
+                    await browser.close()
+        asyncio.run(check())
+
     def test_audio_fallback_warns_to_stderr_when_anime_atlas_bgm_missing_and_prefers_it_when_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_pref = Path(tmp) / "anime_atlas_16s.mp3"

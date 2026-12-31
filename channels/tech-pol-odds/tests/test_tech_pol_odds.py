@@ -290,6 +290,61 @@ def _sample_polymarket_batch() -> list[dict]:
 
 
 class PolymarketParsingAndFilteringTests(unittest.TestCase):
+    def test_gemini_real_board_preserves_yes_leg_date_and_percentages(self):
+        board = json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
+        events = board["events"]
+        titles = dict(zip((e["id"] for e in events), [
+            "以伊停火能持续到2027年1月5日吗？", "Grok 4.8+能在1月4日前发布吗？",
+            "俄乌高层能在1月31日前再次会谈吗？", "截至12月31日Grok 4.8+仍不会发布？",
+            "欧盟成员国会在年底前指责俄方破坏吗？",
+        ]))
+        baseline = [{k:v for k,v in e.items() if k != 'title_zh'} for e in events]
+        config = {"LLM_API_KEY":"mock-only", "LLM_BASE_URL": fetch_data.gemini_copy.BASE,
+                  "LLM_MODEL":"gemini-helium", "LLM_REASONING_EFFORT":"medium"}
+        response = {"choices":[{"message":{"content":json.dumps({"titles":titles})}}]}
+        with mock.patch.dict(os.environ, config, clear=True), mock.patch.object(
+            fetch_data.http_utils, "post_json", return_value=response) as post:
+            result, used = fetch_data.maybe_polish_titles_with_llm(events)
+        self.assertTrue(used)
+        self.assertEqual([e["title_zh"] for e in result], list(titles.values()))
+        self.assertEqual([e["probability_label"] for e in result], ["67%","27%","73%","91%","33%"])
+        self.assertEqual([{k:v for k,v in e.items() if k != 'title_zh'} for e in events], baseline)
+        post.assert_called_once()
+        body=post.call_args.kwargs['json_body']
+        self.assertEqual(body['reasoning_effort'], 'medium')
+        self.assertEqual(body['max_tokens'], 4096)
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+        self.assertEqual(post.call_args.kwargs['max_attempts'], 1)
+        sent=json.loads(body['messages'][1]['content'])
+        self.assertEqual(sent[3]['question'], events[3]['question_en'])
+        self.assertEqual(sent[3]['option'], 'No release by December 31')
+        self.assertFalse(fetch_data._preserves_conditions("12月31日Grok 4.8+将发布", sent[3]['question'], sent[3]['option']))
+        self.assertFalse(fetch_data._preserves_conditions("次日俄乌会谈吗", sent[2]['question'], sent[2]['option']))
+
+    def test_failed_provider_or_unsafe_url_does_not_corrupt_cards(self):
+        board=json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
+        ids=[r['id'] for r in board['events']]
+        config={"LLM_API_KEY":"mock-private", "LLM_MODEL":"gemini-helium", "LLM_BASE_URL":fetch_data.gemini_copy.BASE}
+        for result in ({"choices":[]}, {"choices":[{"message":{"content":"INVALID"}}]},
+                       {"choices":[{"message":{"content":json.dumps({"titles":{"wrong":"错位的标题"}})}}]},
+                       {"choices":[{"finish_reason":"length","message":{"content":"{}"}}]}):
+            with mock.patch.dict(os.environ,config,clear=True), mock.patch.object(fetch_data.http_utils,'post_json',return_value=result) as post:
+                items,used=fetch_data.maybe_polish_titles_with_llm(board['events'])
+                self.assertFalse(used)
+                self.assertEqual([r['id'] for r in items],ids)
+                post.assert_called_once()
+        for base in ('https://api.openai.com/v1', fetch_data.gemini_copy.BASE+'@example.org',
+                     'http://generativelanguage.googleapis.com/v1beta/openai', ''):
+            with mock.patch.dict(os.environ,dict(config,LLM_BASE_URL=base),clear=True), mock.patch.object(fetch_data.http_utils,'post_json') as post:
+                self.assertFalse(fetch_data.maybe_polish_titles_with_llm(board['events'])[1])
+                post.assert_not_called()
+
+    def test_demo_even_with_configuration_does_not_call_gemini(self):
+        with mock.patch.object(fetch_data.gemini_copy, "request_copy") as gemini:
+            fetch_data.build_daily_payload(_sample_polymarket_batch(),source_mode="demo")
+            gemini.assert_not_called()
+
+
     def test_complement_and_tariff_priority(self):
         market = {"outcomes": ["Up", "Down"], "outcomePrices": [0.2, 0.8], "oneDayPriceChange": 0.12}
         self.assertEqual(fetch_data.parse_market_odds(market)["one_day_price_change"], -0.12)
@@ -522,14 +577,14 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
                 {"message": {"content": json.dumps({"titles": {"ev-1": "美联储1月降息25基点"}})}}
             ]
         }
-        with mock.patch.dict(os.environ, {"LLM_API_KEY": "test-key"}, clear=False):
+        with mock.patch.dict(os.environ, {"LLM_API_KEY": "test-key", "LLM_BASE_URL": fetch_data.gemini_copy.BASE, "LLM_MODEL": "gemini-helium"}, clear=False):
             with mock.patch.object(fetch_data.http_utils, "post_json", return_value=good_resp):
                 polished, used = fetch_data.maybe_polish_titles_with_llm([dict(base_items[0])])
         self.assertTrue(used)
         self.assertEqual(polished[0]["title_zh"], "美联储1月降息25基点")
 
         # Network error must fall back cleanly to deterministic rule title without raising
-        with mock.patch.dict(os.environ, {"LLM_API_KEY": "test-key"}, clear=False):
+        with mock.patch.dict(os.environ, {"LLM_API_KEY": "test-key", "LLM_BASE_URL": fetch_data.gemini_copy.BASE, "LLM_MODEL": "gemini-helium"}, clear=False):
             with mock.patch.object(
                 fetch_data.http_utils, "post_json", side_effect=RuntimeError("llm timeout")
             ):

@@ -479,6 +479,32 @@ class ThreeTierFetchAndParsingTests(unittest.TestCase):
 
 
 class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
+    def test_title_alone_is_never_used_to_invent_plot(self):
+        with mock.patch.dict(os.environ, {"LLM_API_KEY":"fake", "LLM_MODEL":"gemini-helium",
+                              "LLM_BASE_URL":fetch_data.gemini_copy.BASE},clear=True), mock.patch.object(fetch_data.http_utils,'post_json') as post:
+            row = {"book_id":"apple:123","title":"Pride and Prejudice","summary":"台湾热读榜第七位",
+                   "raw_description":"","summary_source":"structured_zh", "needs_zh_localization":True}
+            books, used=fetch_data.maybe_localize_summaries_with_llm([row])
+            self.assertFalse(used)
+            self.assertEqual(books[0]['summary'], "台湾热读榜第七位")
+            post.assert_not_called()
+
+    def test_rate_limit_does_not_retry_or_log_payload_or_key(self):
+        import copy
+        config={"LLM_API_KEY":"private-value","LLM_MODEL":"gemini-helium","LLM_BASE_URL":fetch_data.gemini_copy.BASE}
+        book={"book_id":"a","title":"A","raw_description":"Two strangers meet at their hometown and start a lifelong friendship.",
+              "summary":"入选热读榜","summary_source":"structured_zh"}
+        for err in [requests.HTTPError("429 private-value"),requests.Timeout("private-value")]:
+            out=io.StringIO()
+            with mock.patch.dict(os.environ,config,clear=True), redirect_stderr(out), mock.patch.object(fetch_data.http_utils,'post_json',side_effect=err) as post:
+                books,used=fetch_data.maybe_localize_summaries_with_llm([copy.deepcopy(book)])
+                self.assertFalse(used)
+                self.assertEqual(books,[book])
+                self.assertNotIn('private-value',out.getvalue())
+                post.assert_called_once()
+                self.assertEqual(post.call_args.kwargs['max_attempts'],1)
+
+
     def _sample_three_tier_feeds(self) -> dict:
         apple_tw_paid = [
             _make_apple_rss_item("2001", "置身事内", "兰小欢"),
@@ -905,8 +931,9 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
         }
         llm_env = _clean_llm_env()
         llm_env["LLM_API_KEY"] = "sk-test-key"
-        llm_env["LLM_BASE_URL"] = "https://llm.example.test/v1"
-        llm_env["LLM_MODEL"] = "gpt-4o-mini"
+        llm_env["LLM_BASE_URL"] = "https://generativelanguage.googleapis.com/v1beta/openai"
+        llm_env["LLM_MODEL"] = "gemini-helium"
+        ol_subject[0]["description"] = "The psychology of persuasion, explored through six principles and how they shape everyday decisions."
         with mock.patch.dict(os.environ, llm_env, clear=True):
             with mock.patch.object(
                 fetch_data.http_utils, "post_json", return_value=fake_llm_resp
