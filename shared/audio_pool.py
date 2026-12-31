@@ -11,6 +11,7 @@ Provides standardized FFmpeg audio input & filter helpers to strictly maintain
 """
 from __future__ import annotations
 
+import math
 import random
 from pathlib import Path
 
@@ -59,7 +60,7 @@ def pick_track(
     tracks = list_pool_tracks(pool_dir)
     if not tracks:
         fallback_path = Path(fallback)
-        if not fallback_path.exists():
+        if not fallback_path.is_file():
             raise FileNotFoundError(
                 f"Audio pool {pool_dir} is empty and fallback music is missing: {fallback_path}"
             )
@@ -89,17 +90,20 @@ def build_audio_filter(
     than ``duration_seconds`` loop seamlessly to fill 16.0s while longer tracks
     are cleanly trimmed to 16.0s.
     """
-    dur = float(duration_seconds)
+    dur, fade_in, fade_out, vol = map(float, (duration_seconds, fade_in_seconds, fade_out_seconds, volume))
+    if not all(math.isfinite(v) for v in (dur, fade_in, fade_out, vol)):
+        raise ValueError("Audio duration, fades and volume must be finite")
     if dur <= 0:
         raise ValueError(f"duration_seconds must be positive, got {duration_seconds!r}")
-    fade_in = max(0.0, min(float(fade_in_seconds), dur * 0.5))
-    fade_out = max(0.0, min(float(fade_out_seconds), dur * 0.5))
+    fade_in = max(0.0, min(fade_in, dur * 0.5))
+    fade_out = max(0.0, min(fade_out, dur * 0.5))
     fade_out_start = max(0.0, dur - fade_out)
-    vol = max(0.05, float(volume))
+    vol = max(0.05, vol)
 
     filters = [
-        f"atrim=0:{dur:.3f}",
+        # Trim on the track's elapsed time, not its source/container start PTS.
         "asetpts=PTS-STARTPTS",
+        f"atrim=0:{dur:.3f}",
         "dynaudnorm=f=150:g=15:p=0.85:m=5",
         f"volume={vol:.2f}",
     ]
