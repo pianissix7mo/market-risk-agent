@@ -46,7 +46,7 @@ class DebugArtifactTests(unittest.TestCase):
             self.assertNotIn(f"channels/{name}/output/**", block)
             self.assertNotIn("GITHUB_TOKEN:", block)
         ai = (root/"ai-ranking.yml").read_text()
-        self.assertIn("if: github.event_name == 'push' || inputs.demo == true", ai.split("actions/upload-artifact@v4")[1])
+        self.assertIn("if: github.event_name == 'push' || inputs.demo == true", ai.split("actions/upload-artifact@")[1])
 
 
 if __name__ == "__main__":

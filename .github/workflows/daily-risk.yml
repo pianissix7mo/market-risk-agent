@@ -27,13 +27,13 @@ jobs:
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'schedule' || inputs.skip_if_delivered == true
         with:
           ref: main
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: github.event_name == 'schedule' || inputs.skip_if_delivered == true
         with:
           python-version: "3.12"
@@ -68,20 +68,20 @@ jobs:
 
     steps:
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           fetch-depth: 1
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Restore installed Python packages
         id: python-packages-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/market-risk-python-packages
           key: ${{ runner.os }}-cp312-market-risk-v3-${{ hashFiles('channels/market-risk/requirements.lock') }}
@@ -198,7 +198,7 @@ jobs:
 
       - name: Upload latest media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: market-risk-media-${{ github.run_number }}
           path: |
@@ -315,7 +315,7 @@ jobs:
 
       - name: Upload failure debug artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: market-risk-failure-debug-${{ github.run_id }}
           # Only known publication outputs, never the workspace, env or git config.

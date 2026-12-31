@@ -16,7 +16,7 @@
 
 专用 ai-ranking-state 分支存储 ai-history.enc。用 AA_API_KEY 派生的 Fernet 密钥加密快照和回执，换 key 前需用原密钥解密后再用新密钥加密。公开仓库不可提交原始数据或真实成片。上传前先写 pending，出现中断时禁止盲目重试。人工核对 Studio 后，在受信环境设置 GH_TOKEN、GITHUB_REPOSITORY、AA_API_KEY，进入 `channels/ai-ranking` 目录，运行 `python recover.py 已上传的视频ID`，确认没有上传则运行 `python recover.py NO_UPLOAD`。恢复只更新记录，不调用 YouTube 上传。原始公共上传的可信本地 `upload_receipt.json` 和 `pending_snapshot.json` 若仍在，可显式提供 `--receipt 路径 --snapshot 路径`，只有与加密 claim、视频 ID、日期和文件摘要完全匹配才补公共快照；没有回执就只恢复交付记录，旧版或私密恢复绝不猜测快照。PUT 响应异常时只回读并重试同一份加密 payload，绝不覆盖并发更新或重传视频。重新跑当天可用 Actions 手动触发。
 
-本地 Ubuntu 需 Python 3.12、固定版本依赖（`python -m pip install -r requirements.txt`，含 Pillow 与 cryptography）、fonts-noto-cjk、fonts-dejavu-core、g++（C++17）和 FFmpeg。进入 `channels/ai-ranking` 运行 `python -m unittest` 和 `DEMO=true python daily.py`。官方资料 https://artificialanalysis.ai/data-api/docs/reference 及 https://artificialanalysis.ai/brand-kit 。
+本地 Ubuntu 需 Python 3.12、固定版本依赖（`python -m pip install -r requirements.lock`，含 Pillow 与 cryptography）、fonts-noto-cjk、fonts-dejavu-core、g++（C++17）和 FFmpeg。进入 `channels/ai-ranking` 运行 `python -m unittest` 和 `DEMO=true python daily.py`。官方资料 https://artificialanalysis.ai/data-api/docs/reference 及 https://artificialanalysis.ai/brand-kit 。
 
 ## 竖屏视觉 V2
 

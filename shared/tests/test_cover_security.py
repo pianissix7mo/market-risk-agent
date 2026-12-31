@@ -143,7 +143,7 @@ class GitCredentialTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / ".github" / "workflows"
         for name in ("daily-risk", "daily-risk-morning-recovery", "ai-ranking", "tech-pol-odds", "anime-atlas",
                      "space-archive", "world-anomalies", "global-cities", "daily-book", "health-planet"):
-            blocks = (root/(name+".yml")).read_text().split("uses: actions/checkout@v4")[1:]
+            blocks = (root/(name+".yml")).read_text().split("uses: actions/checkout@")[1:]
             self.assertTrue(blocks, name)
             for block in blocks:
                 # Checkout is followed by the next step, not a token-bearing render step.
