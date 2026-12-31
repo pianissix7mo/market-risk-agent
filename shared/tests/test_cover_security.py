@@ -96,6 +96,23 @@ class CoverTests(unittest.TestCase):
                 cover_fetch.fetch_cover_bitmap("https://s4.anilist.co/cover.png", "anime")
             pool.assert_not_called()
 
+    def test_transient_dns_retried_but_private_dns_is_not(self):
+        pool = Mock()
+        pool.request.return_value = response()
+        with patch.object(cover_fetch, "_public_addresses", side_effect=[
+                cover_fetch.CoverNetworkError("cover DNS unavailable"), ["8.8.8.8"]]) as dns, patch.object(
+                cover_fetch.urllib3, "HTTPSConnectionPool", return_value=pool), patch.object(cover_fetch.time, "sleep"):
+            with cover_fetch.fetch_cover_bitmap("https://s4.anilist.co/cover.png", "anime", max_attempts=2) as im:
+                self.assertEqual(im.size, (400, 600))
+        self.assertEqual(dns.call_count, 2)
+        private = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.0.1", 443))]
+        with patch.object(cover_fetch.socket, "getaddrinfo", return_value=private) as dns, patch.object(
+                cover_fetch.urllib3, "HTTPSConnectionPool") as pool:
+            with self.assertRaisesRegex(cover_fetch.CoverError, "non-public"):
+                cover_fetch.fetch_cover_bitmap("https://s4.anilist.co/cover.png", "anime", max_attempts=3)
+            pool.assert_not_called()
+        self.assertEqual(dns.call_count, 1)
+
     def test_mime_actual_bitmap_and_stream_byte_cap(self):
         for resp, reason in (
             (response(headers={"Content-Type":"image/svg+xml"}), "MIME"),
