@@ -3161,15 +3161,34 @@ def _classify_research_theme(text: str) -> tuple[str, str, str]:
 
 def _detect_study_design_zh(pub_types: list[str], combined_text: str) -> tuple[str, str]:
     lowered = combined_text.lower()
-    pt_set = set(pub_types)
-    if "meta-analysis" in pt_set or "meta-analysis" in lowered or "systematic review" in lowered:
-        return "系统综述与荟萃分析", "荟萃分析"
-    if "randomized controlled trial" in pt_set or "randomized" in lowered or "randomised" in lowered:
+    pt_set = {pt.strip().lower() for pt in pub_types}
+    # Specific structured NLM/Europe PMC publication types outrank keywords
+    # which can describe prior studies rather than the paper itself.
+    if "meta-analysis" in pt_set:
+        return "荟萃分析", "荟萃分析"
+    if "systematic review" in pt_set:
+        return "系统综述", "系统综述"
+    if "randomized controlled trial" in pt_set:
         return "随机对照临床试验 (RCT)", "临床试验"
-    if "cohort" in lowered or "prospective" in lowered or "follow-up" in lowered:
-        return "前瞻性人群队列研究", "队列研究"
-    if "observational study" in pt_set or "population-based" in lowered:
-        return "大型观察性人群研究", "人群研究"
+    if "observational study" in pt_set:
+        return "观察性人群研究", "人群研究"
+    if "clinical trial" in pt_set:
+        return "临床试验", "临床试验"
+    if "review" in pt_set:
+        return "综述研究", "综述研究"
+    if "cohort" in lowered:
+        if re.search(r"\bprospective\s+cohort\b", lowered):
+            return "前瞻性人群队列研究", "队列研究"
+        if re.search(r"\bretrospective\s+cohort\b", lowered):
+            return "回顾性人群队列研究", "队列研究"
+        return "人群队列研究", "队列研究"
+    if "population-based" in lowered or "observational" in lowered:
+        return "观察性人群研究", "人群研究"
+    nonrandom = re.search(r"\b(?:non[-\s]?random[izs]\w*|not\s+(?:been\s+)?random[izs]\w*|without\s+random[izs]\w*)", lowered)
+    if not nonrandom and re.search(r"\brandomi[sz]ed(?:\s+controlled)?\s+(?:clinical\s+)?trial\b", lowered):
+        return "随机对照临床试验 (RCT)", "临床试验"
+    if "meta-analysis" in lowered or "systematic review" in lowered:
+        return "系统综述与荟萃分析", "综述研究"
     return "同行评审临床研究", "原创研究"
 
 
@@ -3184,12 +3203,16 @@ def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
     if sample_m:
         cues["sample_zh"] = f"约 {sample_m.group(1)} 名受试者"
 
-    dur_m = re.search(
-        r"\b(\d+(?:\.\d+)?)\s*(?:-\s*\d+(?:\.\d+)?\s*)?(years?|months?|weeks?)\b",
-        abstract_text,
-        re.IGNORECASE,
+    # A bare age or exposure duration must never be described as follow-up.
+    # Require explicit follow-up/observation context immediately around the number.
+    duration = r"(\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?)\s*[- ]?\s*(years?|months?|weeks?)"
+    patterns = (
+        r"\b(?:followed\s+(?:up\s+)?for|follow[- ]?up\s+(?:period\s+)?(?:of|was|for)|observed\s+for)\s+(?:(?:a\s+)?(?:median|mean|average)\s+(?:of\s+)?)?" + duration + r"\b",
+        r"\b" + duration + r"\s+(?:of\s+)?follow[- ]?up\b",
     )
-    if dur_m:
+    durations = [m for pattern in patterns if (m := re.search(pattern, abstract_text, re.IGNORECASE))]
+    if durations:
+        dur_m = min(durations, key=lambda m: m.start())
         unit_map = {"year": "年", "month": "个月", "week": "周"}
         raw_u = dur_m.group(2).lower().rstrip("s")
         cues["duration_zh"] = f"随访/周期约 {dur_m.group(1)} {unit_map.get(raw_u, raw_u)}"

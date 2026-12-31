@@ -468,6 +468,10 @@ COUNTRY_ZH: dict[str, str] = {
     "lebanon": "黎巴嫩",
     "syria": "叙利亚",
     "brazil": "巴西",
+    "colombia": "哥伦比亚",
+    "colombian": "哥伦比亚",
+    "peru": "秘鲁",
+    "peruvian": "秘鲁",
     "australia": "澳大利亚",
 }
 
@@ -930,15 +934,15 @@ def _rule_headline(event_title: str, outcome: str) -> str:
         return truncate_title_zh(f"{year}最强AI模型{leader}")
 
     # 3. US Presidential Nominee / Winner
-    m = re.search(r"(?i)\b(republican|democratic)\s+presidential\s+nominee\s*(20\d{2})?", title)
+    m = re.search(r"(?i)^(?:(?:us|u\.s\.|united states)\s+)?(republican|democratic)\s+presidential\s+nominee\s*(20\d{2})?$", title)
     if m:
         party = "共和党" if m.group(1).lower() == "republican" else "民主党"
         year = m.group(2) or ""
         leader = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{year}{party}提名{leader}")
 
-    m = re.search(r"(?i)\b(?:us\s+)?presidential\s+election\s+winner\s*(20\d{2})?", title)
-    if m and not re.search(r"(?i)\b(french|france|brazil|mexico|korean|taiwan|polish|german)\b", title):
+    m = re.search(r"(?i)^(?:the\s+)?(?:us|u\.s\.|usa|united states|american)\s+presidential\s+election\s+winner\s*(20\d{2})?", title)
+    if m:
         year = m.group(1) or ""
         leader = f" · {_shorten_person(outcome)}" if outcome else ""
         return truncate_title_zh(f"{year}美国总统大选{leader}")
@@ -947,8 +951,11 @@ def _rule_headline(event_title: str, outcome: str) -> str:
     m = re.search(r"(?i)^([A-Za-z.\s]+?)\s+(?:presidential|general|parliamentary)?\s*election(?:\s+winner)?", title)
     if m:
         country = _country_zh(m.group(1))
-        leader = f" · {_shorten_person(outcome)}" if outcome else ""
-        return truncate_title_zh(f"{country}大选{leader}")
+        # Unrecognized country/actor: keep the event text rather than guessing.
+        if country != m.group(1).strip():
+            year = re.search(r"\b20\d{2}\b", title)
+            leader = f" · {_shorten_person(outcome)}" if outcome else ""
+            return truncate_title_zh(f"{year[0] if year else ''}{country}大选{leader}")
 
     # 5. Effective ceasefire continues through ...
     m = re.search(r"(?i)^([A-Za-z.\s]+?)\s*[-x×]\s*([A-Za-z.\s]+?)\s+(?:effective\s+)?ceasefire", title)
@@ -967,16 +974,39 @@ def _rule_headline(event_title: str, outcome: str) -> str:
         return truncate_title_zh(f"美国放宽对{target}限制{suffix}")
 
     if "tariff" in title_l:
-        target = ""
-        for key, zh in (("china", "对华"), ("eu", "对欧"), ("europe", "对欧"), ("canada", "对加"), ("mexico", "对墨"), ("chip", "芯片"), ("semiconductor", "芯片")):
-            if re.search(rf"\b{key}s?\b", title_l):
-                target = zh
-                break
-        if re.search(r"\b(?:cut|lower|drop)(?:s|ed|ing)?\b", title_l):
-            return truncate_title_zh(f"美国下调{target}关税")
-        if "supreme court" in title_l:
-            return truncate_title_zh("美最高法裁决Trump关税")
-        return truncate_title_zh(f"美国{target}关税落地" if target else "Trump新一轮关税落地")
+        # Only translate into a directional headline with an explicit actor.
+        # In particular, "tariffs on US goods" does not mean US-imposed tariffs.
+        m = re.match(
+            r"(?i)^(?:will\s+(?:the\s+)?)?(us|u\.s\.|usa|united states|trump|china|canada|mexico|eu|europe)\s+"
+            r"(cut|lower|drop|reduce|raise|increase|impose)(?:s|d|ed|ing)?\s+(.+?)\??$",
+            title,
+        )
+        if m and "tariff" in m.group(3).lower():
+            actor = _country_zh(m.group(1))
+            if actor.casefold() == "trump":
+                actor = "Trump"
+            rest = m.group(3)
+            target = ""
+            targets = (("china", "对华"), ("eu", "对欧"), ("europe", "对欧"),
+                       ("canada", "对加"), ("mexico", "对墨"), ("united states", "对美"),
+                       ("us", "对美"), ("chip", "芯片"), ("semiconductor", "芯片"))
+            # Match the object immediately after "tariffs on/against" or a
+            # named modifier before "tariffs". Do not infer a target from a
+            # country mentioned later (e.g. tariffs imposed by Canada).
+            hits = {zh for key, zh in targets if re.search(
+                rf"(?i)^(?:tariffs?\s+(?:on|against)\s+(?:the\s+)?{key}s?\b|{key}s?\s+tariffs?\b)", rest
+            )}
+            if len(hits) == 1:
+                target = hits.pop()
+            # Multiple named counterparties and unclear syntax are safer in
+            # their original wording than as a guessed target or direction.
+            if target:
+                verb = "下调" if m.group(2).lower() in {"cut", "lower", "drop", "reduce"} else "提高" if m.group(2).lower() in {"raise", "increase"} else "加征"
+                return truncate_title_zh(f"{actor}{verb}{target}关税")
+        # Preserve the original actor, object, date and market option when the
+        # grammar is ambiguous. Keep glossary translation direction-neutral.
+        fallback = re.sub(r"(?i)^(?:betting\s+odds|odds|probability)\s+on\s+", "", title)
+        return truncate_title_zh(re.sub(r"(?i)\btariffs?\b", "关税", fallback))
 
     # 7. Conflict / Invasion (neutral analytical phrasing)
     m = re.search(

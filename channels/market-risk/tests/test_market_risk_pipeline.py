@@ -379,6 +379,27 @@ class DailyRiskTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not available yet"):
                 daily_risk.close_series("QQQ", now=now, session_day=day, retry_seconds=0)
 
+    def test_midday_stale_quote_is_not_an_ordinary_close(self):
+        day = date(2026, 12, 22)
+        ticker = mock.Mock()
+        ticker.history.return_value = pd.DataFrame(
+            {"Close": [500.0, float("nan")]}, index=pd.to_datetime(["2026-12-21", "2026-12-22"])
+        )
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": datetime(2026, 12, 22, 13, tzinfo=ET).timestamp(),
+            "regularMarketPrice": 400.0, "marketState": "CLOSED",
+            "currentTradingPeriod": {"regular": {"end": datetime(2026, 12, 22, 16, tzinfo=ET).timestamp()}},
+        }
+        with mock.patch.object(daily_risk.yf, "Ticker", return_value=ticker):
+            with self.assertRaisesRegex(RuntimeError, "not available yet"):
+                daily_risk.close_series("QQQ", now=datetime(2026, 12, 22, 17, tzinfo=ET),
+                                        session_day=day, attempts=1)
+        self.assertIsNone(daily_risk._closing_quote(ticker, day))
+        self.assertEqual(daily_risk.latest_completed_bar_cutoff(datetime(2026, 12, 24, 13, 10, tzinfo=ET)),
+                         date(2026, 12, 24))
+        self.assertEqual(daily_risk.latest_completed_bar_cutoff(datetime(2026, 12, 22, 13, 10, tzinfo=ET)),
+                         date(2026, 12, 21))
+
     def test_coverage_tolerates_rounded_weights(self) -> None:
         self.assertEqual(daily_risk._coverage(1.0019), 1.0)
         self.assertEqual(daily_risk._coverage(96.6), 0.966)

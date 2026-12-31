@@ -305,6 +305,32 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
         self.assertIn("关税", record["title_zh"])
         self.assertIn("下调对欧关税", fetch_data.build_rule_title_zh("Will the US cut EU tariffs?"))
 
+    def test_non_us_tariffs_and_elections_preserve_actor_and_option(self):
+        for original, actor in (
+            ("Will Canada lower tariffs on US goods?", "加拿大"),
+            ("Will China cut tariffs on the United States?", "中国"),
+        ):
+            title = fetch_data.build_rule_title_zh(original)
+            self.assertIn(actor, title)
+            self.assertNotIn("美国下调", title)
+        for country, zh in (("Colombia", "哥伦比亚"), ("Peru", "秘鲁")):
+            title = fetch_data.build_rule_title_zh(f"{country} Presidential Election Winner 2026", "Candidate A")
+            self.assertIn(zh, title)
+            self.assertNotIn("美国", title)
+            self.assertIn("Candidate A", title)
+        ambiguous = fetch_data.build_rule_title_zh("Will the US cut tariffs imposed by Canada?")
+        self.assertNotIn("美国下调对加关税", ambiguous)
+        uncertain = fetch_data.build_rule_title_zh("Presidential Election Winner 2026")
+        self.assertNotIn("美国", uncertain)
+        self.assertIn("美国", fetch_data.build_rule_title_zh("US Presidential Election Winner 2028"))
+
+    def test_template_probability_not_betting_prompt(self):
+        html = (CHANNEL_DIR / "templates" / "short.html").read_text(encoding="utf-8")
+        self.assertIn("24h 概率变动", html)
+        self.assertIn("你怎么看？", html)
+        self.assertNotIn("24h 赔率变动", html)
+        self.assertNotIn("你押哪一边", html)
+
     def test_noise_overrides_positive_tags_and_policy_survives(self):
         def keep(title):
             return fetch_data.classify_event_domain({"tags": ["politics", "tech"], "title": title})[0]

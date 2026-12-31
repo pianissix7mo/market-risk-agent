@@ -42,16 +42,19 @@ def build_compact_snapshot(day, main_board, shown_board, news=''):
     }
 
 
-def record_published_snapshot(date, video_id, mode, main_board, shown_board, news='', *, out_dir=Path('out')):
+def record_published_snapshot(date, video_id, mode, main_board, shown_board, news='', *, out_dir=Path('out'), music_track=None):
     if mode != 'public':
         return None
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     uploaded_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    snapshot = build_compact_snapshot(date, main_board, shown_board, news)
+    if music_track:
+        snapshot.update(music_track=music_track, music_privacy=mode)
     pending_snapshot_path = history_store.stage_pending_snapshot(
         out_path / 'pending_snapshot.json',
         channel='ai-ranking',
-        snapshot=build_compact_snapshot(date, main_board, shown_board, news),
+        snapshot=snapshot,
         market_date=str(date),
         message=f'Record ai-ranking snapshot for {date}',
     )
@@ -61,7 +64,7 @@ def record_published_snapshot(date, video_id, mode, main_board, shown_board, new
         date_toronto=history_store.toronto_date_str(datetime.fromisoformat(uploaded_at)),
         uploaded_at=uploaded_at,
         market_date=str(date),
-        extra={'mode': mode, 'delivery_outcome': 'newly_uploaded',
+        extra={'mode': mode, 'privacy': mode, 'delivery_outcome': 'newly_uploaded',
                'pending_sha256': history_store.pending_payload_digests(snapshot_path=pending_snapshot_path)},
     )
     receipt_path = out_path / 'upload_receipt.json'
@@ -110,7 +113,18 @@ def run(day,store,mode):
     if b['t'] in (0,2,3,4) and not b['v']: raise ValueError('Missing index version')
     if mode!='preview':
         token=authorize()
-    info=render(b,date,news,False,previous)
+    last_track = None
+    if mode == 'public':
+        last_track = history_store.last_published_music_track('ai-ranking', date, privacy=mode)
+    elif mode == 'private':
+        # Private confirmation is stored only in the existing encrypted AI state.
+        prior = (state.get('last_private_music') or {})
+        prior_date = prior.get('date', '')
+        if (prior_date < date and prior.get('video_id')
+                and state.get('sent', {}).get(prior_date) == prior['video_id']
+                and state.get('sent_modes', {}).get(prior_date) == 'private'):
+            last_track = prior.get('track')
+    info=render(b,date,news,False,previous,last_track=last_track)
     b['date']=date
     vid=None
     if mode!='preview':
@@ -131,11 +145,13 @@ def run(day,store,mode):
             raise
         state.setdefault('sent',{})[date]=vid
         state.setdefault('sent_modes',{})[date]=mode
+        if mode == 'private' and isinstance(info.get('music_track'), str):
+            state['last_private_music'] = {'date': date, 'video_id': vid, 'track': info['music_track']}
         del state['pending']
     state['last'][key]=b
     store.save()
     if mode=='public' and vid:
-        record_published_snapshot(date,vid,mode,main,b,news)
+        record_published_snapshot(date,vid,mode,main,b,news,music_track=info.get('music_track'))
     return 'Completed '+mode
 
 if __name__=='__main__':

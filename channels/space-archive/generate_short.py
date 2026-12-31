@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import audio_pool, video_utils
+from shared import audio_pool, history_store, video_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -570,6 +570,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     market_date = str(data["market_date"])
+    live_render = data.get("source_mode") != "demo"
+    privacy = history_store.music_privacy()
+    last_track = history_store.last_published_music_track("space-archive", market_date, privacy=privacy) if live_render else None
+    selected_music = resolve_music_file(Path(args.music) if args.music else None, last_track=last_track)
     title = f"{VIDEO_TITLE_PREFIX} {market_date}"
 
     output_dir = Path(args.output_dir)
@@ -581,11 +585,16 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="space-archive-frames-") as frames:
         cards = render(data, output_dir, Path(frames))
         validate_cards(cards)
-        media_info = build_video_with_music(Path(frames), video_path, title, music_file=args.music)
+        media_info = build_video_with_music(Path(frames), video_path, title, music_file=selected_music)
 
     yt_title, _yt_desc, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"
     metadata_path.write_text(metadata_text, encoding="utf-8")
+    if live_render:
+        history_store.stage_rendered_music(
+            input_path.parent / "pending_snapshot.json", channel="space-archive", market_date=market_date,
+            music_track=media_info["music_track"], privacy=privacy,
+        )
 
     print(
         json.dumps(

@@ -617,6 +617,9 @@ def special_boards(slot, rows, day, entries):
                   .get("meta", {}).get("comfort", [])}
         eligible = [r for r in rows if 18 <= r["high_c"] <= 26 and r["us_aqi"] <= 35
                     and r["id"] not in recent]
+        if not eligible:
+            eligible = [r for r in rows if 16 <= r["high_c"] <= 28 and r["us_aqi"] <= 50
+                        and r["id"] not in recent]
         eligible.sort(key=lambda r: (abs(r["high_c"] - 22), r["us_aqi"], r["id"]))
         return {"comfort": eligible[:5]}
     return {}
@@ -957,6 +960,13 @@ def build_daily_payload(
     hottest_top3, coldest_top3, cleanest_top3, polluted_top3 = map(board, ORDER)
     features = special_boards(slot, rows, day, entries)
     snapshot["comfort"] = [c["id"] for c in features.get("comfort", [])]
+    comfort_rule = None
+    if slot == "sun":
+        comfort = features["comfort"]
+        relaxed = not comfort or any(not (18 <= c["high_c"] <= 26 and c["us_aqi"] <= 35) for c in comfort)
+        comfort_rule = {"relaxed": relaxed, "min_c": 16 if relaxed else 18,
+                        "max_c": 28 if relaxed else 26, "max_aqi": 50 if relaxed else 35}
+
     weather_cities = aqi_cities = rows
     all_temps = [resolved_weather[c["id"]]["temperature_c"] for c in weather_cities]
     all_aqis = [resolved_aqi[c["id"]]["us_aqi"] for c in aqi_cities]
@@ -1000,6 +1010,7 @@ def build_daily_payload(
         "channel_name": CHANNEL_NAME,
         "board_title": TITLES[slot],
         "slot": slot, "features": features, "snapshot": snapshot,
+        "comfort_rule": comfort_rule,
         "city_temps": city_temps,
         "perspectives": perspectives,
         "market_date": market_date,

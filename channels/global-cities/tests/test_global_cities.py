@@ -221,6 +221,29 @@ class WeeklyTests(unittest.TestCase):
                                                  now=FIXED_NOW, slot="sun", history=history)
         self.assertEqual(payload["features"]["comfort"], [])
 
+    def test_comfort_relaxes_only_empty_strict_results_and_keeps_cooldown(self):
+        cities = _distinct_country_cities()
+        w, a = _make_batch_fixtures(cities, temps=[17, 27, 22, 16, 28, 15, 29, 22, 22, 22],
+                                    aqis=[45, 45, 45, 50, 50, 40, 40, 51, 51, 51])
+        history = {"entries": {(FIXED_NOW.date() - timedelta(days=14)).isoformat():
+                               {"meta": {"comfort": [cities[0]["id"]]}}}}
+        data = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
+                                              now=FIXED_NOW, slot="sun", history=history)
+        self.assertEqual({c["id"] for c in data["features"]["comfort"]},
+                         {cities[i]["id"] for i in [1, 2, 3, 4]})
+        self.assertEqual(data["comfort_rule"], {"relaxed": True, "min_c": 16, "max_c": 28, "max_aqi": 50})
+        self.assertIn("放宽口径", generate_short.view_model(data)["comfort_note"])
+        self.assertIn("16–28°C、US AQI ≤ 50", generate_short.build_title_description(data)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(data, Path(tmp)))
+        history["entries"][next(iter(history["entries"]))]["meta"]["comfort"].extend(c["id"] for c in cities)
+        empty = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
+                                               now=FIXED_NOW, slot="sun", history=history)
+        self.assertEqual(empty["features"]["comfort"], [])
+        self.assertTrue(empty["comfort_rule"]["relaxed"])
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(empty, Path(tmp)))
+
     def test_global_streak_and_confirmed_only(self):
         fixtures = fetch_data.demo_raw_sources()
         prior = fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW-timedelta(days=1), slot="wed")

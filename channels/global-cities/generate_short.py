@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import audio_pool, video_utils
+from shared import audio_pool, history_store, video_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -207,6 +207,8 @@ def feature_groups(data):
     groups = []
     for key, items in data["features"].items():
         label, color, value, detail = formats[key]
+        if key == "comfort" and (data.get("comfort_rule") or {}).get("relaxed"):
+            label += "（放宽）"
         groups.append(dict(label=label, color=color, rows=[
             dict(city=r["name_zh"], country=r["country_zh"], value=value.format(**r),
                  detail=detail.format(**r), coords=r["coords_label"]) for r in items
@@ -426,6 +428,11 @@ def view_model(data: dict[str, Any], *, style_override: str | int | None = None)
         "perspectives": perspectives_vm,
         "slot": data["slot"],
         "groups": feature_groups(data),
+        "comfort_note": (
+            "放宽口径：最高温 16–28°C · US AQI ≤ 50 · 近14天入选者跳过"
+            if (data.get("comfort_rule") or {}).get("relaxed") else
+            "最高温 18–26°C · US AQI ≤ 35 · 近14天入选者跳过"
+        ),
         "demo": data["source_mode"] == "demo",
         "channel_name": str(data.get("channel_name") or "全球城市档案"),
         "board_title": str(data.get("board_title") or "今日全球城市极温 & 空气质量红黑榜"),
@@ -525,7 +532,10 @@ def build_title_description(data: dict[str, Any]) -> tuple[str, str, str]:
         "气温、风速和降水采用各城市当地日预报，US AQI 与 PM2.5 采用当前值。",
     ]
     if data["slot"] == "sun":
-        lines.append("最高温 18–26°C、US AQI ≤ 35，排除过去 14 天已入选城市，优先接近 22°C，平局取空气更净者。")
+        rule = ("严格口径无命中，放宽至最高温 16–28°C、US AQI ≤ 50"
+                if (data.get("comfort_rule") or {}).get("relaxed")
+                else "最高温 18–26°C、US AQI ≤ 35")
+        lines.append(rule + "，排除过去 14 天已入选城市，优先接近 22°C，平局取空气更净者。")
     for g in groups:
         lines.extend(["", g["label"]])
         lines.extend(f"{i}. {r['city']} {r['value']}（{r['detail']}）"
@@ -650,6 +660,10 @@ def main(argv: list[str] | None = None) -> int:
     validate_input_data(data)
 
     market_date = str(data["market_date"])
+    live_render = data.get("source_mode") != "demo"
+    privacy = history_store.music_privacy()
+    last_track = history_store.last_published_music_track("global-cities", market_date, privacy=privacy) if live_render else None
+    selected_music = resolve_music_file(Path(args.music) if args.music else None, last_track=last_track)
     title = f"{VIDEO_TITLE_PREFIX} {market_date}"
 
     output_dir = Path(args.output_dir)
@@ -661,11 +675,16 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="global-cities-frames-") as frames:
         cards = render(data, output_dir, Path(frames))
         validate_cards(cards)
-        media_info = build_video_with_music(Path(frames), video_path, title, music_file=args.music)
+        media_info = build_video_with_music(Path(frames), video_path, title, music_file=selected_music)
 
     yt_title, _yt_desc, metadata_text = build_title_description(data)
     metadata_path = output_dir / "title_description.txt"
     metadata_path.write_text(metadata_text, encoding="utf-8")
+    if live_render:
+        history_store.stage_rendered_music(
+            input_path.parent / "pending_snapshot.json", channel="global-cities", market_date=market_date,
+            music_track=media_info["music_track"], privacy=privacy,
+        )
 
     print(
         json.dumps(

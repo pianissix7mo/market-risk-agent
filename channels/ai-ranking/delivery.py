@@ -70,6 +70,8 @@ def authorize():
 def upload(token,meta,mode):
     if mode not in ('private','public'): raise ValueError('privacy')
     meta=dict(meta)
+    # Music is an internal publication-receipt field, not a YouTube snippet property.
+    meta.pop('music_track', None)
     title,description=youtube_metadata.normalize(meta['title'],meta.get('description',''))
     meta['title']=title
     if 'description' in meta: meta['description']=description
