@@ -49,15 +49,15 @@ class CopyGuardTests(unittest.TestCase):
         for ch in ("\u200b", "\u202e", "\ufeff", "\x00", "\u0085"):
             self.assertFalse(gemini_copy.plain_zh("可读" + ch + "中文标题", low=4, high=56))
 
-    def test_metadata_control_chars_block_before_upload(self):
+    def test_metadata_control_chars_are_cleaned_before_upload(self):
         self.assertEqual(youtube_metadata.normalize("比较 < 50", "甲\r\n乙\t丙"), ("比较 ＜ 50", "甲\n乙\t丙"))
         for code in ("\x00", "\x1b", "\x7f"):
-            with self.assertRaisesRegex(ValueError, "control characters"):
-                youtube_metadata.normalize("标题" + code + "文字", "描述")
-            with self.assertRaisesRegex(ValueError, "control characters"):
-                youtube_metadata.normalize("标题", "描述" + code + "文字")
-        with self.assertRaisesRegex(ValueError, "control characters"):
-            youtube_metadata.normalize("多行\n标题", "描述")
+            self.assertEqual(youtube_metadata.normalize("标题" + code + "文字", "描述" + code + "文字"),
+                             ("标题文字", "描述文字"))
+        self.assertEqual(youtube_metadata.normalize("多行\n 标题\t空格", "甲\r乙\t丙"),
+                         ("多行 标题 空格", "甲\n乙\t丙"))
+        with self.assertRaisesRegex(ValueError, "empty"):
+            youtube_metadata.normalize("\x00\r\n\t\x7f", "描述")
 
     def test_paid_copy_credentials_only_reach_approved_workflows(self):
         root = Path(__file__).resolve().parents[2] / ".github" / "workflows"
