@@ -10,7 +10,7 @@ health folklore and strict fail-closed medical compliance checks:
     indicators across global high/low, Asia Top 5, and 10-year change slices:
     ``top5_high`` / ``top5_low`` / ``asia_top5`` / ``10yr_change_top5``; air
     quality is intentionally excluded because it belongs to ``global-cities``).
-  * Deduplicates permanently in ``history/health-planet.json`` using
+  * Retains evidence permanently and requires 365 days plus a material update in ``history/health-planet.json`` using
     ``who:<INDICATOR_CODE>:<slice>`` (also honoring bare ``<INDICATOR_CODE>:<slice>``
     and legacy ``who:<INDICATOR_CODE>`` keys) and raises a clear error prompting
     indicator expansion if all unseen keys are exhausted.
@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, datetime, timezone
+import hashlib
 import html
 import json
 import math
@@ -2023,7 +2024,7 @@ def _call_optional_llm_json(
 
 
 # ---------------------------------------------------------------------------
-# HistoryStore integration (permanent dedup at history/health-planet.json)
+# HistoryStore integration (retained evidence at history/health-planet.json)
 # ---------------------------------------------------------------------------
 
 def load_history(
@@ -2057,6 +2058,45 @@ def seen_history_ids(history_data: dict[str, Any] | None) -> set[str]:
     return {str(k).strip() for k in entries.keys() if str(k).strip()}
 
 
+def evidence_words(text: str) -> list[str]:
+    """Compare underlying source terms, never dates, translated copy or punctuation."""
+    words = set(re.findall(r"[a-z0-9]+", text.casefold()))
+    return sorted(hashlib.sha256(w.encode()).hexdigest()[:16] for w in words)
+
+
+def evidence(payload: dict[str, Any]) -> dict:
+    if payload.get("ranking_items"):
+        return {"values": {str(x["code"]): x["value"] for x in payload["ranking_items"]}}
+    return {"terms": payload.get("source_terms", [])}
+
+
+def cooled(entry: dict, day: str) -> bool:
+    try:
+        return (date.fromisoformat(day) - date.fromisoformat(entry["date_toronto"])).days >= 365
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def materially_changed(before: dict, after: dict) -> bool:
+    old, new = before.get("values"), after.get("values")
+    if old and new:
+        # Ignore ordering and small corrections. Two new leaders or a 5% change.
+        return len(new.keys() - old.keys()) >= 2 or any(
+            old[k] != new[k] and abs(new[k] - old[k]) >= .05 * abs(old[k])
+            for k in old.keys() & new.keys()
+        )
+    left, right = set(before.get("terms", [])), set(after.get("terms", []))
+    return bool(left and right and len(left ^ right) >= max(5, .2 * len(left | right)))
+
+
+def eligible(entries: dict, key: str, day: str, candidate: dict) -> bool:
+    if key not in entries:
+        return True
+    previous = entries[key]
+    return cooled(previous, day) and materially_changed(
+        previous.get("meta", {}).get("evidence", {}), candidate)
+
+
 def build_history_record_spec(payload: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
     """Return ``(item_id, meta, commit_message)`` for permanent health-planet history."""
     item_id = _clean_text(payload.get("history_id"))
@@ -2071,6 +2111,7 @@ def build_history_record_spec(payload: dict[str, Any]) -> tuple[str, dict[str, A
         "source_name": payload.get("source_name"),
         "source_ref": payload.get("source_ref"),
     }
+    meta["evidence"] = evidence(payload)
     if isinstance(payload.get("usda_meta"), dict):
         um = payload["usda_meta"]
         meta["nutrient_number"] = um.get("nutrient_number")
@@ -2423,6 +2464,7 @@ def extract_who_top5(
 def build_monday_who_payload(
     *,
     market_date: str,
+    previous: dict | None = None,
     seen_ids: set[str],
     source_mode: str = "live",
     who_fetcher: Callable[[str], list[dict[str, Any]]] | None = None,
@@ -2449,6 +2491,8 @@ def build_monday_who_payload(
             if code not in row_cache:
                 row_cache[code] = fetcher(code)
             extracted = extract_who_top5(cfg, row_cache[code])
+            if not eligible(previous or {}, who_history_id(cfg), market_date, evidence(extracted)):
+                continue
             chosen_cfg = cfg
             break
         except Exception as exc:
@@ -3443,6 +3487,7 @@ def localize_epmc_study_zh(
 def build_friday_epmc_payload(
     *,
     market_date: str,
+    previous: dict | None = None,
     seen_ids: set[str],
     source_mode: str = "live",
     epmc_fetcher: Callable[[], list[dict[str, Any]]] | None = None,
@@ -3490,6 +3535,8 @@ def build_friday_epmc_payload(
 
         raw_title = _clean_text(art.get("title"))
         abstract_text = _clean_text(art.get("abstractText"))
+        if not eligible(previous or {}, history_id, market_date, {"terms": evidence_words(abstract_text)}):
+            continue
         candidate_text = f"{raw_title} {abstract_text}"
         if find_banned_medical_terms(candidate_text):
             errors.append(f"epmc_compliance_skip(PMID:{pmid})")
@@ -3601,6 +3648,7 @@ def build_friday_epmc_payload(
         "source_ref": source_ref,
         "source_url": f"https://europepmc.org/article/MED/{chosen['pmid']}",
         "disclaimer": MEDICAL_DISCLAIMER,
+        "source_terms": evidence_words(chosen["abstract_text"]),
         "epmc_meta": {
             "pmid": chosen["pmid"],
             "journal": chosen["journal"],
@@ -3957,6 +4005,7 @@ def _format_odphp_last_update(raw: Any) -> str:
 def build_sunday_odphp_payload(
     *,
     market_date: str,
+    previous: dict | None = None,
     seen_ids: set[str],
     source_mode: str = "live",
     list_fetcher: Callable[[], list[dict[str, Any]]] | None = None,
@@ -4013,6 +4062,9 @@ def build_sunday_odphp_payload(
             actions = _extract_odphp_three_actions(resource)
             if find_banned_medical_terms({"title": res_title, "actions": actions}):
                 errors.append(f"odphp_compliance_skip(topic={tid})")
+                continue
+            terms = evidence_words(" ".join(a["detail"] for a in actions))
+            if not eligible(previous or {}, f"odphp:{tid}", market_date, {"terms": terms}):
                 continue
             chosen_resource = resource
             chosen_actions = actions
@@ -4083,6 +4135,7 @@ def build_sunday_odphp_payload(
         "source_ref": f"NIH ODPHP MyHealthfinder · Topic #{chosen_tid}",
         "source_url": accessible_url,
         "disclaimer": MEDICAL_DISCLAIMER,
+        "source_terms": terms,
         "odphp_meta": {
             "topic_id": chosen_tid,
             "last_updated": last_updated,
@@ -4255,20 +4308,24 @@ def build_live_payload(
     current = resolve_toronto_now(now)
     market_date = current.date().isoformat()
     slot = resolve_slot(slot_arg, now=current, strict_schedule=strict_schedule)
-    seen = seen_history_ids(history_data)
-
-    if slot == "mon":
-        return build_monday_who_payload(market_date=market_date, seen_ids=seen, source_mode="live")
+    entries = (history_data or {}).get("entries", {})
+    # Retain legacy keys without evidence. Expiry alone never proves a change.
+    seen = {key for key, entry in entries.items()
+            if not cooled(entry, market_date) or not entry.get("meta", {}).get("evidence")}
     if slot == "wed":
-        return build_wednesday_usda_payload(
-            market_date=market_date,
-            seen_ids=seen,
-            history_data=history_data,
-            source_mode="live",
-        )
-    if slot == "fri":
-        return build_friday_epmc_payload(market_date=market_date, seen_ids=seen, source_mode="live")
-    return build_sunday_odphp_payload(market_date=market_date, seen_ids=seen, source_mode="live")
+        while True:
+            payload = build_wednesday_usda_payload(
+                market_date=market_date, seen_ids=seen, history_data=history_data, source_mode="live")
+            key = payload["history_id"]
+            if key in seen:
+                raise RuntimeError("Repeated excluded candidate")
+            if eligible(entries, key, market_date, evidence(payload)):
+                return payload
+            seen.add(key)
+
+    builder = {"mon": build_monday_who_payload, "fri": build_friday_epmc_payload,
+               "sun": build_sunday_odphp_payload}[slot]
+    return builder(market_date=market_date, seen_ids=seen, source_mode="live", previous=entries)
 
 
 # ---------------------------------------------------------------------------
@@ -4303,7 +4360,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--history-file",
         default="",
-        help="Optional local JSON file for permanent dedup instead of upload-state branch.",
+        help="Optional local JSON file for retained evidence instead of upload-state branch.",
     )
     parser.add_argument(
         "--no-history",

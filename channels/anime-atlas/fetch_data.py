@@ -13,8 +13,7 @@ Single source of truth for the all-English ``anime-atlas`` channel
   compared against last Tuesday's 7-day snapshot.
 - **Wed (`wed`) — 5 Underrated Airing Gems**:
   Currently airing ``RELEASING`` with ``averageScore_greater: 74``, excluding
-  the season's top 10 most popular airing anime and skipping titles featured
-  within the past 28 days in ``history/anime-atlas.json``.
+  the season's top 10 most popular airing anime. Weekly rankings can recur.
 - **Thu (`thu`) — Dropping in the Next 24 Hours**:
   Queries AniList ``airingSchedules(airingAt_greater, airingAt_lesser, sort: [TIME])``
   for the next 24 hours (automatically falling back to 48 hours if fewer than 5
@@ -78,7 +77,6 @@ TOP_MOVER_POOL = 25
 WED_POPULAR_EXCLUDE_COUNT = 10
 WED_MIN_SCORE = 74
 TUE_MIN_SCORE = 70
-WED_DEDUP_DAYS = 28
 HISTORY_TTL_DAYS = 35
 WEEKLY_MIN_AGE_DAYS = 5
 WEEKLY_MAX_AGE_DAYS = 21
@@ -1036,7 +1034,7 @@ def _collect_valid_records(
 
 
 # ---------------------------------------------------------------------------
-# History Lookup Helpers (7-Day Snapshots, 28-Day Wed Dedup, Permanent Pools)
+# History Lookup Helpers (7-Day Snapshots, Permanent Pools)
 # ---------------------------------------------------------------------------
 
 def _extract_ranks_from_entry(entry: Any) -> dict[str, int]:
@@ -1156,49 +1154,6 @@ def extract_previous_ranks(
 ) -> tuple[str | None, dict[str, int]]:
     """Backwards-compatible alias for weekly (~7-day) snapshot rank lookup."""
     return extract_weekly_ranks(history_data, current_date=current_date, slot=slot)
-
-
-def extract_recent_wed_gem_ids(
-    history_data: dict[str, Any] | None,
-    *,
-    now: datetime | None = None,
-    window_days: int = WED_DEDUP_DAYS,
-) -> set[int]:
-    """Return anime IDs featured in Wednesday Underrated Gems within ``window_days``."""
-    if not isinstance(history_data, dict):
-        return set()
-    entries = history_data.get("entries")
-    if not isinstance(entries, dict) or not entries:
-        return set()
-
-    cutoff = resolve_toronto_now(now).date() - timedelta(days=window_days)
-    seen: set[int] = set()
-
-    for raw_key, entry in entries.items():
-        if not isinstance(entry, dict):
-            continue
-        key = str(raw_key).strip()
-        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
-
-        recorded_day = history_store._entry_toronto_date(entry)
-        if recorded_day is not None and recorded_day < cutoff:
-            continue
-
-        m = _WED_GEM_KEY_RE.fullmatch(key)
-        if m:
-            seen.add(int(m.group(1)))
-            continue
-
-        if _clean_text(meta.get("slot")).lower() == "wed":
-            aid = _parse_positive_int(meta.get("anime_id"))
-            if aid is not None:
-                seen.add(aid)
-            if isinstance(meta.get("top5_ids"), list):
-                for raw_id in meta["top5_ids"]:
-                    parsed = _parse_positive_int(raw_id)
-                    if parsed is not None:
-                        seen.add(parsed)
-    return seen
 
 
 def extract_permanent_seen_keys(
@@ -1838,7 +1793,7 @@ def build_wednesday_payload(
     now: datetime | None = None,
     source_mode: str = "live",
 ) -> dict[str, Any]:
-    """Wed (`wed`) — 5 Underrated Airing Gems (score > 74, excl. top 10 popular & 28d seen)."""
+    """Wed (`wed`) — 5 Underrated Airing Gems (score > 74, excl. top 10 popular)."""
     current_dt = resolve_toronto_now(now)
     market_date = current_dt.date().isoformat()
 
@@ -1860,24 +1815,16 @@ def build_wednesday_payload(
     pop_candidates.sort(key=lambda item: (-item[0], item[1]))
     excluded_popular_ids = {aid for _pop, aid in pop_candidates[:WED_POPULAR_EXCLUDE_COUNT]}
 
-    recent_28d_ids = extract_recent_wed_gem_ids(
-        history_data, now=current_dt, window_days=WED_DEDUP_DAYS
-    )
-
     valid_records, nsfw_count, malformed = _collect_valid_records(
         high_score_media, require_positive_trending=False, allow_demo=source_mode == "demo"
     )
     excluded_popular_hit = 0
-    excluded_recent_hit = 0
     gems: list[dict[str, Any]] = []
     for item in valid_records:
         if item.get("average_score") is None or int(item["average_score"]) <= WED_MIN_SCORE:
             continue
         if item["id"] in excluded_popular_ids:
             excluded_popular_hit += 1
-            continue
-        if item["id"] in recent_28d_ids:
-            excluded_recent_hit += 1
             continue
         gems.append(item)
 
@@ -1937,7 +1884,7 @@ def build_wednesday_payload(
         "slot_badge": "WED · HIDDEN GEMS",
         "slot_eyebrow": "WEDNESDAY DISCOVERY · SLEPT-ON AIRING SHOWS",
         "board_title": "5 Underrated Airing Gems",
-        "board_subtitle": "SCORE 75+ · EXCLUDING TOP 10 POPULAR · FRESH 28-DAY PICKS",
+        "board_subtitle": "SCORE 75+ · EXCLUDING TOP 10 POPULAR · AIRING NOW",
         "footer_tag": "WED · UNDERRATED GEMS",
         "spotlight_pill": "#1 UNDERRATED GEM",
         "spotlight_sub": "HIGH-SCORE DARK HORSE",
@@ -1950,9 +1897,9 @@ def build_wednesday_payload(
         "scene3_card1_tag": "DEEPEST SLEEPER PICK",
         "scene3_card2_tag": "HIGHEST RATED GEM",
         "cta_main": "WHICH HIDDEN GEM ARE YOU WATCHING?",
-        "cta_sub": "Share an underrated airing pick · Fresh gems every Wednesday!",
+        "cta_sub": "Share an underrated airing pick · Rankings every Wednesday!",
         "ticker_text": "★ 5 UNDERRATED AIRING GEMS · SCORE 75+ · OUTSIDE TOP 10 POPULAR · ANIME LORE ATLAS STUDIO · ",
-        "source_disclaimer": "Source: AniList GraphQL · Score above 74 · 28-Day Fresh Filter",
+        "source_disclaimer": "Source: AniList GraphQL · Score above 74 · Currently Airing",
     }
 
     return _finalize_payload(
@@ -1966,7 +1913,7 @@ def build_wednesday_payload(
         malformed_errors=malformed,
         snapshot_ranks={str(item["id"]): item["rank"] for item in top_items},
         previous_snapshot_date=None,
-        comparison_mode="dedup_28d",
+        comparison_mode="live_ranking",
         is_weekly_launch=False,
         history_key=gem_keys[0],
         history_keys_to_record=gem_keys,
@@ -1976,8 +1923,6 @@ def build_wednesday_payload(
             "min_score": WED_MIN_SCORE,
             "excluded_popular_count": len(excluded_popular_ids),
             "excluded_popular_hits": excluded_popular_hit,
-            "excluded_recent_28d_hits": excluded_recent_hit,
-            "dedup_window_days": WED_DEDUP_DAYS,
         },
         presentation=presentation,
         featured_card1=most_hidden,
@@ -2780,7 +2725,7 @@ def build_history_record_spec(
     market_date = str(payload["market_date"])
     top5 = list(payload["anime"])[:TOP_N]
     keys = [str(k).strip() for k in (payload.get("history_keys_to_record") or []) if str(k).strip()]
-    permanent = bool(payload.get("history_permanent", False))
+    permanent = slot in {"fri", "sat"}
 
     if not keys and slot in {"mon", "tue", "sun"}:
         keys = [f"snapshot:{slot}:{market_date}"]
@@ -2880,7 +2825,7 @@ def save_history_for_payload(
     store: history_store.HistoryStore | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """Persist weekly snapshot, Wed 28-day gem IDs, or Fri/Sat permanent theme key."""
+    """Persist weekly snapshot, Wed gem IDs, or Fri/Sat permanent theme key."""
     keys, base_meta, meta_by_id, permanent, commit_msg = build_history_record_spec(payload)
     if not keys:
         return None
