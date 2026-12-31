@@ -23,6 +23,7 @@ from datetime import date
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -36,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import audio_pool, history_store, http_utils, video_utils
+from shared import audio_pool, cover_fetch, history_store, http_utils, video_utils
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -183,41 +184,23 @@ def prepare_cover_data_uri(
     timeout: float = 20.0,
     min_width: int = MIN_COVER_WIDTH,
     min_dim: int = MIN_COVER_DIMENSION,
+    allow_demo: bool = False,
 ) -> str:
-    """Resolve a book cover URL into a verified inline data URI for reliable Playwright rendering."""
+    """Resolve approved book bitmaps; raw inline artwork is offline-demo only."""
     cleaned = str(url or "").strip()
     if not cleaned:
         raise ValueError("Cover image URL is empty")
-    lower = cleaned.lower()
-    if lower.startswith("data:image/"):
+    if allow_demo and cleaned.lower().startswith("data:image/"):
+        if len(cleaned) > 14 * 1024 * 1024:
+            raise ValueError("Oversized demo artwork")
         return cleaned
-    if not lower.startswith(("https://", "http://")):
-        raise ValueError(f"Unsupported cover image URL scheme: {cleaned!r}")
-
-    response = http_utils.get(
-        cleaned,
-        timeout=timeout,
-        max_attempts=2,
-        user_agent=DAILY_BOOK_USER_AGENT,
-    )
-    raw_bytes = response.content or b""
-    if not raw_bytes:
-        raise RuntimeError(f"Empty cover image payload from {cleaned}")
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            required_width = max(int(min_width), int(min_dim))
-            if img.width < required_width or img.height < min_dim:
-                raise RuntimeError(
-                    f"Cover image from {cleaned} is too small ({img.width}x{img.height}, min width {required_width}px)"
-                )
-            rgb = img.convert("RGB")
-            buf = io.BytesIO()
-            rgb.save(buf, format="JPEG", quality=92)
-    except RuntimeError:
-        raise
-    except Exception as exc:
-        raise RuntimeError(f"Invalid cover image from {cleaned}: {exc}") from exc
-
+    family = cover_fetch.book_family(cleaned)
+    with cover_fetch.fetch_cover_bitmap(cleaned, family, timeout=timeout, max_attempts=2) as img:
+        required_width = max(int(min_width), int(min_dim))
+        if img.width < required_width or img.height < min_dim:
+            raise RuntimeError(f"Cover image too small ({img.width}x{img.height}, min width {required_width}px)")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=92)
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{encoded}"
 
@@ -231,9 +214,14 @@ def _normalize_book_for_view(
     *,
     default_rank: int,
     prefetch_covers: bool,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
-    render_url = str(item.get("cover_image_render_uri") or item["cover_image_url"]).strip()
-    cover_src = prepare_cover_data_uri(render_url) if prefetch_covers else render_url
+    # The render-only URI is generated locally for demo Open Library books.
+    # A live payload must always use the validated source cover URL.
+    render_url = str((item.get("cover_image_render_uri") if allow_demo else None) or item["cover_image_url"]).strip()
+    if not allow_demo:
+        cover_fetch.validate_cover_url(render_url, cover_fetch.book_family(render_url))
+    cover_src = prepare_cover_data_uri(render_url, allow_demo=allow_demo) if prefetch_covers else render_url
     title = str(item["title"]).strip()
     short_title = str(item.get("short_title") or title).strip()
     author = str(item["author"]).strip()
@@ -323,7 +311,8 @@ def view_model(
 
     target_slice = raw_books[:1] if mode == MODE_DAILY else raw_books[:5]
     normalized_books = [
-        _normalize_book_for_view(item, default_rank=idx, prefetch_covers=prefetch_covers)
+        _normalize_book_for_view(item, default_rank=idx, prefetch_covers=prefetch_covers,
+                                 allow_demo=data.get("source_mode") == "demo")
         for idx, item in enumerate(target_slice, start=1)
     ]
 
@@ -524,6 +513,9 @@ def chrome_path() -> str | None:
 
 async def _open(browser, model: dict[str, Any]) -> Page:
     page = await browser.new_page(viewport={"width": W, "height": H})
+    # Covers are prefetched above; never let browser rendering request an
+    # unexpected remote resource (including references in local demo SVGs).
+    await page.route(re.compile(r"^https?://", re.I), lambda route: route.abort())
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     await page.add_init_script(f"window.DATA = {json.dumps(model, ensure_ascii=False)};")
