@@ -172,15 +172,6 @@ jobs:
           test -s channels/health-planet/output/media/title_description.txt
           grep -Fq "仅供健康科普参考，不构成医疗诊断或治疗建议" channels/health-planet/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: health-planet-failure-debug-${{ github.run_id }}
-          path: channels/health-planet/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload rendered media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -235,3 +226,20 @@ jobs:
             --receipt channels/health-planet/output/upload_receipt.json \
             --pending-history channels/health-planet/output/pending_history.json \
             --pending-snapshot channels/health-planet/output/pending_snapshot.json
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-planet-failure-debug-${{ github.run_id }}
+          # Only known publication outputs. Never collect raw provider
+          # responses, environment files, authorization headers, or git config.
+          path: |
+            channels/health-planet/output/media/*.png
+            channels/health-planet/output/media/*.mp4
+            channels/health-planet/output/media/title_description.txt
+            channels/health-planet/output/pending_history.json
+            channels/health-planet/output/pending_snapshot.json
+            channels/health-planet/output/upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
