@@ -813,7 +813,7 @@ def _format_date_zh(text: str) -> str:
     m = re.search(
         r"(?i)\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|"
         r"july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)"
-        r"\s+(\d{1,2})(?:,?\s*(20\d{2}))?\b",
+        r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b",
         raw,
     )
     if m:
@@ -821,7 +821,7 @@ def _format_date_zh(text: str) -> str:
         day = int(m.group(2))
         if month == 12 and day == 31:
             return f"{m.group(3)}年底" if m.group(3) else "12月底"
-        return f"{month}月{day}日"
+        return f"{m.group(3) + '年' if m.group(3) else ''}{month}月{day}日"
     m_month = re.search(
         r"(?i)\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|"
         r"july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\b",
@@ -897,10 +897,15 @@ def build_rule_title_zh(
             headline = question
             if is_multi_market and option and set(re.findall(r"\w+", option.casefold())) <= set(
                     re.findall(r"\w+", question.casefold())):
-                return neutral_title(headline)
+                return _source_fallback_title(event_title, question, outcome_label)
         else:
             headline = event_title
-    return neutral_title(with_option(headline, headline, option))
+    rendered = neutral_title(with_option(headline, headline, option))
+    if question and not _preserves_conditions(rendered, question, outcome_label):
+        # Only mechanically validated compact copy can substitute for the
+        # selected submarket question. This also covers demo/no-key mode.
+        rendered = _source_fallback_title(event_title, question, outcome_label)
+    return rendered
 
 
 def _rule_headline(event_title: str, outcome: str) -> str:
@@ -926,7 +931,7 @@ def _rule_headline(event_title: str, outcome: str) -> str:
         year_m = re.search(r"\b(20\d{2})\b", title)
         year = year_m.group(1) if year_m else ""
         leader = f" · {outcome}" if outcome else ""
-        return truncate_title_zh(f"{year}最强AI模型{leader}")
+        return truncate_title_zh(f"{year}{'年底' if year and 'end of' in title_l else ''}最强AI模型{leader}")
 
     # 3. US Presidential Nominee / Winner
     m = re.search(r"(?i)^(?:(?:us|u\.s\.|united states)\s+)?(republican|democratic)\s+presidential\s+nominee\s*(20\d{2})?$", title)
@@ -1108,7 +1113,7 @@ def with_option(headline: str, title: str, option: str) -> str:
     label = SHORT_PERSON_MAP.get(option.lower(), option)
     if re.search(r"(?i)\b(fed|fomc|federal reserve)\b", title):
         label = _format_fed_outcome_zh(option)
-    elif re.fullmatch(r"[A-Za-z]+ \d{1,2}(?:,? 20\d{2})?", option):
+    elif re.fullmatch(r"[A-Za-z]+\.? \d{1,2}(?:st|nd|rd|th)?(?:,? 20\d{2})?", option):
         label = _format_date_zh(option)
     normalized = headline.casefold().replace("基点", "bp")
     if any(x.casefold() in normalized for x in (option, label)):
@@ -1118,29 +1123,165 @@ def with_option(headline: str, title: str, option: str) -> str:
     return f"{headline} · {label}"
 
 
+# Explicit English dates, including ordinal suffixes. Do not use end_date:
+# that is the market's settlement timestamp, not necessarily its condition.
+_EN_DATE = re.compile(
+    r"\b(" + "|".join(MONTH_MAP) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b",
+    re.I,
+)
+_ZH_DATE = re.compile(r"(?<![\d.])(?:(20\d{2})年\s*)?(0?[1-9]|1[0-2])月\s*(0?[1-9]|[12]\d|3[01])(?:日|号)?(?!\d)")
+_ZH_YEAR_END = re.compile(r"(?:(20\d{2})\s*)?年(?:底|末)|(?:(20\d{2})年\s*)?12月底")
+_NUM = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
+_RELEASE = re.compile(r"\b(?:releas\w*|launch\w*)\b", re.I)
+_NEG_RELEASE = re.compile(r"\b(?:no|not|won't|never)\b.{0,120}\b(?:releas\w*|launch\w*)\b", re.I)
+_ZH_NEG_RELEASE = re.compile(r"(?<!会)(?:不会|不再|不予|不能|不|未(?:能|曾)?|没有|暂无|无新[^，。？?]{0,15})(?:发布|推出|上线|问世)")
+_DOWN = re.compile(r"\b(?:decrease\w*|cut\w*|reduce\w*|lower\w*|drop\w*|below|less than)\b", re.I)
+_UP = re.compile(r"\b(?:increase\w*|hike\w*|raise\w*|rise\w*|above|exceed\w*|more than)\b", re.I)
+_HOLD = re.compile(r"\b(?:no change|hold|unchanged)\b", re.I)
+_ZH_DOWN = re.compile(r"降息|下调|降低|减少|下跌|低于|少于|小于|下修")
+_ZH_UP = re.compile(r"加息|上调|提高|增加|上涨|高于|多于|大于|超过|加征")
+_ZH_HOLD = re.compile(r"不变|维持|按兵不动|保持")
+
+
+def _candidate_dates(candidate: str) -> list[tuple[int, int, str, int, int]]:
+    dates = [(int(m[2]), int(m[3]), m[1] or "", m.start(), m.end()) for m in _ZH_DATE.finditer(candidate)]
+    dates.extend((12, 31, m[1] or m[2] or "", m.start(), m.end()) for m in _ZH_YEAR_END.finditer(candidate))
+    return dates
+
+
+def _numbers(text: str, *, chinese: bool = False) -> set[str]:
+    # Remove dates before matching quantities. In particular, a day or year
+    # cannot accidentally satisfy a rate/price/model-version check.
+    if chinese:
+        text = _ZH_YEAR_END.sub(" ", _ZH_DATE.sub(" ", text))
+        text = re.sub(r"\d{1,2}月", " ", text)
+    else:
+        text = _EN_DATE.sub(" ", text)
+    text = re.sub(r"(?<!\d)20\d{2}(?!\d)", " ", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", text)
+    return set(_NUM.findall(text))
+
+
 def _preserves_conditions(candidate: str, question: str, option: str) -> bool:
+    """Check conditions we can mechanically verify; otherwise keep source copy."""
     source = question + " " + option
-    if re.search(r"(?i)\bno release|\bnot release|\bwill not|\bwon't", source) and not re.search(
-        r"未|不|无|没有", candidate
-    ):
-        return False
-    for version in re.findall(r"(?<!\d)\d+\.\d+\+?", source):
-        if version.endswith("+"):
-            if not re.search(re.escape(version[:-1]) + r"(?:\+|及以上|或更高|以上)", candidate):
-                return False
-        elif version not in candidate:
+    source_dates = [(MONTH_MAP[m[1].lower()], int(m[2]), m[3] or "", m) for m in _EN_DATE.finditer(source)]
+    dates = _candidate_dates(candidate)
+    year_ends = set(re.findall(r"\b(?:end of|year-end)\s+(20\d{2})\b", source, re.I))
+    expected_days = {(m, d) for m, d, _, _ in source_dates}
+    if year_ends:
+        expected_days.add((12, 31))
+        if not all(any(m == 12 and d == 31 and y == year for m, d, y, _, _ in dates)
+                   for year in year_ends):
             return False
-    for mon, day, year in re.findall(
-        r"(?i)\b(" + "|".join(MONTH_MAP) + r")\s+(\d{1,2})(?:,?\s+(20\d{2}))?\b", source
-    ):
-        m, d = MONTH_MAP[mon.lower()], int(day)
-        if not re.search(rf"(?<!\d)0?{m}(?:月|/|\.)0?{d}(?!\d)", candidate):
-            if not (m == 12 and d == 31 and ("年底" in candidate or "年末" in candidate)):
+    if expected_days != {(m, d) for m, d, _, _, _ in dates}:
+        return False
+    # Explicit years cannot be omitted, changed, or invented. Bind a date's
+    # explicit year to that date, rather than accepting a year elsewhere.
+    if set(re.findall(r"(?<!\d)20\d{2}(?!\d)", source)) != set(re.findall(r"(?<!\d)20\d{2}(?!\d)", candidate)):
+        return False
+    for month, day, year, match in source_dates:
+        choices = [(start, end) for m, d, y, start, end in dates if (m, d) == (month, day) and (not year or year == y)]
+        if not choices:
+            return False
+        timing = re.search(r"\b(by|before|through|until|after|on)\s*$", source[max(0, match.start()-24):match.start()], re.I)
+        if timing:
+            relation = timing[1].lower()
+            checks = {
+                "by": (r"(?:截至|截止|不晚于|最迟|到|至)\s*$", r"^(?:之前|以前|前|为止)"),
+                "before": (r"先于\s*$", r"^(?:之前|以前|前)"),
+                "through": (r"(?:到|至|截至|持续到|维持至)\s*$", r"^为止"),
+                "until": (r"(?:到|至|截至|持续到|维持至)\s*$", r"^为止"),
+                "after": (r"(?:晚于|之后)\s*$", r"^(?:之后|以后|后)"),
+                "on": (r"(?:在|于)\s*$", r"^(?!之前|以前|前|之后|以后|后)"),
+            }
+            pre, post = checks[relation]
+            if relation == "on":
+                if not any(re.search(post, candidate[end:]) and not re.search(r"(?:截至|截止|最迟|不晚于|到|至)\s*$", candidate[:start]) for start, end in choices):
+                    return False
+            elif not any(re.search(pre, candidate[:start]) or re.search(post, candidate[end:]) for start, end in choices):
                 return False
-    # Bps, percentages, and numeric ranges in a selected option must survive translation.
-    numeric_option = re.sub(r"(?i)\b(?:" + "|".join(MONTH_MAP) + r")\s+\d{1,2}(?:,?\s+20\d{2})?", "", option)
-    return all(re.search(r"(?<![\d.])" + re.escape(n) + r"(?![\d.])", candidate)
-               for n in re.findall(r"\d+(?:\.\d+)?", numeric_option))
+    # Preserve month-only conditions (for example a Fed decision in January).
+    source_without_dates = _EN_DATE.sub(" ", source)
+    for m in re.finditer(r"\b(" + "|".join(MONTH_MAP) + r")\b", source_without_dates, re.I):
+        if not re.search(rf"(?<!\d)0?{MONTH_MAP[m[1].lower()]}月", candidate):
+            return False
+    if _RELEASE.search(source):
+        if not re.search(r"发布|推出|上线|问世", candidate):
+            return False
+        if bool(_NEG_RELEASE.search(source)) != bool(_ZH_NEG_RELEASE.search(candidate)):
+            return False
+    elif re.search(r"\b(?:will not|won't|never)\b", source, re.I) and not re.search(r"未|不|无|没有", candidate):
+        return False
+    # A numeric model version/threshold is not a substring of another version.
+    # Values and explicit plus qualifiers (4.8+, 50+ bps) must survive.
+    if _numbers(source) != _numbers(candidate, chinese=True):
+        return False
+    plus_values = set(re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\+(?![\d.])", source))
+    candidate_plus = set(re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\+|及以上|或更高|以上)(?![\d.])", candidate))
+    if plus_values != candidate_plus:
+        return False
+    for value in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\+)?\s*(?:bp[s]?\b|basis points?\b)", source, re.I):
+        if not re.search(r"(?<![\d.])" + re.escape(value) + r"(?:\+|及以上|以上)?\s*(?:bp[s]?\b|基点)", candidate, re.I):
+            return False
+    for value in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b)", source, re.I):
+        if not re.search(r"(?<![\d.])" + re.escape(value) + r"\s*[%％]|百分之" + re.escape(value) + r"(?![\d.])", candidate):
+            return False
+    # The selected option takes precedence when the parent question mentions
+    # several directions. Reject an inversion even if its number is correct.
+    directional_source = option if _DOWN.search(option) or _UP.search(option) or _HOLD.search(option) else question
+    if _DOWN.search(directional_source) and not _UP.search(directional_source):
+        if not _ZH_DOWN.search(candidate) or _ZH_UP.search(candidate):
+            return False
+    if _UP.search(directional_source) and not _DOWN.search(directional_source):
+        if not _ZH_UP.search(candidate) or _ZH_DOWN.search(candidate):
+            return False
+    if _HOLD.search(directional_source) and not _ZH_HOLD.search(candidate):
+        return False
+    # Preserve a selected named outcome. Unknown translations fall back rather
+    # than silently assigning the chosen probability to someone/something else.
+    label = option.strip()
+    if (label and label.casefold() not in {"yes", "no"} and not _EN_DATE.search(label)
+            and not _NUM.search(label) and not (_DOWN.search(label) or _UP.search(label)
+                    or _HOLD.search(label) or _RELEASE.search(label))):
+        variants = {label, SHORT_PERSON_MAP.get(label.lower(), label), _country_zh(label)}
+        if not any(v.casefold() in candidate.casefold() for v in variants):
+            return False
+    # Keep known named products/actors where they are explicitly part of
+    # the source question. Unknown translations still use the source fallback.
+    for brand, zh in {
+        "Grok": "", "OpenAI": "", "ChatGPT": "", "Anthropic": "", "Claude": "",
+        "Gemini": "", "DeepSeek": "深度求索", "Google": "谷歌", "Nvidia": "英伟达",
+    }.items():
+        pattern = r"(?<![A-Za-z0-9])" + brand + r"(?![A-Za-z0-9])"
+        if re.search(pattern, source, re.I) and not (re.search(pattern, candidate, re.I) or (zh and zh in candidate)):
+            return False
+    return True
+
+
+def _source_fallback_title(event_title: str, question: str, option: str) -> str:
+    """Prefer complete selected-leg wording when a compact rule loses meaning."""
+    source = question.strip() or event_title.strip()
+    label = option.strip()
+    # Common Grok boards have two distinct release questions, one of them
+    # negative. Keep both short even without the provider.
+    dates = list(_EN_DATE.finditer(source))
+    model = re.search(r"\bGrok\s+(?:model\s+)?\(?(\d+(?:\.\d+)?\+?)\)?", source, re.I)
+    if model and len(dates) == 1 and _RELEASE.search(source):
+        date_match = dates[0]
+        date_zh = _format_date_zh(date_match[0])
+        if re.search(r"\b(?:by|before)\s*$", source[:date_match.start()], re.I):
+            prefix = f"Grok {model[1]}"
+            rendered = f"截至{date_zh}{prefix}仍未发布？" if _NEG_RELEASE.search(source) else f"{prefix}能在{date_zh}前发布吗？"
+            if _preserves_conditions(rendered, source, label):
+                return rendered
+    # Keep the original complete question and, if it does not already include
+    # the selected option, the option as well. No truncation or invented date.
+    if label and label.casefold() not in {"yes", "no"}:
+        canonical = lambda v: re.sub(r"\W+", "", v).casefold()
+        if canonical(label) not in canonical(source):
+            source += " · " + label
+    return neutral_title(source)
 
 
 def maybe_polish_titles_with_llm(
@@ -1162,6 +1303,11 @@ def maybe_polish_titles_with_llm(
                "outcome": str(item.get("outcome_label") or ""),
                "end_date": str(item.get("end_date") or ""),
                "direction_24h": str(item.get("delta_direction") or "")}
+        # Even if this batch is read from older generated data, a missing
+        # or untrustworthy date/condition must not survive provider fallback.
+        actual_question = row["question"] or row["title"]
+        if not _preserves_conditions(item["title_zh"], actual_question, row["option"]) or "…" in item["title_zh"]:
+            item["title_zh"] = _source_fallback_title(row["title"], actual_question, row["option"])
         # Skip this record rather than truncate the condition at the end of a question.
         if all(len(v) <= 700 for v in row.values()):
             rows.append(row)
@@ -1170,7 +1316,7 @@ def maybe_polish_titles_with_llm(
     titles = gemini_copy.request_copy(
         "为政经/科技预测事件写简短自然中文问句，通常12–22字，最多两行。"
         "必须保留可识别的主体、条件、时间和被选子选项；英文专名可保留，但不要夹杂半句英文。"
-        "有月份和日期要用阿拉伯数字写出月日，负向选项务必明确否定，版本号与加号保留。"
+        "有月份和日期要用阿拉伯数字写出完整日期，原文明确的年份不得省略；截至、之前、之后等条件不能颠倒。负向选项明确否定，版本号与加号保留。"
         "question才是具体盘口；end_date是结算时间，绝不能替换问题的截止日。以问句或假设表述。"
         "不要把问题写成已经发生的新闻，或把选项说成胜者。不复述概率或变动，不添加事实、下注措辞或建议。"
         "若意思不清请返回空字符串，而不是补猜。", rows, "titles")
@@ -1181,8 +1327,10 @@ def maybe_polish_titles_with_llm(
                 and not _GAMBLING.search(candidate)):
             # Preserve checkable numeric sub-options even when an otherwise fluent
             # response omits them. Leave the deterministic original if in doubt.
-            row = source_by_id[item["id"]]
-            question, option = row["question"], row["option"]
+            row = source_by_id.get(item["id"])
+            if row is None:
+                continue
+            question, option = row["question"] or row["title"], row["option"]
             if not _preserves_conditions(candidate, question, option):
                 continue
             item["title_zh"] = candidate

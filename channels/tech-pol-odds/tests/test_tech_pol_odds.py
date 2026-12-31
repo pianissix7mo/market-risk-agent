@@ -294,9 +294,9 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
         board = json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
         events = board["events"]
         titles = dict(zip((e["id"] for e in events), [
-            "以伊停火能持续到2027年1月5日吗？", "Grok 4.8+能在1月4日前发布吗？",
-            "俄乌高层能在1月31日前再次会谈吗？", "截至12月31日Grok 4.8+仍不会发布？",
-            "欧盟成员国会在年底前指责俄方破坏吗？",
+            "以伊停火能持续到2027年1月5日吗？", "Grok 4.8+能在2027年1月4日前发布吗？",
+            "俄乌高层能在2027年1月31日前再次会谈吗？", "截至2026年12月31日Grok 4.8+仍不会发布？",
+            "欧盟成员国会在2026年底前指责俄方破坏吗？",
         ]))
         baseline = [{k:v for k,v in e.items() if k != 'title_zh'} for e in events]
         config = {"LLM_API_KEY":"mock-only", "LLM_BASE_URL": fetch_data.gemini_copy.BASE,
@@ -320,6 +320,48 @@ class PolymarketParsingAndFilteringTests(unittest.TestCase):
         self.assertEqual(sent[3]['option'], 'No release by December 31')
         self.assertFalse(fetch_data._preserves_conditions("12月31日Grok 4.8+将发布", sent[3]['question'], sent[3]['option']))
         self.assertFalse(fetch_data._preserves_conditions("次日俄乌会谈吗", sent[2]['question'], sent[2]['option']))
+
+
+    def test_date_polarity_version_and_option_guards(self):
+        accepts = fetch_data._preserves_conditions
+        question = "Will the product launch by March 15th, 2027?"
+        self.assertTrue(accepts("产品能在2027年3月15日前推出吗？", question, "Yes"))
+        for bad in ("产品会推出吗？", "产品在2028年3月15日前推出吗？",
+                    "产品在3月15日前推出吗？", "产品在2027年3月16日前推出吗？",
+                    "产品在2027年3月15日后推出吗？"):
+            self.assertFalse(accepts(bad, question, "Yes"), bad)
+
+        q = "Will there be no next Grok model (4.8+) release by December 31, 2026?"
+        self.assertTrue(accepts("截至2026年底Grok 4.8+仍未发布？", q, "No release by December 31"))
+        for bad in ("截至2026年底Grok 4.8+会发布？", "截至2026年底Grok 4.80+未发布？",
+                    "截至2026年底Grok 4.8未发布？", "截至2026年底Claude 4.8+未发布？",
+                    "截至2026年底Grok 4.8+未发布，2027年1月4日前发布？"):
+            self.assertFalse(accepts(bad, q, "No release by December 31"), bad)
+        self.assertFalse(accepts("美联储加息25基点", "Fed cut rates by 25 bps?", "25 bps decrease"))
+        self.assertFalse(accepts("美联储降息25%", "Fed cut rates by 25 bps?", "25 bps decrease"))
+        self.assertFalse(accepts("美联储降息125基点", "Fed cut rates by 25 bps?", "25 bps decrease"))
+        self.assertTrue(accepts("美联储降息25基点", "Fed cut rates by 25 bps?", "25 bps decrease"))
+        self.assertFalse(accepts("Anthropic拿下2027年最佳模型？", "Will OpenAI have the best AI model in 2027?", "OpenAI"))
+
+    def test_bad_grok_titles_use_complete_distinct_fallback(self):
+        board = json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
+        events = board["events"]
+        before = [{k: v for k,v in e.items() if k != "title_zh"} for e in events]
+        fake = {e["id"]: "" for e in events}
+        fake[events[1]["id"]] = "Grok 4.8+会在2026年底前发布吗？"
+        fake[events[3]["id"]] = "Grok 4.8+会在2027年1月4日前发布吗？"
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                fetch_data.gemini_copy, "request_copy", return_value=fake):
+            items, polished = fetch_data.maybe_polish_titles_with_llm(events)
+        self.assertFalse(polished)
+        self.assertEqual([{k: v for k,v in e.items() if k != "title_zh"} for e in items], before)
+        self.assertIn("2027年1月4日", items[1]["title_zh"])
+        self.assertIn("2026年底", items[3]["title_zh"])
+        self.assertIn("未发布", items[3]["title_zh"])
+        self.assertNotEqual(items[1]["title_zh"], items[3]["title_zh"])
+        self.assertNotIn("…", "".join(e["title_zh"] for e in items))
+        self.assertEqual([items[1]["probability_label"], items[3]["probability_label"]], ["27%", "91%"])
+
 
     def test_failed_provider_or_unsafe_url_does_not_corrupt_cards(self):
         board=json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
@@ -743,6 +785,20 @@ class RenderAndContractTests(unittest.TestCase):
                 cards = generate_short.render(payload, Path(tmp))
                 generate_short.validate_cards(cards)
                 self.assertEqual([c.name for c in cards], list(generate_short.CARD_NAMES))
+
+    def test_real_board_without_provider_keeps_distinct_titles_inside_safe_area(self):
+        payload = json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(fetch_data.http_utils, "post_json") as post:
+            events, polished = fetch_data.maybe_polish_titles_with_llm(payload["events"])
+        post.assert_not_called()
+        self.assertFalse(polished)
+        payload["events"] = events
+        self.assertEqual([e["probability_label"] for e in events], ["67%", "27%", "73%", "91%", "33%"])
+        self.assertIn("2027年1月4日", events[1]["title_zh"])
+        self.assertIn("2026年底", events[3]["title_zh"])
+        self.assertIn("未发布", events[3]["title_zh"])
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(payload, Path(tmp)))
 
     def test_render_rejects_invalid_or_underfilled_payload(self) -> None:
         broken = self._sample_payload(count=4)
