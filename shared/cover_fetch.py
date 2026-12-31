@@ -31,6 +31,10 @@ class CoverError(RuntimeError):
     """Fixed reason only; never include upstream URLs, bodies or headers."""
 
 
+class CoverNetworkError(CoverError):
+    """A transient DNS lookup failure, never a rejected private destination."""
+
+
 def _domain(host, domain):
     return host == domain or host.endswith("." + domain)
 
@@ -81,7 +85,7 @@ def _public_addresses(host):
     try:
         results = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
-        raise CoverError("cover DNS unavailable") from None
+        raise CoverNetworkError("cover DNS unavailable") from None
     addresses = []
     for result in results:
         try:
@@ -94,7 +98,7 @@ def _public_addresses(host):
         if address not in addresses:
             addresses.append(address)
     if not addresses:
-        raise CoverError("no cover DNS addresses")
+        raise CoverNetworkError("no cover DNS addresses")
     # Prefer IPv4 on hosted runners, retaining IPv6 fallback.
     return [str(addr) for addr in sorted(addresses, key=lambda addr: addr.version)]
 
@@ -128,7 +132,10 @@ def _get_once(url, family, timeout):
     # The same already-validated address is used for the actual connection.
     # This prevents a second DNS lookup from changing a public answer to an
     # internal address. SNI and certificate verification still use hostname.
-    addresses = _public_addresses(host)
+    try:
+        addresses = _public_addresses(host)
+    except CoverNetworkError:
+        return ("retry", None)
     last_error = None
     for address in addresses[:3]:
         remaining = deadline - time.monotonic()
@@ -196,6 +203,7 @@ def _get_once(url, family, timeout):
 
 def fetch_cover_bitmap(url, family, *, timeout=20.0, max_attempts=2):
     validate_cover_url(url, family)
+    max_attempts = max(1, min(int(max_attempts), 3))
     for redirects in range(MAX_REDIRECTS + 1):
         for attempt in range(max_attempts):
             outcome, value = _get_once(url, family, timeout)
