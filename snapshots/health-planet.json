@@ -1,0 +1,25 @@
+{
+  "channel": "health-planet",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "history_id": "usda:meat_dairy_protein_top5",
+        "items": [],
+        "kind": "usda_nutrition_rank",
+        "market_date": "2026-12-30",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "slot": "wed",
+        "source_name": "USDA FDC",
+        "source_ref": "USDA FDC (SR Legacy) · IDs:171477,171496,173117,168627,168250",
+        "title_zh": "肉蛋奶每 100g 蛋白质 Top 5"
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:59:07+00:00",
+      "video_id": "JtIKaAnafDk"
+    }
+  },
+  "updated_at": "2026-12-31T00:59:07+00:00",
+  "version": 1
+}
