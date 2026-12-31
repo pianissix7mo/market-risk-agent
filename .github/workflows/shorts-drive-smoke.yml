@@ -1,0 +1,175 @@
+name: Shorts private Drive smoke
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Request short-lived read-only credentials
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3, SHA-pinned
+        with:
+          workload_identity_provider: ${{ secrets.SHORTS_DRIVE_PROVIDER }}
+          service_account: ${{ secrets.SHORTS_DRIVE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify folder boundary and sample downloads in memory
+        shell: python
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          ROOT_ID: ${{ secrets.SHORTS_DRIVE_ROOT_ID }}
+          DENIED_CONTROL: ${{ secrets.SHORTS_DRIVE_DENIED_TEST_ID }}
+        run: |
+          import io
+          import json
+          import os
+          import re
+          from collections import defaultdict, deque
+          from urllib import error, parse, request
+
+          BASE = "https://www.googleapis.com/drive/v3/files"
+          FOLDER = "application/vnd.google-apps.folder"
+          LIMIT = 8 * 1024 * 1024
+          class Check(Exception):
+              pass
+
+          class NoRedirect(request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          opener = request.build_opener(NoRedirect())
+          def drive(file_id="", **params):
+              if file_id and not re.fullmatch(r"[\w-]+", file_id, re.ASCII):
+                  raise Check("invalid_id")
+              url = BASE + ("/" + file_id if file_id else "") + "?" + parse.urlencode(params)
+              req = request.Request(url, headers={"Authorization": "Bearer " + os.environ["ACCESS_TOKEN"]})
+              with opener.open(req, timeout=25) as resp:
+                  data = resp.read(LIMIT + 1)
+              if len(data) > LIMIT:
+                  raise Check("size_limit")
+              return data if params.get("alt") == "media" else json.loads(data)
+
+          def files(fields, query):
+              token = None
+              seen = set()
+              while True:
+                  args = dict(q=query, spaces="drive", corpora="user", pageSize=1000,
+                              supportsAllDrives="true", includeItemsFromAllDrives="true",
+                              fields=f"nextPageToken,incompleteSearch,files({fields})")
+                  if token:
+                      args["pageToken"] = token
+                  result = drive(**args)
+                  if result.get("incompleteSearch"):
+                      raise Check("incomplete_listing")
+                  yield from result["files"]
+                  token = result.get("nextPageToken")
+                  if not token:
+                      return
+                  if token in seen or len(seen) >= 20:
+                      raise Check("pagination_limit")
+                  seen.add(token)
+
+          def run():
+              root = os.environ["ROOT_ID"]
+              info = drive(root, fields="id,mimeType,trashed,capabilities(canEdit,canAddChildren)")
+              caps = info["capabilities"]
+              if info["mimeType"] != FOLDER or info.get("trashed") or any(caps.get(k) is not False for k in ("canEdit", "canAddChildren")):
+                  raise Check("root_not_reader_folder")
+              # Minimize exposure: do not request names or content for this visibility check.
+              try:
+                  own_root = drive("root", fields="id")["id"]
+              except error.HTTPError as e:
+                  if e.code != 404:
+                      raise
+                  own_root = None  # A service account need not have a personal My Drive.
+              entries = {}
+              children = defaultdict(set)
+              for f in files("id,parents", "trashed = false"):
+                  entries[f["id"]] = f
+                  for parent in f.get("parents", []):
+                      children[parent].add(f["id"])
+              allowed = {root}
+              todo = [root]
+              while todo:
+                  parent = todo.pop()
+                  for child in children[parent] - allowed:
+                      allowed.add(child)
+                      todo.append(child)
+              if set(entries) - allowed - {own_root}:
+                  raise Check("outside_visible")
+              print("VISIBLE_SCOPE_OK")
+
+              # Optional negative control: only metadata, and only 404 counts as denied.
+              denied = os.environ.get("DENIED_CONTROL", "")
+              if denied:
+                  try:
+                      drive(denied, fields="id")
+                  except error.HTTPError as e:
+                      if e.code != 404:
+                          raise
+                      print("NEGATIVE_CONTROL_DENIED")
+                  else:
+                      raise Check("negative_control_visible")
+              else:
+                  print("NEGATIVE_CONTROL_NOT_CONFIGURED")
+
+              sample = {}
+              visited = set()
+              folders = deque([root])
+              while folders and len(sample) < 2:
+                  folder = folders.popleft()
+                  if folder in visited:
+                      continue
+                  if len(visited) >= 150:
+                      raise Check("folder_limit")
+                  visited.add(folder)
+                  # Validate before interpolation; never follow shortcuts.
+                  if folder not in allowed or not re.fullmatch(r"[\w-]+", folder, re.ASCII):
+                      raise Check("unexpected_folder")
+                  for f in files("id,mimeType,name,size", f"'{folder}' in parents and trashed = false"):
+                      fid, mime = f["id"], f["mimeType"]
+                      if fid not in allowed:
+                          raise Check("listing_changed")
+                      if mime == FOLDER:
+                          folders.append(fid)
+                          continue
+                      if not 0 < int(f.get("size", 0)) <= LIMIT:
+                          continue
+                      name = f["name"].lower()
+                      if name.endswith(".jsonl") and "365" in name and "receipt" not in name and "清单" not in name and "回执" not in name:
+                          sample.setdefault("jsonl", f)
+                      elif mime in {"image/jpeg", "image/png", "image/webp"}:
+                          sample.setdefault("image", f)
+              if len(sample) != 2:
+                  raise Check("missing_sample")
+              for kind, f in sorted(sample.items()):
+                  raw = drive(f["id"], alt="media", supportsAllDrives="true")
+                  if len(raw) != int(f["size"]):
+                      raise Check("size_mismatch")
+                  if kind == "jsonl":
+                      rows = [json.loads(line) for line in io.BytesIO(raw) if line.strip()]
+                      if not rows or not all(isinstance(row, dict) and row for row in rows):
+                          raise Check("invalid_jsonl")
+                  elif not (raw.startswith(b"\xff\xd8\xff") or raw.startswith(b"\x89PNG\r\n\x1a\n") or
+                            (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")):
+                      raise Check("invalid_image")
+                  print(f"{kind.upper()}_OK bytes={len(raw)}")
+          try:
+              run()
+          except Check as e:
+              raise SystemExit("DRIVE_CHECK_FAILED:" + str(e)) from None
+          except error.HTTPError as e:
+              raise SystemExit(f"DRIVE_HTTP_{int(e.code)}") from None
+          except Exception:
+              raise SystemExit("DRIVE_CHECK_FAILED:request_or_format") from None
