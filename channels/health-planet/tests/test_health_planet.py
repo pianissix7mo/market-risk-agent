@@ -500,41 +500,15 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
         self.assertIn("64,200", payload["study"]["summary_zh"])
         self.assertIn("18%", payload["study"]["summary_zh"])
 
-        # Case B: With LLM_API_KEY -> translates cleanly into pure Chinese and passes compliance
-        llm_ok_response = {
-            "choices": [
-                {
-                    "message": {
-                        "content": json.dumps(
-                            {
-                                "title_zh": "JAMA：每天快走 30 分钟高血压风险低 18%",
-                                "paper_title_zh": "中年人每日快走步频与新发高血压风险的前瞻性队列研究",
-                                "summary_zh": "JAMA 追踪 6.42 万名成年人 7.5 年显示，每日中等步频快走满 30 分钟人群高血压发病风险降低 18%。",
-                                "takeaway_zh": "把日常散步升级为微微喘气的中等步频快走，是低门槛且具循证依据的心血管日常护航习惯。",
-                                "key_points": [
-                                    {"tag": "研究规模", "text": "前瞻性队列覆盖 64,200 名成年人，连续随访 7.5 年记录高血压发病情况。"},
-                                    {"tag": "核心数据", "text": "每天快走不少于 30 分钟者，新发高血压风险较久坐组低约 18%。"},
-                                    {"tag": "循证启示", "text": "注重步频比单纯凑步数更关键，慢病人群运动强度调整请咨询医生。"},
-                                ],
-                            },
-                            ensure_ascii=False,
-                        )
-                    }
-                }
-            ]
-        }
-        llm_env = {**CLEAN_LLM_ENV, "LLM_API_KEY": "sk-test-health", "LLM_BASE_URL": "https://llm.example.test/v1"}
-        with mock.patch.dict(os.environ, llm_env, clear=False):
+        # Local inherited paid keys must not change Friday's rule-only result.
+        with mock.patch.dict(os.environ, {**CLEAN_LLM_ENV, "LLM_API_KEY": "fixture",
+                                          "OPENAI_API_KEY": "fixture"}):
             with mock.patch.object(fetch_data.http_utils, "get_json", return_value=mock_response):
-                with mock.patch.object(fetch_data.http_utils, "post_json", return_value=llm_ok_response) as llm_post:
-                    llm_payload = fetch_data.build_friday_epmc_payload(
-                        market_date="2027-01-01",
-                        seen_ids={"pmid:40000001"},
-                    )
-        self.assertEqual(llm_post.call_count, 1)
-        self.assertEqual(llm_payload["epmc_meta"]["localization_mode"], "llm_zh")
-        self.assertEqual(llm_payload["title_zh"], "JAMA：每天快走 30 分钟高血压风险低 18%")
-        self.assertEqual(llm_payload["quality_gate"]["status"], "pass")
+                with mock.patch.object(fetch_data.http_utils, "post_json") as post:
+                    local = fetch_data.build_friday_epmc_payload(
+                        market_date="2027-01-01", seen_ids={"pmid:40000001"})
+        post.assert_not_called()
+        self.assertEqual(local["study"], payload["study"])
 
     def test_sunday_myhealthfinder_official_params_blacklist_55_plus_and_localization(self) -> None:
         # Built-in curated universal topic catalog must hold >= 55 topics and pass filter
@@ -791,96 +765,20 @@ class FailClosedMedicalComplianceTests(unittest.TestCase):
             with self.assertRaisesRegex(fetch_data.ComplianceError, "banned term"):
                 generate_short.build_title_description(payload)
 
-    def test_post_translation_llm_banned_terms_fail_closed_for_friday_and_sunday(self) -> None:
-        llm_env = {**CLEAN_LLM_ENV, "LLM_API_KEY": "sk-test-guard", "LLM_BASE_URL": "https://llm.example.test/v1"}
+    def test_localized_medical_copy_still_fails_closed(self):
+        for key, text in [("summary_zh", "保证根治"), ("headline", "无需就医")]:
+            with self.subTest(key=key), self.assertRaises(fetch_data.ComplianceError):
+                fetch_data.assert_localized_copy_compliant({key: text}, context="localized")
 
-        # 1. Friday Europe PMC: LLM translation injects "根治" / "替代药物" -> MUST raise ComplianceError!
-        epmc_article = [
-            {
-                "pmid": "40009999",
-                "title": "Mediterranean diet adherence and blood pressure in adults",
-                "journalTitle": "JAMA",
-                "pubYear": "2026",
-                "pubTypeList": {"pubType": ["Journal Article", "Randomized Controlled Trial"]},
-                "abstractText": (
-                    "OBJECTIVE: Evaluate Mediterranean diet and blood pressure over 24 weeks in 1,200 adults. "
-                    "RESULTS: Systolic blood pressure decreased modestly compared with control diet. "
-                    "CONCLUSIONS: Dietary patterns support healthy blood pressure management."
-                ),
-            }
-        ]
-        bad_epmc_llm = {
-            "choices": [
-                {
-                    "message": {
-                        "content": json.dumps(
-                            {
-                                "title_zh": "地中海饮食竟然能根治高血压",
-                                "paper_title_zh": "地中海饮食替代药物临床研究",
-                                "summary_zh": "该饮食可彻底治愈高血压并允许患者自行停药。",
-                                "takeaway_zh": "坚持该方案可包治百病。",
-                                "key_points": [
-                                    {"tag": "研究规模", "text": "覆盖 1,200 名成年人。"},
-                                    {"tag": "核心数据", "text": "宣称可以替代药物。"},
-                                ],
-                            },
-                            ensure_ascii=False,
-                        )
-                    }
-                }
-            ]
-        }
-        with mock.patch.dict(os.environ, llm_env, clear=False):
-            with mock.patch.object(fetch_data.http_utils, "post_json", return_value=bad_epmc_llm):
-                with self.assertRaisesRegex(fetch_data.ComplianceError, "post-translation.*banned term"):
-                    fetch_data.build_friday_epmc_payload(
-                        market_date="2027-01-01",
-                        seen_ids=set(),
-                        epmc_fetcher=lambda: epmc_article,
-                    )
-
-        # 2. Sunday ODPHP: LLM translation injects "无需就医" / "停药" -> MUST raise ComplianceError!
-        odphp_items = [{"Id": "533", "Title": "Get Your Blood Pressure Checked", "Type": "Topic"}]
-        odphp_detail = {
-            "Id": "533",
-            "Title": "Get Your Blood Pressure Checked",
-            "Sections": {
-                "section": [
-                    {"Title": "Take Action: Know Your Numbers", "Content": "<p>Check your blood pressure numbers yearly.</p>"},
-                    {"Title": "Take Action: Eat Less Sodium", "Content": "<ul><li>Choose low-sodium foods each day.</li></ul>"},
-                    {"Title": "Take Action: Stay Active", "Content": "<ul><li>Walk briskly most days of the week.</li></ul>"},
-                ]
-            },
-        }
-        bad_odphp_llm = {
-            "choices": [
-                {
-                    "message": {
-                        "content": json.dumps(
-                            {
-                                "title_zh": "降压自测指南",
-                                "takeaway_zh": "做好这些就能无需就医。",
-                                "actions": [
-                                    {"headline": "在家测量", "detail": "血压正常后就可以直接停药。"},
-                                    {"headline": "少吃盐", "detail": "低盐饮食有助健康。"},
-                                    {"headline": "多运动", "detail": "每天保持快走习惯。"},
-                                ],
-                            },
-                            ensure_ascii=False,
-                        )
-                    }
-                }
-            ]
-        }
-        with mock.patch.dict(os.environ, llm_env, clear=False):
-            with mock.patch.object(fetch_data.http_utils, "post_json", return_value=bad_odphp_llm):
-                with self.assertRaisesRegex(fetch_data.ComplianceError, "post-translation.*banned term"):
-                    fetch_data.build_sunday_odphp_payload(
-                        market_date="2027-01-03",
-                        seen_ids=set(),
-                        list_fetcher=lambda: odphp_items,
-                        detail_fetcher=lambda _tid: odphp_detail,
-                    )
+    def test_sunday_rule_only_with_inherited_paid_keys(self):
+        rows = [{"headline": "Move", "detail": "Take a walk"}] * 3
+        with mock.patch.dict(os.environ, {**CLEAN_LLM_ENV, "LLM_API_KEY": "fixture",
+                                          "OPENAI_API_KEY": "fixture"}):
+            with mock.patch.object(fetch_data.http_utils, "post_json") as post:
+                result = fetch_data.localize_odphp_checklist_zh(topic_id="533", en_title="Test",
+                    title_zh="测试", category_zh="体检", raw_actions=rows)
+        post.assert_not_called()
+        self.assertEqual(result["localization_mode"], "structured_zh_bilingual")
 
     def test_all_58_usda_topics_and_85_who_configs_pass_compliance(self) -> None:
         self.assertEqual(fetch_data.find_banned_medical_terms(fetch_data.WHO_INDICATORS), [])
@@ -1071,14 +969,6 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
             self.assertNotIn(name + ":", hp_wf)
         self.assertIn('DISABLE_LLM: "true"', hp_wf)
         self.assertIn('DISABLE_LLM_SUMMARIES: "true"', hp_wf)
-        # Even an accidentally inherited key cannot enable paid localization.
-        with mock.patch.dict(os.environ, {**CLEAN_LLM_ENV, "LLM_API_KEY": "test-only",
-                "OPENAI_API_KEY": "test-only", "DISABLE_LLM": "true",
-                "DISABLE_LLM_SUMMARIES": "true"}, clear=True):
-            with mock.patch.object(fetch_data.http_utils, "post_json") as post:
-                self.assertIsNone(fetch_data._resolve_llm_config())
-                self.assertIsNone(fetch_data._call_optional_llm_json("fixture", {"test": True}))
-                post.assert_not_called()
         self.assertIn("UPLOAD_STATE_BRANCH: upload-state", hp_wf)
         self.assertIn("--channel health-planet", hp_wf)
         self.assertIn("Health Planet *.mp4", hp_wf)
