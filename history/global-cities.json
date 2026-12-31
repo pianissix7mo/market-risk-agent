@@ -1,0 +1,30 @@
+{
+  "channel": "global-cities",
+  "entries": {
+    "2026-12-30": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "bad": {
+          "days": 1,
+          "id": "jeddah"
+        },
+        "clean": {
+          "days": 1,
+          "id": "honiara"
+        },
+        "cold": {
+          "days": 1,
+          "id": "yakutsk"
+        },
+        "comfort": [],
+        "hot": {
+          "days": 1,
+          "id": "sao-paulo"
+        }
+      },
+      "recorded_at": "2026-12-31T00:57:28+00:00"
+    }
+  },
+  "updated_at": "2026-12-31T00:57:28+00:00",
+  "version": 1
+}
