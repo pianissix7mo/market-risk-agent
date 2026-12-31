@@ -216,7 +216,6 @@ function seek(c,row,frame) {
   }
   box(70,112,67,67,18,gold,6);label("?",103,145,49,dark);
   label("HARD MATH DECODED",407,146,44,white,502);
-  label("#"+row.id.slice(-3),811,146,42,white,167,"DM Mono",500);
   const screen=row.screens[stage];
   label(screen.stage.toUpperCase(),480,234,39,accent,680,"DM Mono",500);
   if(stage===2) {

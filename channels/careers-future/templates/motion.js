@@ -98,7 +98,7 @@ function seek(c,row,frame) {
   for(let i=0;i<54;i++) line(i*24-180,1940,i*24+90,1660,3,s===1?"#303236":"#deded7");
   rect(65,116,19,52,red); rect(91,116,9,52,red);
   type("专业与未来",122,140,42,292);
-  mono("CAREER INDEX   /   "+row.id.slice(-3),472,141,426);
+  mono("CAREER INDEX",654,141,244);
   rect(65,201,833,4,fg);
   rect(65,201,833*(frame+1)/480,6,red);
   if(s===0) {
@@ -114,7 +114,7 @@ function seek(c,row,frame) {
     type(row.hook,65,1350,59,830);
   } else {
     type(row.subject,65,289,58,590);
-    mono(["","PAY","JOBS","ENTRY"][s]+" / 0"+(s+1),683,293,213);
+    mono(["","PAY","JOBS","ENTRY"][s],786,293,110);
     if(s===1) {
       type("美国年薪中位数",65,467,76,826);
       mono(d.wage_year+"    /    USD",69,566,820,red,41);

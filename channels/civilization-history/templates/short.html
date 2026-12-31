@@ -136,7 +136,7 @@ function diagram(v,i) {
     labels.forEach((label,j)=>{
       const y=760+(j-(labels.length-1)/2)*119;
       rect(100,y+53,752,1,"#b5a782");
-      type("0"+(j+1),106,y,96,44,red,roman);
+      dot(142,y,j===i?13:8,j===i?red:ink);
       type(label,222,y,627,52,j===i?red:ink,serif,700);
     });
   }
@@ -148,7 +148,7 @@ function draw(frame) {
   rect(0,0,1080,390,ink);
   rect(0,385,1080,6,ochre);
   type("人 类 文 明 与 战 争 史",72,127,561,38,paper,serif,700);
-  type("ARCHIVE   /   "+row.id.slice(-3),645,127,240,29,ochre,roman,700,"right");
+  type("ARCHIVE",645,127,240,29,ochre,roman,700,"right");
   rect(72,174,813,1,"#dfc795");
   type(row.era,69,244,816,82,ochre,serif,700);
   type(row.region,72,336,536,36,paper);
@@ -169,8 +169,7 @@ function draw(frame) {
   const match = [...v.labels].reverse().find(label=>label.length>=2 &&
     (copy.includes(label) || (label.length>=4 && copy.includes(label.slice(0,2)))));
   const heading = ["导览","背景","细读","回看"][i];
-  type(heading+"   /   "+(match || v.labels[0]),72,1220,634,40,red,serif,700);
-  type("0"+(i+1)+"  /  04",718,1220,166,35,ink,roman,700,"right");
+  type(heading+"   /   "+(match || v.labels[0]),72,1220,812,40,red,serif,700);
   headline(row.screens[i].text,1360,ink);
   for(let j=0;j<4;j++) rect(72+j*205,1480,197,5,j<=i?red:"#cfc1a5");
   const split=credit.length>65?credit.lastIndexOf(" ",Math.ceil(credit.length/2)+6):-1;

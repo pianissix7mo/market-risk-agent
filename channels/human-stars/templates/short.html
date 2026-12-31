@@ -81,7 +81,7 @@ function draw(frame) {
   rect(0,0,22,1920,rust);
   rect(0,1028,1080,892,ink);
   type("人 类 群 星 录",72,122,345,40,ink,serif,700);
-  type("PORTRAITS    /    "+row.id.slice(-3),495,122,390,30,rust,roman,700,"right");
+  type("PORTRAITS",495,122,390,30,rust,roman,700,"right");
   rect(72,169,813,2,ink);
   type(row.name_zh,70,249,815,88,ink,serif,700,"left",39);
   type(row.name_original,73,340,478,36,rust,roman);
@@ -93,8 +93,7 @@ function draw(frame) {
   type(["缘起","身份","贡献","影响"][i],72,1198,110,40,gold,serif,700);
   rect(192,1179,2,38,gold);
   const detail = i<2 ? row.region_context+"  ·  "+row.field : s.visual.short_label;
-  type(detail,219,1198,530,36,paper);
-  type("0"+(i+1)+" / 04",762,1198,124,32,gold,roman,400,"right");
+  type(detail,219,1198,665,36,paper);
   headline(s.text,1356,paper);
   for(let j=0;j<4;j++) rect(72+j*205,1487,197,5,j<=i?gold:"#50625a");
   type(row.portrait.artist+"   /   "+row.portrait.license,72,1542,815,27,"#d4dcd1",sans);
