@@ -102,11 +102,14 @@ function seek(c,row,frame) {
   rect(65,201,833,4,fg);
   rect(65,201,833*(frame+1)/480,6,red);
   if(s===0) {
-    type(row.subject,60,342+30*(1-p),126,840);
+    type(row.subject,60,326+14*(1-p),126,840);
     const title=row.official_title.toUpperCase();
     if(title.length<=52) mono(title,68,471,825,ink,37);
     else {
-      const split=title.lastIndexOf(" ",Math.ceil(title.length/2)+4);
+      c.font='500 25px "DM Mono",sans-serif';
+      const scores=Array.from(title,(_,i)=>Math.max(c.measureText(title.slice(0,i)).width,
+        c.measureText(title.slice(i+1)).width)+(title[i]===" "?0:10000));
+      const split=scores.indexOf(Math.min(...scores));
       mono(title.slice(0,split),68,442,825,ink,28);
       mono(title.slice(split+1),68,481,825,ink,28);
     }

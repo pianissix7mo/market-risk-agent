@@ -172,4 +172,8 @@ jobs:
               ;;
           esac
 
+          if [[ "$GITHUB_REF" == refs/heads/main && "${{ vars.CAREERS_FUTURE_ENABLED == 'yes' || vars.HARD_MATH_DECODED_ENABLED == 'yes' || vars.HUMAN_STARS_ENABLED == 'yes' || vars.CIVILIZATION_HISTORY_ENABLED == 'yes' }}" == true ]]; then
+            dispatch_workflow "annual-shorts.yml"
+          fi
+
           exit "$failed"

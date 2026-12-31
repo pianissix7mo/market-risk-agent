@@ -1,0 +1,78 @@
+name: Annual Shorts
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  deliver:
+    if: github.ref == 'refs/heads/main' && (vars.CAREERS_FUTURE_ENABLED == 'yes' || vars.HARD_MATH_DECODED_ENABLED == 'yes' || vars.HUMAN_STARS_ENABLED == 'yes' || vars.CIVILIZATION_HISTORY_ENABLED == 'yes')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - channel: careers-future
+            prefix: CAREERS_FUTURE
+          - channel: hard-math-decoded
+            prefix: HARD_MATH_DECODED
+          - channel: human-stars
+            prefix: HUMAN_STARS
+          - channel: civilization-history
+            prefix: CIVILIZATION_HISTORY
+    concurrency:
+      group: annual-${{ matrix.channel }}
+      cancel-in-progress: false
+    env:
+      ENABLED: ${{ vars[format('{0}_ENABLED', matrix.prefix)] }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: env.ENABLED == 'yes'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        if: env.ENABLED == 'yes'
+        with:
+          python-version: "3.12"
+      - name: Install renderer and shared uploader
+        if: env.ENABLED == 'yes'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-cjk fonts-liberation
+          python -m pip install --no-deps -r channels/anime-atlas/requirements.lock
+          npm install --ignore-scripts --no-save --no-audit @napi-rs/canvas@0.1.100
+      - name: Request short-lived read-only credentials
+        if: env.ENABLED == 'yes'
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3, SHA-pinned
+        with:
+          workload_identity_provider: ${{ secrets.SHORTS_DRIVE_PROVIDER }}
+          service_account: ${{ secrets.SHORTS_DRIVE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Deliver privately sourced Short
+        if: env.ENABLED == 'yes'
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          ROOT_ID: ${{ secrets.SHORTS_DRIVE_ROOT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets[format('{0}_REFRESH_TOKEN', matrix.prefix)] }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars[format('{0}_CHANNEL_ID', matrix.prefix)] }}
+          ALL_CHANNEL_IDS: "${{ vars.CAREERS_FUTURE_CHANNEL_ID }},${{ vars.HARD_MATH_DECODED_CHANNEL_ID }},${{ vars.HUMAN_STARS_CHANNEL_ID }},${{ vars.CIVILIZATION_HISTORY_CHANNEL_ID }}"
+        run: |
+          umask 077
+          if ! python -m shared.annual_shorts >/dev/null 2>&1; then
+            echo "::error::Delivery stopped. Check configuration and reconcile any pending claim in Studio."
+            exit 1
+          fi

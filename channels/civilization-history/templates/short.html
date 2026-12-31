@@ -109,9 +109,11 @@ function locator(spec,frame) {
     if (x<l || x>l+w || y<t || y>t+h) throw Error("Point outside map");
     const radius=18+10*(1-Math.cos(frame*Math.PI/30));
     dot(x,y,radius,"#fff5c969"); dot(x,y,16,paper); dot(x,y,11,red);
-    const left=x+200<l+w?x+24:x-198;
-    rect(left,y-31,174,62,ink);
-    type(point.label,left+6,y,162,36,paper,sans,700,"center");
+    c.font="700 25px "+sans;
+    const width=Math.max(174,Math.ceil(c.measureText(point.label).width)+16);
+    const left=x+24+width<=884?x+24:x-24-width;
+    rect(left,y-31,width,62,ink);
+    type(point.label,left+6,y,width-12,36,paper,sans,700,"center");
   }
   type("现代海岸线仅供定位  ·  无国界",72,1125,812,29,ink,sans,400,"center");
 }

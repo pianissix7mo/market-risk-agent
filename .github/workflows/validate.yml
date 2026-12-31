@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - ".github/workflows/annual-shorts.yml"
+      - "channels/careers-future/**"
+      - "channels/hard-math-decoded/**"
+      - "channels/human-stars/**"
+      - "channels/civilization-history/**"
       - "channels/ai-ranking/**"
       - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
@@ -30,6 +35,11 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - ".github/workflows/annual-shorts.yml"
+      - "channels/careers-future/**"
+      - "channels/hard-math-decoded/**"
+      - "channels/human-stars/**"
+      - "channels/civilization-history/**"
       - "channels/ai-ranking/**"
       - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
@@ -173,3 +183,17 @@ jobs:
               assert any(x["etf"] == "QQQ" for x in valuation["etfs"]), valuation["etfs"]
           print("Market Risk lightweight validation passed.")
           PY
+
+  annual-frames:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise four synthetic templates at screen boundaries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk fonts-liberation
+          npm install --ignore-scripts --no-save --no-audit @napi-rs/canvas@0.1.100
+          node shared/tests/annual_frames.cjs
