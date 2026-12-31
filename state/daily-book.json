@@ -1,0 +1,27 @@
+{
+  "uploads": {
+    "daily-book:2026-12-30": {
+      "channel": "daily-book",
+      "claim_id": "2e244d2b75494db58441349d8f0cd164",
+      "market_date": "2026-12-30",
+      "pending_sha256": {
+        "history": "1bd9bdbe002ae82f0b2891da2c7579212d04e640a8ba9e8d59dec95c1c1e3ae1",
+        "snapshot": "6bde0fa1c911cc31544860be7addb866a6d3dfae7b320f4cf20567525c7ee253"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "52874612024",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "daily-book",
+      "status": "pending",
+      "title": "一日一书｜《Pride and Prejudice》台湾热读榜 #7 · NEW（12月30日）#Shorts",
+      "updated_at": "2026-12-31T00:58:31+00:00",
+      "video_id": null
+    }
+  },
+  "version": 1
+}
