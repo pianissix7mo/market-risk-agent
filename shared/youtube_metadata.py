@@ -8,13 +8,12 @@ def normalize(title: str, description: str) -> tuple[str, str]:
     # YouTube rejects ASCII angle brackets in snippet.title and description.
     # Preserve comparisons and source text with equivalent Unicode signs.
     replacements = str.maketrans({"<": "＜", ">": "＞"})
-    title = title.translate(replacements).strip()
-    description = description.translate(replacements).replace("\r\n", "\n").strip()
-    if re.search(r"[\x00-\x1f\x7f]", title):
-        raise ValueError("YouTube title contains unsupported control characters")
+    # Normalize harmless upstream whitespace instead of failing a daily run.
+    title = re.sub(r"[ \t\r\n]+", " ", title.translate(replacements))
+    title = re.sub(r"[\x00-\x1f\x7f]", "", title).strip()
     # Normal descriptions use line breaks and may contain tabs.
-    if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", description):
-        raise ValueError("YouTube description contains unsupported control characters")
+    description = description.translate(replacements).replace("\r\n", "\n").replace("\r", "\n")
+    description = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", description).strip()
     if not title:
         raise ValueError("YouTube title is empty")
     if len(title) > 100:
