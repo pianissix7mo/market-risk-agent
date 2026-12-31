@@ -1,0 +1,52 @@
+{
+  "channel": "tech-pol-odds",
+  "entries": {
+    "1064297": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "market_date": "2026-12-30",
+        "market_id": "8123948",
+        "probability": 0.265
+      },
+      "recorded_at": "2026-12-31T00:53:43+00:00"
+    },
+    "1373238": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "market_date": "2026-12-30",
+        "market_id": "7703285",
+        "probability": 0.73
+      },
+      "recorded_at": "2026-12-31T00:53:43+00:00"
+    },
+    "1427758": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "market_date": "2026-12-30",
+        "market_id": "7183273",
+        "probability": 0.325
+      },
+      "recorded_at": "2026-12-31T00:53:43+00:00"
+    },
+    "1492177": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "market_date": "2026-12-30",
+        "market_id": "7518574",
+        "probability": 0.905
+      },
+      "recorded_at": "2026-12-31T00:53:43+00:00"
+    },
+    "1525658": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "market_date": "2026-12-30",
+        "market_id": "8113831",
+        "probability": 0.665
+      },
+      "recorded_at": "2026-12-31T00:53:43+00:00"
+    }
+  },
+  "updated_at": "2026-12-31T00:53:43+00:00",
+  "version": 1
+}
