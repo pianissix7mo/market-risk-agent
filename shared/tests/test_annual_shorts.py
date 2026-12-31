@@ -31,6 +31,7 @@ class Annual(unittest.TestCase):
     def test_audited_catalog_only(self, meta, child, records):
         records.return_value = [{"id": f"MATH2027-{n:03}"} for n in range(365, 0, -1)]
         self.assertEqual(drive.catalog(MATH)[1][0]["id"], ROW["id"])
+        child.assert_called_with("folder", "Independent Audit", True)
         self.assertIn("AUDITED", records.call_args.args[1])
         records.return_value.pop()
         with self.assertRaises(ValueError):

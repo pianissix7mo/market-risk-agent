@@ -75,6 +75,8 @@ def catalog(channel):
     if metadata(root)["mimeType"] != FOLDER:
         raise ValueError("Missing root")
     parent = child(root, folder, True)
+    if channel == "hard-math-decoded":
+        parent = child(parent, "Independent Audit", True)
     rows = sorted(records(parent, name), key=lambda r: r["id"])
     if [r["id"] for r in rows] != [f"{prefix}2027-{i:03}" for i in range(1, 366)]:
         raise ValueError("Invalid annual series")
