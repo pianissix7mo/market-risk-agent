@@ -3,6 +3,7 @@
     "health-planet:2026-12-30": {
       "channel": "health-planet",
       "claim_id": "622fccd6eb834aebb14e2295f7758231",
+      "date_toronto": "2026-12-30",
       "market_date": "2026-12-30",
       "pending_sha256": {
         "history": "4f7f4aef1f736e2e68877227d6a4602d55fe76b16f1628b4149b21458b8e98dc",
@@ -17,10 +18,11 @@
         "risk": null
       },
       "state_channel": "health-planet",
-      "status": "pending",
+      "status": "confirmed",
       "title": "健康星球｜肉蛋奶每 100g 蛋白质 Top 5（12月30日）#Shorts",
-      "updated_at": "2026-12-31T00:59:02+00:00",
-      "video_id": null
+      "updated_at": "2026-12-31T00:59:05+00:00",
+      "uploaded_at": "2026-12-31T00:59:05+00:00",
+      "video_id": "JtIKaAnafDk"
     }
   },
   "version": 1
