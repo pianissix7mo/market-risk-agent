@@ -1,0 +1,19 @@
+{
+  "channel": "daily-book",
+  "entries": {
+    "apple:395534643": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "author": "Jane Austen",
+        "kind": "recommended",
+        "market_date": "2026-12-30",
+        "source_chart": "apple_tw_free",
+        "tier": 1,
+        "title": "Pride and Prejudice"
+      },
+      "recorded_at": "2026-12-31T00:58:36+00:00"
+    }
+  },
+  "updated_at": "2026-12-31T00:58:36+00:00",
+  "version": 1
+}
