@@ -35,6 +35,7 @@ channels/
     render.py
     open.txt
     requirements.txt
+    requirements.lock
     test_daily.py
     README.md
   tech-pol-odds/                 # 频道 3：科技政经吐槽局 · 每日政经/科技真金白银概率榜（每日 16 秒 Short）
@@ -43,24 +44,28 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   anime-atlas/                   # 频道 4：Anime Lore Atlas Studio · Today's Top 5 Trending Anime（全英文每日 16 秒 Short）
     fetch_data.py
     generate_short.py
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   space-archive/                 # 频道 5：宇宙档案 · 今日宇宙态势雷达（深空星图/轨道雷达 HUD 每日 16 秒 Short）
     fetch_data.py
     generate_short.py
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   world-anomalies/               # 频道 6：世界异常档案 · 24 小时地球异常监控雷达（USGS 强震 + NASA EONET 告警屏 16 秒 Short）
     fetch_data.py
     generate_short.py
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   global-cities/                 # 频道 7：全球城市档案 · 今日全球城市极温 & 空气质量红黑榜（160 城分批 16 秒 Short）
     build_cities.py
     cities.json
@@ -69,12 +74,14 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   daily-book/                    # 频道 8：一日一书 · 双源 Trending Books 温暖复古书房风（周一~周六 1 本新书 + 周日 Top 5，180 天去重）
     fetch_data.py
     generate_short.py
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
   health-planet/                 # 频道 9：健康星球 · 循证健康数据科普（每周 4 更：周一 WHO / 周三 USDA / 周五 Europe PMC / 周日 ODPHP，永久去重 + 医疗合规闸门）
     data/usda_foods_catalog.json
     data/usda_topics.json
@@ -83,6 +90,7 @@ channels/
     templates/short.html
     tests/
     requirements.txt
+    requirements.lock
 .github/workflows/
   publish-all.yml                # 统一总控入口（外部 cron 每天 19:00 America/Toronto 一次触发全部频道）
   daily-risk.yml                 # 美股频道主工作流（外部/总控触发，文件名禁止改动）
@@ -143,7 +151,7 @@ channels/
 
 ## 频道 2：Future Tech AI Shorts（未来科技 · AI 每日榜）
 
-位于 `channels/ai-ranking/`，使用独立工作流 `.github/workflows/ai-ranking.yml`（由 `publish-all.yml` 每天 `19:00 America/Toronto` 统一派发）、独立依赖文件 `channels/ai-ranking/requirements.txt` 与独立加密状态分支 `ai-ranking-state`（`ai-history.enc`），复用 `shared/assets/audio/a_night_alone_16s.mp3`。详细配置见 [channels/ai-ranking/README.md](channels/ai-ranking/README.md)。
+位于 `channels/ai-ranking/`，使用独立工作流 `.github/workflows/ai-ranking.yml`（由 `publish-all.yml` 每天 `19:00 America/Toronto` 统一派发）、独立依赖文件 `channels/ai-ranking/requirements.lock` 与独立加密状态分支 `ai-ranking-state`（`ai-history.enc`），复用 `shared/assets/audio/a_night_alone_16s.mp3`。详细配置见 [channels/ai-ranking/README.md](channels/ai-ranking/README.md)。
 
 ---
 
@@ -272,6 +280,9 @@ channels/
 
 ## 本地运行与离线测试
 
+发布使用每个频道自己的 `requirements.lock`（CPython 3.12、Ubuntu GitHub Actions），固定直接和传递依赖，并使用官方 PyPI 的 SHA-256 校验对应 CPython 3.12 的 wheel，禁止未锁定的源码构建。首版版本号取自 2026-12-30 多伦多时间全部九个成功发布任务的 pip 安装结果，不升级依赖。原 `requirements.txt` 保留作为直接依赖清单；生产与复现生产的本地测试都使用 lock 文件。每次有意升级依赖时，请先在相同 Python/平台的干净环境解析并更新完整 lock，执行 `pip check` 和全部相关测试，再提交。CI 分离各不相同的 lock 环境（完全相同的锁可复用），避免用股票依赖误测其他频道。锁文件不承诺不同 Python 版本或操作系统的解析完全相同；切换运行平台前重新验证依赖。GitHub Actions 使用当前官方 tag 对应的完整 commit SHA，版本更新需要显式修改引用。
+
+
 ### Market Risk 频道
 
 ```bash
@@ -289,7 +300,7 @@ PYTHONPATH=".:channels/market-risk" python channels/market-risk/generate_daily_s
 
 ```bash
 cd channels/ai-ranking
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.lock
 python -m unittest -v
 DEMO=true python daily.py
 ```
@@ -297,7 +308,7 @@ DEMO=true python daily.py
 ### Tech Pol Odds 频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/tech-pol-odds/requirements.txt
+python -m pip install -r channels/tech-pol-odds/requirements.lock
 PYTHONPATH=".:channels/tech-pol-odds" python -m unittest discover -s channels/tech-pol-odds/tests -v
 
 # 离线 Demo 或真实 Polymarket 抓取并渲染 16 秒 Short
@@ -310,7 +321,7 @@ PYTHONPATH=".:channels/tech-pol-odds" python channels/tech-pol-odds/generate_sho
 ### Anime Lore Atlas Studio 频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/anime-atlas/requirements.txt
+python -m pip install -r channels/anime-atlas/requirements.lock
 PYTHONPATH=".:channels/anime-atlas" python -m unittest discover -s channels/anime-atlas/tests -v
 
 # 离线 Demo 或真实 AniList 抓取并渲染全英文 16 秒 Short
@@ -323,7 +334,7 @@ PYTHONPATH=".:channels/anime-atlas" python channels/anime-atlas/generate_short.p
 ### 宇宙档案（Space Archive）频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/space-archive/requirements.txt
+python -m pip install -r channels/space-archive/requirements.lock
 PYTHONPATH=".:channels/space-archive" python -m unittest discover -s channels/space-archive/tests -v
 
 # 离线 Demo 或真实三大数据源抓取并渲染 16 秒 Short
@@ -336,7 +347,7 @@ PYTHONPATH=".:channels/space-archive" python channels/space-archive/generate_sho
 ### 世界异常档案（World Anomalies）频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/world-anomalies/requirements.txt
+python -m pip install -r channels/world-anomalies/requirements.lock
 PYTHONPATH=".:channels/world-anomalies" python -m unittest discover -s channels/world-anomalies/tests -v
 
 # 离线 Demo 或真实 USGS + NASA EONET 抓取并渲染 16 秒 Short
@@ -349,7 +360,7 @@ PYTHONPATH=".:channels/world-anomalies" python channels/world-anomalies/generate
 ### 全球城市档案（Global Cities）频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/global-cities/requirements.txt
+python -m pip install -r channels/global-cities/requirements.lock
 PYTHONPATH=".:channels/global-cities" python -m unittest discover -s channels/global-cities/tests -v
 
 # （可选）从开源 GeoNames cities15000 + Wikidata 重新生成 500 城母库及 160 城 cities.json
@@ -365,7 +376,7 @@ PYTHONPATH=".:channels/global-cities" python channels/global-cities/generate_sho
 ### 一日一书（Daily Book）频道（离线单测 / Demo / 真实抓取）
 
 ```bash
-python -m pip install -r channels/daily-book/requirements.txt
+python -m pip install -r channels/daily-book/requirements.lock
 PYTHONPATH=".:channels/daily-book" python -m unittest discover -s channels/daily-book/tests -v
 
 # 离线 Demo（支持 --mode daily 或 --mode sunday）或真实 Apple Books + Open Library 抓取并渲染 16 秒 Short
@@ -378,7 +389,7 @@ PYTHONPATH=".:channels/daily-book" python channels/daily-book/generate_short.py 
 ### 健康星球（Health Planet）频道（离线单测 / Demo / 4 栏目测试）
 
 ```bash
-python -m pip install -r channels/health-planet/requirements.txt
+python -m pip install -r channels/health-planet/requirements.lock
 PYTHONPATH=".:channels/health-planet" python -m unittest discover -s channels/health-planet/tests -v
 
 # 离线 Demo（支持 --slot mon|wed|fri|sun 测试任意星期栏目）并渲染 16 秒 Short
