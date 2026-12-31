@@ -1,0 +1,35 @@
+{
+  "channel": "world-anomalies",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "earthquakes": {
+          "activity_level": "活跃",
+          "m45_count": 11,
+          "max_mag": 6.0,
+          "max_place_zh": "阿根廷 西北偏西50km"
+        },
+        "eonet": {
+          "available": true,
+          "counts": {
+            "seaLakeIce": 12,
+            "severeStorms": 0,
+            "volcanoes": 1,
+            "wildfires": 1
+          },
+          "featured_ids": [],
+          "total_tracked": 14
+        },
+        "market_date": "2026-12-30",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3"
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:56:40+00:00",
+      "video_id": "EIKBsKBCsIY"
+    }
+  },
+  "updated_at": "2026-12-31T00:56:40+00:00",
+  "version": 1
+}
