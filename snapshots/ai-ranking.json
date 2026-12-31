@@ -1,0 +1,61 @@
+{
+  "channel": "ai-ranking",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "board_type": 2,
+        "board_version": "5.1",
+        "market_date": "2026-12-30",
+        "news": "",
+        "overall_leader": {
+          "id": "a2357475-4e83-47bf-91a7-bf69f9c24c90",
+          "name": "Claude Opus 5.6 (Max, Default Fallback)",
+          "score": 65
+        },
+        "top5": [
+          {
+            "cost": null,
+            "id": "9c369cb1-c6e7-4d29-a3a4-bd937efa02ce",
+            "name": "Kimi K3.2 Flash (Max)",
+            "rank": 1,
+            "score": 44
+          },
+          {
+            "cost": null,
+            "id": "016154a8-f4e4-4ba2-a4ac-58f4ec7bfb8a",
+            "name": "MiniMax-M4 (Max)",
+            "rank": 2,
+            "score": 43
+          },
+          {
+            "cost": null,
+            "id": "665c67ca-09eb-48f0-a7a3-0096e1d5de51",
+            "name": "Kimi K3.1 Pro (Max)",
+            "rank": 2,
+            "score": 43
+          },
+          {
+            "cost": null,
+            "id": "883e83b3-b4f0-4045-9f0b-5a98405cb38e",
+            "name": "Ling 3.3 Flash",
+            "rank": 4,
+            "score": 41
+          },
+          {
+            "cost": null,
+            "id": "b36a1ebd-b5f3-439c-acd6-1384171db8ed",
+            "name": "Kimi K3.2 Flash (Xhigh)",
+            "rank": 4,
+            "score": 41
+          }
+        ]
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:06:57+00:00",
+      "video_id": "qnBCTdGdw7U"
+    }
+  },
+  "updated_at": "2026-12-31T00:06:57+00:00",
+  "version": 1
+}
