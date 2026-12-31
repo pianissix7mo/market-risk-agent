@@ -165,15 +165,6 @@ jobs:
           test -s channels/global-cities/output/media/title_description.txt
           grep -Fq "Data: Open-Meteo (CC BY 4.0)" channels/global-cities/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: global-cities-failure-debug-${{ github.run_id }}
-          path: channels/global-cities/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload rendered media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -228,3 +219,20 @@ jobs:
             --receipt channels/global-cities/output/upload_receipt.json \
             --pending-history channels/global-cities/output/pending_history.json \
             --pending-snapshot channels/global-cities/output/pending_snapshot.json
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: global-cities-failure-debug-${{ github.run_id }}
+          # Only known publication outputs. Never collect raw provider
+          # responses, environment files, authorization headers, or git config.
+          path: |
+            channels/global-cities/output/media/*.png
+            channels/global-cities/output/media/*.mp4
+            channels/global-cities/output/media/title_description.txt
+            channels/global-cities/output/pending_history.json
+            channels/global-cities/output/pending_snapshot.json
+            channels/global-cities/output/upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7

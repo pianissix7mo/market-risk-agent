@@ -154,15 +154,6 @@ jobs:
             --output-dir channels/world-anomalies/output/media
           test -s channels/world-anomalies/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: world-anomalies-failure-debug-${{ github.run_id }}
-          path: channels/world-anomalies/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload rendered media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -217,3 +208,20 @@ jobs:
             --receipt channels/world-anomalies/output/upload_receipt.json \
             --pending-history channels/world-anomalies/output/pending_history.json \
             --pending-snapshot channels/world-anomalies/output/pending_snapshot.json
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-anomalies-failure-debug-${{ github.run_id }}
+          # Only known publication outputs. Never collect raw provider
+          # responses, environment files, authorization headers, or git config.
+          path: |
+            channels/world-anomalies/output/media/*.png
+            channels/world-anomalies/output/media/*.mp4
+            channels/world-anomalies/output/media/title_description.txt
+            channels/world-anomalies/output/pending_history.json
+            channels/world-anomalies/output/pending_snapshot.json
+            channels/world-anomalies/output/upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7

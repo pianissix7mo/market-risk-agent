@@ -153,15 +153,6 @@ jobs:
             --output-dir channels/space-archive/output/media
           test -s channels/space-archive/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: space-archive-failure-debug-${{ github.run_id }}
-          path: channels/space-archive/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload rendered media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -216,3 +207,20 @@ jobs:
             --receipt channels/space-archive/output/upload_receipt.json \
             --pending-history channels/space-archive/output/pending_history.json \
             --pending-snapshot channels/space-archive/output/pending_snapshot.json
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: space-archive-failure-debug-${{ github.run_id }}
+          # Only known publication outputs. Never collect raw provider
+          # responses, environment files, authorization headers, or git config.
+          path: |
+            channels/space-archive/output/media/*.png
+            channels/space-archive/output/media/*.mp4
+            channels/space-archive/output/media/title_description.txt
+            channels/space-archive/output/pending_history.json
+            channels/space-archive/output/pending_snapshot.json
+            channels/space-archive/output/upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7

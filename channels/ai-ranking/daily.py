@@ -1,11 +1,11 @@
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-import json, os, sys
+import json, os, sys, uuid
 from urllib.error import HTTPError
 from boards import fetch,select,fingerprint
 from render import render
-from delivery import State,authorize,upload
+from delivery import State,authorize,upload,definitive_upload_rejection
 from demo import demo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,45 +42,50 @@ def build_compact_snapshot(day, main_board, shown_board, news=''):
     }
 
 
-def record_published_snapshot(date, video_id, mode, main_board, shown_board, news='', *, out_dir=Path('out'), music_track=None):
-    if mode != 'public':
-        return None
-    out_path = Path(out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-    uploaded_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
+def stage_public_snapshot(date, main_board, shown_board, news='', *, out_dir=Path('out'), music_track=None):
     snapshot = build_compact_snapshot(date, main_board, shown_board, news)
-    if music_track:
-        snapshot.update(music_track=music_track, music_privacy=mode)
-    pending_snapshot_path = history_store.stage_pending_snapshot(
-        out_path / 'pending_snapshot.json',
+    track = history_store._music_name(music_track)
+    if track:
+        snapshot.update(music_track=track, music_privacy='public')
+    return history_store.stage_pending_snapshot(
+        Path(out_dir) / 'pending_snapshot.json',
         channel='ai-ranking',
         snapshot=snapshot,
         market_date=str(date),
         message=f'Record ai-ranking snapshot for {date}',
     )
+
+
+def write_public_receipt(date, video_id, claim, *, out_dir=Path('out')):
+    # Only called after upload() checks the actual response's channel/privacy.
+    # These are compact publication outputs, never raw provider/model data.
+    out_path = Path(out_dir)
+    snapshot_path = out_path / 'pending_snapshot.json'
+    digest = history_store.pending_payload_digests(snapshot_path=snapshot_path)
+    if digest != claim['pending_sha256']:
+        raise RuntimeError("AI public snapshot changed during upload")
+    uploaded_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     receipt = history_store.build_upload_receipt(
-        channel='ai-ranking',
-        video_id=str(video_id),
+        channel='ai-ranking', video_id=str(video_id),
         date_toronto=history_store.toronto_date_str(datetime.fromisoformat(uploaded_at)),
-        uploaded_at=uploaded_at,
-        market_date=str(date),
-        extra={'mode': mode, 'privacy': mode, 'delivery_outcome': 'newly_uploaded',
-               'pending_sha256': history_store.pending_payload_digests(snapshot_path=pending_snapshot_path)},
+        uploaded_at=uploaded_at, market_date=str(date),
+        extra={'mode': 'public', 'privacy': 'public', 'delivery_outcome': 'newly_uploaded',
+               'claim_id': claim['claim_id'], 'pending_sha256': digest},
     )
     receipt_path = out_path / 'upload_receipt.json'
-    receipt_path.write_text(
-        json.dumps(receipt, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8',
-    )
+    receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return receipt_path
+
+
+def commit_public_snapshot(*, out_dir=Path('out')):
     has_remote = bool(
         (os.getenv('GH_TOKEN') or os.getenv('GITHUB_TOKEN'))
         and os.getenv('GITHUB_REPOSITORY')
     )
     if has_remote or os.getenv('GITHUB_ACTIONS') == 'true':
         return history_store.commit_after_upload(
-            'ai-ranking',
-            receipt_path=receipt_path,
-            pending_snapshot_path=pending_snapshot_path,
+            'ai-ranking', receipt_path=Path(out_dir) / 'upload_receipt.json',
+            pending_snapshot_path=Path(out_dir) / 'pending_snapshot.json',
         )
     return None
 
@@ -134,24 +139,38 @@ def run(day,store,mode):
         title,description=youtube_metadata.normalize(info['title'],info.get('description',''))
         info['title']=title
         if 'description' in info: info['description']=description
-        state['pending']={'date':date,'mode':mode,'board':b}
+        claim={'date':date,'mode':mode,'board':b,'claim_id':uuid.uuid4().hex}
+        if mode == 'private':
+            track = history_store._music_name(info.get('music_track'))
+            if track:
+                claim['music_track'] = track
+        if mode == 'public':
+            snapshot_path = stage_public_snapshot(date,main,b,news,music_track=info.get('music_track'))
+            claim['pending_sha256'] = history_store.pending_payload_digests(snapshot_path=snapshot_path)
+        state['pending']=claim
         store.save()
         try:
             vid=upload(token,info,mode)
         except HTTPError as exc:
-            if exc.code in (400,401,403):
+            if definitive_upload_rejection(exc):
                 del state['pending']
                 store.save()
             raise
+        if mode == 'public':
+            # Write the upload-bound receipt before confirmation: if the
+            # state PUT is ambiguous, a trusted local recovery can verify it.
+            write_public_receipt(date,vid,claim)
+            state['last_public_claim'] = {'date': date,'video_id': vid,'claim_id': claim['claim_id'],
+                                          'pending_sha256': claim['pending_sha256']}
         state.setdefault('sent',{})[date]=vid
         state.setdefault('sent_modes',{})[date]=mode
-        if mode == 'private' and isinstance(info.get('music_track'), str):
-            state['last_private_music'] = {'date': date, 'video_id': vid, 'track': info['music_track']}
+        if mode == 'private' and claim.get('music_track'):
+            state['last_private_music'] = {'date': date, 'video_id': vid, 'track': claim['music_track']}
         del state['pending']
     state['last'][key]=b
     store.save()
     if mode=='public' and vid:
-        record_published_snapshot(date,vid,mode,main,b,news,music_track=info.get('music_track'))
+        commit_public_snapshot()
     return 'Completed '+mode
 
 if __name__=='__main__':
