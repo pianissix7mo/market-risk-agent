@@ -797,17 +797,15 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
 
         calls_for_404: list[str] = []
 
-        def fake_requests_request(method: str, url: str, **kwargs):
+        def fake_cover(url: str, family: str, **kwargs):
             if "/2001/" in url:
                 calls_for_404.append(url)
-                return _http_response(404)
-            if "/2002/" in url:
-                return _http_response(200, tiny_placeholder)
-            return _http_response(200, good_png)
+                raise fetch_data.cover_fetch.CoverError("http_404")
+            return fetch_data.cover_fetch.decode_bitmap(tiny_placeholder if "/2002/" in url else good_png)
 
         with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
             with mock.patch.object(
-                fetch_data.http_utils.requests, "request", side_effect=fake_requests_request
+                fetch_data.cover_fetch, "fetch_cover_bitmap", side_effect=fake_cover
             ):
                 payload = fetch_data.build_daily_payload(
                     apple_feeds_data=feeds,
@@ -821,7 +819,7 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
                     cover_checker=fetch_data.verify_cover_accessible,
                 )
 
-        # Book 2001 (404, never retried by http_utils) and 2002 (1x1) skipped -> 2003 selected!
+        # Book 2001 (404) and 2002 (1x1) skipped -> 2003 selected!
         self.assertEqual(len(calls_for_404), 1)
         self.assertEqual(payload["featured_book"]["book_id"], "apple:2003")
         self.assertEqual(payload["quality_gate"]["status"], "pass")
@@ -831,14 +829,14 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
         self.assertIn("placeholder_too_small", reasons["apple:2002"])
 
         # Cross-tier cover 404 fallthrough: if ALL Tier 1 & Tier 2 covers 404, automatically select Tier 3!
-        def only_tier3_cover_ok(method: str, url: str, **kwargs):
+        def only_tier3_cover_ok(url: str, family: str, **kwargs):
             if "/6512301-L.jpg" in url:
-                return _http_response(200, good_png)
-            return _http_response(404)
+                return fetch_data.cover_fetch.decode_bitmap(good_png)
+            raise fetch_data.cover_fetch.CoverError("http_404")
 
         with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
             with mock.patch.object(
-                fetch_data.http_utils.requests, "request", side_effect=only_tier3_cover_ok
+                fetch_data.cover_fetch, "fetch_cover_bitmap", side_effect=only_tier3_cover_ok
             ):
                 cross_tier = fetch_data.build_daily_payload(
                     apple_feeds_data=feeds,
@@ -858,7 +856,7 @@ class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
         # Fail-closed #1: ALL 3 tiers have 404 covers -> raises RuntimeError
         with mock.patch.dict(os.environ, _clean_llm_env(), clear=True):
             with mock.patch.object(
-                fetch_data.http_utils.requests, "request", return_value=_http_response(404)
+                fetch_data.cover_fetch, "fetch_cover_bitmap", side_effect=fetch_data.cover_fetch.CoverError("http_404")
             ):
                 with self.assertRaisesRegex(RuntimeError, "Quality gate failed"):
                     fetch_data.build_daily_payload(
@@ -1059,27 +1057,30 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
 
     def test_prepare_cover_data_uri_validates_inline_http_small_and_corrupt(self) -> None:
         inline = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="
-        self.assertEqual(generate_short.prepare_cover_data_uri(inline), inline)
+        self.assertEqual(generate_short.prepare_cover_data_uri(inline, allow_demo=True), inline)
 
-        ok_resp = mock.Mock(content=_png_bytes(400, 600))
-        with mock.patch.object(generate_short.http_utils, "get", return_value=ok_resp):
-            uri = generate_short.prepare_cover_data_uri("https://example.com/book.png")
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap", return_value=Image.new("RGB", (400, 600))) as fetch:
+            uri = generate_short.prepare_cover_data_uri("https://is1-ssl.mzstatic.com/book.png")
+        fetch.assert_called_once()
         self.assertTrue(uri.startswith("data:image/jpeg;base64,"))
 
-        narrow_resp = mock.Mock(content=_png_bytes(300, 450))
-        with mock.patch.object(generate_short.http_utils, "get", return_value=narrow_resp):
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap", return_value=Image.new("RGB", (300, 450))):
             with self.assertRaisesRegex(RuntimeError, "too small"):
-                generate_short.prepare_cover_data_uri("https://example.com/narrow.png")
+                generate_short.prepare_cover_data_uri("https://is1-ssl.mzstatic.com/narrow.png")
 
-        tiny_resp = mock.Mock(content=_png_bytes(1, 1))
-        with mock.patch.object(generate_short.http_utils, "get", return_value=tiny_resp):
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap", return_value=Image.new("RGB", (1, 1))):
             with self.assertRaisesRegex(RuntimeError, "too small"):
-                generate_short.prepare_cover_data_uri("https://example.com/tiny.png")
+                generate_short.prepare_cover_data_uri("https://is1-ssl.mzstatic.com/tiny.png")
 
-        bad_resp = mock.Mock(content=b"not-an-image")
-        with mock.patch.object(generate_short.http_utils, "get", return_value=bad_resp):
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap",
+                               side_effect=generate_short.cover_fetch.CoverError("Invalid cover image")):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
-                generate_short.prepare_cover_data_uri("https://example.com/broken.jpg")
+                generate_short.prepare_cover_data_uri("https://is1-ssl.mzstatic.com/broken.jpg")
+        self.assertFalse(fetch_data.verify_cover_accessible(inline)[0])
+        with self.assertRaises(ValueError):
+            generate_short.prepare_cover_data_uri(inline)
+        with self.assertRaises(ValueError):
+            generate_short.prepare_cover_data_uri("https://unapproved.example.test/book.png")
 
     def test_pr3_t2s_kana_filter_min_cover_width_and_three_styles(self) -> None:
         # 1. Lightweight Traditional -> Simplified conversion
@@ -1106,15 +1107,13 @@ class RenderAudioMetadataAndWorkflowTests(unittest.TestCase):
             )
 
         # 3. Minimum cover width >= 360px
-        narrow_resp = mock.Mock(content=_png_bytes(359, 540))
-        with mock.patch.object(fetch_data.http_utils, "get", return_value=narrow_resp):
-            ok, reason = fetch_data.verify_cover_accessible("https://example.com/blurry.jpg")
+        with mock.patch.object(fetch_data.cover_fetch, "fetch_cover_bitmap", return_value=Image.new("RGB", (359, 540))):
+            ok, reason = fetch_data.verify_cover_accessible("https://is1-ssl.mzstatic.com/blurry.jpg")
         self.assertFalse(ok)
         self.assertIn("placeholder_too_small:359x540", reason)
 
-        sharp_resp = mock.Mock(content=_png_bytes(360, 540))
-        with mock.patch.object(fetch_data.http_utils, "get", return_value=sharp_resp):
-            ok, reason = fetch_data.verify_cover_accessible("https://example.com/sharp.jpg")
+        with mock.patch.object(fetch_data.cover_fetch, "fetch_cover_bitmap", return_value=Image.new("RGB", (360, 540))):
+            ok, reason = fetch_data.verify_cover_accessible("https://is1-ssl.mzstatic.com/sharp.jpg")
         self.assertTrue(ok)
         self.assertEqual(reason, "360x540")
 
