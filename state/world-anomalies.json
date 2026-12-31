@@ -3,6 +3,7 @@
     "world-anomalies:2026-12-30": {
       "channel": "world-anomalies",
       "claim_id": "b284eb181ac942af86ecc56a07635234",
+      "date_toronto": "2026-12-30",
       "market_date": "2026-12-30",
       "pending_sha256": {
         "history": "5958c2a6f3fda9caf11bd6f2aa42782e04c993fd58d7e559d3f1b3959595f06b",
@@ -17,10 +18,11 @@
         "risk": null
       },
       "state_channel": "world-anomalies",
-      "status": "pending",
+      "status": "confirmed",
       "title": "24小时地球异常监控雷达｜最强M6.0(活跃)·M4.5+共11次·火山1·野火1·风暴0｜12月30日 #Shorts",
-      "updated_at": "2026-12-31T00:56:34+00:00",
-      "video_id": null
+      "updated_at": "2026-12-31T00:56:38+00:00",
+      "uploaded_at": "2026-12-31T00:56:38+00:00",
+      "video_id": "EIKBsKBCsIY"
     }
   },
   "version": 1
