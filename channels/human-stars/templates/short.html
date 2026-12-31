@@ -96,7 +96,10 @@ function draw(frame) {
   type(detail,219,1198,665,36,paper);
   headline(s.text,1356,paper);
   for(let j=0;j<4;j++) rect(72+j*205,1487,197,5,j<=i?gold:"#50625a");
-  type(row.portrait.artist+"   /   "+row.portrait.license,72,1542,815,27,"#d4dcd1",sans);
+  c.font="400 23px "+sans;
+  const credit=row.portrait.artist+"   /   "+row.portrait.license;
+  const line=c.measureText(credit).width<=815 ? credit : "完整作者及许可见简介";
+  type(line,72,1542,815,27,"#d4dcd1",sans);
 }
 </script>
 </html>

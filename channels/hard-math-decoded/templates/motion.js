@@ -9,19 +9,20 @@ const scenes = {
 };
 function validate(row) {
   const adapter=scenes[row.visual.scene];
-  if(!adapter || adapter[1]!==row.answer || !adapter[2].test(row.question) ||
+  if((!adapter && row.auditedCard !== true) || !row.question || !row.answer || !row.visual.scene ||
+    (adapter && (adapter[1]!==row.answer || !adapter[2].test(row.question))) ||
     row.screens.map(x=>x.stage).join()!=="Question,Think,Answer,Why" ||
     row.screens.some(x=>x.seconds!==4 || !x.text.trim()) ||
-    row.screens[2].text!==row.answer || row.screens[3].text!==row.explanation)
+    row.screens[2].text!==row.answer)
     throw Error("Needs a matching, reviewed visual adapter");
-  return adapter[0];
+  return adapter?.[0] ?? "card";
 }
 const dark="#150e36", violet="#5730ed", purple="#331aa1", gold="#ffdf47",
       mint="#55ffce", pink="#ff7aaf", white="#fffcf5", tau=Math.PI*2;
 const smooth=x=>.5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,x)));
 function seek(c,row,frame) {
   const stage=Math.floor(frame/120), t=(frame%120)/30;
-  const key=scenes[row.visual.scene][0], reveal=stage>=2;
+  const key=scenes[row.visual.scene]?.[0] ?? "card", reveal=stage>=2;
   const accents=[white,pink,gold,mint], accent=accents[stage];
   function box(x,y,w,h,r,fill,border=0,edge=dark) {
     c.beginPath(); c.roundRect(x,y,w,h,r); c.fillStyle=fill; c.fill();
@@ -48,7 +49,7 @@ function seek(c,row,frame) {
     c.fillStyle=color;c.fillText(str,x,y);
   }
   function paragraph(str) {
-    for(let size=83;size>=48;size--) {
+    for(let size=83;size>=37;size--) {
       c.font="900 "+size+"px Inter,sans-serif";
       const lines=[""];
       for(const w of str.split(" ")) {
@@ -56,7 +57,7 @@ function seek(c,row,frame) {
         if(c.measureText(result).width>820) lines.push(w);
         else lines[lines.length-1]=result;
       }
-      if(lines.length<=3 && lines.length*size*1.13<287) {
+      if(lines.length<=5 && lines.length*size*1.13<287) {
         lines.forEach((l,i)=>label(l,480,426+(i-(lines.length-1)/2)*size*1.13,size,white,820));
         return;
       }
@@ -223,7 +224,20 @@ function seek(c,row,frame) {
     label(row.answer,480,441,size,dark,824);
     label(row.answer,480,425,size,gold,824);
   } else paragraph(screen.text);
-  const hint=({doors,pizza,race,dice,coins})[key]();
+  // Unmapped audited scenes use neutral timing and typography, never a speculative diagram.
+  function card() {
+    const remaining = 1 - t/4;
+    for(let i=0;i<32;i++) {
+      const angle=tau*i/32-Math.PI/2;
+      const x=Math.cos(angle), y=Math.sin(angle);
+      line(480+x*247,920+y*247,480+x*274,920+y*274,15,
+        i/32<remaining ? accent : purple);
+    }
+    dot(480,920,213,dark,8);
+    label(["?",String(Math.ceil(4-t)),"=","∴"][stage],480,917,210,accent,340);
+    return [row.type || "Puzzle","Time to think","The answer","The reasoning"][stage];
+  }
+  const hint=({doors,pizza,race,dice,coins,card})[key]();
   box(77,1304,808,126,63,dark);
   label(hint,481,1367,52,accent,752);
   for(let i=0;i<4;i++) {

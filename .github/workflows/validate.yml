@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - ".github/workflows/annual-shorts.yml"
+      - "channels/careers-future/**"
+      - "channels/hard-math-decoded/**"
+      - "channels/human-stars/**"
+      - "channels/civilization-history/**"
       - "channels/ai-ranking/**"
       - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
@@ -30,6 +35,11 @@ on:
     branches: [main]
     paths:
       - "shared/**"
+      - ".github/workflows/annual-shorts.yml"
+      - "channels/careers-future/**"
+      - "channels/hard-math-decoded/**"
+      - "channels/human-stars/**"
+      - "channels/civilization-history/**"
       - "channels/ai-ranking/**"
       - ".github/workflows/ai-ranking.yml"
       - "channels/market-risk/**"
