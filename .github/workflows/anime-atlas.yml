@@ -174,15 +174,6 @@ jobs:
             --output-dir channels/anime-atlas/output/media
           test -s channels/anime-atlas/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: anime-atlas-failure-debug-${{ github.run_id }}
-          path: channels/anime-atlas/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload rendered media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -237,3 +228,20 @@ jobs:
             --receipt channels/anime-atlas/output/upload_receipt.json \
             --pending-history channels/anime-atlas/output/pending_history.json \
             --pending-snapshot channels/anime-atlas/output/pending_snapshot.json
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anime-atlas-failure-debug-${{ github.run_id }}
+          # Only known publication outputs. Never collect raw provider
+          # responses, environment files, authorization headers, or git config.
+          path: |
+            channels/anime-atlas/output/media/*.png
+            channels/anime-atlas/output/media/*.mp4
+            channels/anime-atlas/output/media/title_description.txt
+            channels/anime-atlas/output/pending_history.json
+            channels/anime-atlas/output/pending_snapshot.json
+            channels/anime-atlas/output/upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
