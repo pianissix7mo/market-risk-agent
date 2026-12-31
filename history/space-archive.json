@@ -1,0 +1,18 @@
+{
+  "channel": "space-archive",
+  "entries": {
+    "asteroid:2026 XP5": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "approach_time_raw": "2027-Jan-03 15:39",
+        "designation": "2026 XP5",
+        "distance_ld": 2.19,
+        "kind": "asteroid_headline",
+        "market_date": "2026-12-30"
+      },
+      "recorded_at": "2026-12-31T00:56:11+00:00"
+    }
+  },
+  "updated_at": "2026-12-31T00:56:11+00:00",
+  "version": 1
+}
