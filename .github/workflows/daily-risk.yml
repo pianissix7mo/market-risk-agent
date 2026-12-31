@@ -72,6 +72,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -250,7 +251,18 @@ jobs:
 
       - name: Publish latest media to latest-media branch
         if: steps.publish.outputs.delivery_outcome == 'newly_uploaded'
+        env:
+          LATEST_MEDIA_PUSH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          set -euo pipefail
+          # Keep the secret out of the environment of reset/copy/etc.
+          latest_media_token="${LATEST_MEDIA_PUSH_TOKEN:-}"
+          unset LATEST_MEDIA_PUSH_TOKEN
+          if [ -z "$latest_media_token" ]; then
+            echo "::error::Missing latest-media push authentication"
+            exit 1
+          fi
           media_tmp=$(mktemp -d)
           cp channels/market-risk/output/latest_data.json "$media_tmp/latest_data.json"
           cp channels/market-risk/output/upload_receipt.json "$media_tmp/upload_receipt.json"
@@ -283,7 +295,23 @@ jobs:
 
           git add README.md latest_data.json upload_receipt.json media
           git commit -m "Publish latest 16-second Market Risk Monitor"
-          git push --force origin HEAD:latest-media
+          # Checkout does not persist write credentials. Supply HTTPS auth
+          # only to this push's process, not .git/config or a command argument.
+          server_url="${GITHUB_SERVER_URL%/}"
+          expected_origin="$server_url/$GITHUB_REPOSITORY"
+          push_origin="$(git remote get-url --push origin)"
+          if [ "$push_origin" != "$expected_origin" ] && [ "$push_origin" != "$expected_origin.git" ]; then
+            echo "::error::Unexpected latest-media push destination"
+            exit 1
+          fi
+          auth_header="$(printf 'x-access-token:%s' "$latest_media_token" | base64 | tr -d '\n')"
+          unset latest_media_token
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.$server_url/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth_header" \
+          GIT_TERMINAL_PROMPT=0 \
+            git push --force origin HEAD:latest-media
+          unset auth_header
 
       - name: Upload failure debug artifacts
         if: failure()
