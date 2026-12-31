@@ -1,0 +1,142 @@
+{
+  "channel": "anime-atlas",
+  "entries": {
+    "wed:gem:129963": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "anime_id": 129963,
+        "average_score": 78,
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": "186837",
+        "market_date": "2026-12-30",
+        "slot": "wed",
+        "title": "HOLOLIVE ALTERNATIVE Teaser PVs",
+        "top5_ids": [
+          "186837",
+          "137653",
+          "166219",
+          "137683",
+          "129963"
+        ],
+        "top5_titles": {
+          "129963": "HOLOLIVE ALTERNATIVE Teaser PVs",
+          "137653": "Renegade Immortal",
+          "137683": "Soul Land 2: The Peerless Tang Clan",
+          "166219": "Tunshi Xingkong 4",
+          "186837": "Tian Guan Ci Fu Duanpian"
+        }
+      },
+      "recorded_at": "2026-12-31T00:54:46+00:00"
+    },
+    "wed:gem:137653": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "anime_id": 137653,
+        "average_score": 83,
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": "186837",
+        "market_date": "2026-12-30",
+        "slot": "wed",
+        "title": "Renegade Immortal",
+        "top5_ids": [
+          "186837",
+          "137653",
+          "166219",
+          "137683",
+          "129963"
+        ],
+        "top5_titles": {
+          "129963": "HOLOLIVE ALTERNATIVE Teaser PVs",
+          "137653": "Renegade Immortal",
+          "137683": "Soul Land 2: The Peerless Tang Clan",
+          "166219": "Tunshi Xingkong 4",
+          "186837": "Tian Guan Ci Fu Duanpian"
+        }
+      },
+      "recorded_at": "2026-12-31T00:54:46+00:00"
+    },
+    "wed:gem:137683": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "anime_id": 137683,
+        "average_score": 78,
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": "186837",
+        "market_date": "2026-12-30",
+        "slot": "wed",
+        "title": "Soul Land 2: The Peerless Tang Clan",
+        "top5_ids": [
+          "186837",
+          "137653",
+          "166219",
+          "137683",
+          "129963"
+        ],
+        "top5_titles": {
+          "129963": "HOLOLIVE ALTERNATIVE Teaser PVs",
+          "137653": "Renegade Immortal",
+          "137683": "Soul Land 2: The Peerless Tang Clan",
+          "166219": "Tunshi Xingkong 4",
+          "186837": "Tian Guan Ci Fu Duanpian"
+        }
+      },
+      "recorded_at": "2026-12-31T00:54:46+00:00"
+    },
+    "wed:gem:166219": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "anime_id": 166219,
+        "average_score": 82,
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": "186837",
+        "market_date": "2026-12-30",
+        "slot": "wed",
+        "title": "Tunshi Xingkong 4",
+        "top5_ids": [
+          "186837",
+          "137653",
+          "166219",
+          "137683",
+          "129963"
+        ],
+        "top5_titles": {
+          "129963": "HOLOLIVE ALTERNATIVE Teaser PVs",
+          "137653": "Renegade Immortal",
+          "137683": "Soul Land 2: The Peerless Tang Clan",
+          "166219": "Tunshi Xingkong 4",
+          "186837": "Tian Guan Ci Fu Duanpian"
+        }
+      },
+      "recorded_at": "2026-12-31T00:54:46+00:00"
+    },
+    "wed:gem:186837": {
+      "date_toronto": "2026-12-30",
+      "meta": {
+        "anime_id": 186837,
+        "average_score": 83,
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": "186837",
+        "market_date": "2026-12-30",
+        "slot": "wed",
+        "title": "Tian Guan Ci Fu Duanpian",
+        "top5_ids": [
+          "186837",
+          "137653",
+          "166219",
+          "137683",
+          "129963"
+        ],
+        "top5_titles": {
+          "129963": "HOLOLIVE ALTERNATIVE Teaser PVs",
+          "137653": "Renegade Immortal",
+          "137683": "Soul Land 2: The Peerless Tang Clan",
+          "166219": "Tunshi Xingkong 4",
+          "186837": "Tian Guan Ci Fu Duanpian"
+        }
+      },
+      "recorded_at": "2026-12-31T00:54:46+00:00"
+    }
+  },
+  "updated_at": "2026-12-31T00:54:46+00:00",
+  "version": 1
+}
