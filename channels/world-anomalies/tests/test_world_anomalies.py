@@ -436,6 +436,15 @@ class NasaEonetParsingTests(unittest.TestCase):
         self.assertEqual(data["counts"]["volcanoes"], 7)
         self.assertEqual({e["id"] for e in data["featured_events"]}, {"edge-past", "edge-future"})
 
+    def test_same_day_history_does_not_cool_itself_on_render_retry(self):
+        report_date = fetch_data.history_store.toronto_date_str(FIXED_NOW)
+        previous = fetch_data.history_store.toronto_date_str(FIXED_NOW - timedelta(days=1))
+        history = {"entries": {
+            "eonet:current": {"date_toronto": report_date, "meta": {"event_id": "current", "market_date": report_date}},
+            "eonet:previous": {"date_toronto": report_date, "meta": {"event_id": "previous", "market_date": previous}},
+        }}
+        self.assertEqual(fetch_data.extract_cooled_eonet_ids(history, now=FIXED_NOW), {"previous"})
+
     def test_cooled_events_never_backfill_but_still_count(self):
         raw = _sample_eonet_v3()
         ids = {item["id"] for item in raw["events"]}

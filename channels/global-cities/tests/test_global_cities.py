@@ -59,6 +59,7 @@ def _make_batch_fixtures(
             round(float(aqis[idx]) * 0.4, 1) if aqis[idx] is not None else None
         )
         w_entry: dict = {
+            "timezone": "UTC",
             "latitude": city["latitude"],
             "longitude": city["longitude"],
             "daily": {
@@ -161,6 +162,31 @@ class CityPoolAndBuilderTests(unittest.TestCase):
 
 
 class WeeklyTests(unittest.TestCase):
+    def test_active_anchors_do_not_force_canadian_london_into_uk_slot(self):
+        src = json.loads((CHANNEL_DIR / "cities-source.json").read_text())
+        london_ids = {c["country_code"]: c["geoname_id"] for c in src["cities"] if c["name_zh"] == "伦敦"}
+        self.assertIn(london_ids["GB"], build_cities.ACTIVE_ANCHOR_IDS)
+        self.assertNotIn(london_ids["CA"], build_cities.ACTIVE_ANCHOR_IDS)
+        # The Canadian city is still eligible when a normal quota slot is free.
+        candidates = [c for c in src["cities"] if c["id"] == "london-ca"]
+        with mock.patch.object(build_cities, "ACTIVE_QUOTAS", {"北美": 1}):
+            self.assertEqual(build_cities.active_pool({"cities": candidates})["cities"], candidates)
+
+    def test_stale_and_future_local_daily_bars_are_not_ranked(self):
+        c = _distinct_country_cities()
+        w, _ = _make_batch_fixtures(c, temps=list(range(10, 20)), aqis=[30]*10)
+        w[0]["daily"]["time"] = ["2025-12-29", "2025-12-30"]
+        w[1]["daily"]["time"] = ["2027-12-29", "2027-12-30"]
+        w[2]["timezone"] = "Pacific/Kiritimati"
+        w[2]["daily"]["time"] = ["2026-12-30", "2026-12-31"]
+        del w[3]["timezone"]
+        w[3]["utc_offset_seconds"] = 14 * 3600
+        w[3]["daily"]["time"] = w[2]["daily"]["time"]
+        w[4]["timezone"] = "No/SuchZone"
+        rows = fetch_data.parse_weather_batch(w, c, now=FIXED_NOW)
+        for i in (0, 1, 4): self.assertNotIn(c[i]["id"], rows)
+        for i in (2, 3): self.assertEqual(rows[c[i]["id"]]["local_date"], "2026-12-31")
+
     def test_batches_and_failed_chunk(self):
         cities = fetch_data.load_cities()
         self.assertEqual(build_cities.active_pool(json.loads(
@@ -194,7 +220,8 @@ class WeeklyTests(unittest.TestCase):
     def test_local_daily_and_toronto_boundary(self):
         cities = _distinct_country_cities()
         w, a = _make_batch_fixtures(cities, temps=list(range(10, 20)), aqis=[30]*10)
-        w[2]["daily"].update(time=["2026-12-30", "2026-12-31"],
+        w[2]["timezone"] = "America/Vancouver"
+        w[2]["daily"].update(time=["2026-12-28", "2026-12-29"],
                              temperature_2m_max=[2, 12], temperature_2m_min=[0, -14])
         w[1]["current"] = {"temperature_2m": 50}
         data = fetch_data.build_daily_payload(cities=cities, weather_raw=w, air_quality_raw=a,
@@ -245,8 +272,9 @@ class WeeklyTests(unittest.TestCase):
             generate_short.validate_cards(generate_short.render(empty, Path(tmp)))
 
     def test_global_streak_and_confirmed_only(self):
-        fixtures = fetch_data.demo_raw_sources()
-        prior = fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW-timedelta(days=1), slot="wed")
+        fixtures = fetch_data.demo_raw_sources(now=FIXED_NOW)
+        prior_time = FIXED_NOW - timedelta(days=1)
+        prior = fetch_data.build_daily_payload(**fetch_data.demo_raw_sources(now=prior_time), now=prior_time, slot="wed")
         history = {"entries": {prior["market_date"]: {"meta": prior["snapshot"]}}}
         data = fetch_data.build_daily_payload(**fixtures, now=FIXED_NOW, slot="mon", history=history)
         self.assertEqual(data["temperature_extremes"]["hottest_top3"][0]["badge"], "连霸 2 天")

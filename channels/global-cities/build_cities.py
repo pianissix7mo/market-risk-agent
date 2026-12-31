@@ -1011,14 +1011,16 @@ def build_cities_dataset(
 
 
 ACTIVE_QUOTAS = {"亚洲": 35, "欧洲": 28, "北美": 24, "南美": 18, "非洲": 23, "中东": 17, "大洋洲": 15}
-ANCHORS = set("""
-上海 北京 广州 台北 香港 成都 哈尔滨 东京 新加坡 新德里 拉合尔 雅库茨克 乌兰巴托 首尔 曼谷
-伦敦 巴黎 罗马 马德里 雷克雅未克 苏黎世 奥斯陆 赫尔辛基 莫斯科
-多伦多 温哥华 纽约 洛杉矶 芝加哥 凤凰城 耶洛奈夫 费尔班克斯 蒙特利尔 墨西哥城
-里约热内卢 乌斯怀亚 马瑙斯 利马 布宜诺斯艾利斯 圣保罗 波哥大
-开罗 开普敦 喀土穆 内罗毕 拉各斯 约翰内斯堡 迪拜 多哈 利雅得
-悉尼 墨尔本 奥克兰 达尔文 珀斯 爱丽丝泉 惠灵顿
-""".split())
+# Active (160-city) anchors use GeoNames IDs, not translated names.
+# Grouped by Asia, Europe, North America, South America, Africa/Middle East and Oceania.
+ACTIVE_ANCHOR_IDS = frozenset({
+    1796236, 1816670, 1809858, 1668341, 1819729, 1815286, 2037013, 1850147, 1880252, 1261481, 1172451, 2013159, 2028462, 1835848, 1609350,
+    2643743, 2988507, 3169070, 3117735, 3413829, 2657896, 3143244, 658225, 524901,
+    6167865, 6173331, 5128581, 5368361, 4887398, 5308655, 6185377, 5861897, 6077243, 3530597,
+    3451190, 3833367, 3663517, 3936456, 3435910, 3448439, 3688689,
+    360630, 3369157, 379252, 184745, 2332459, 993800, 292223, 290030, 108410,
+    2147714, 2158177, 2193733, 2073124, 2063523, 2077895, 2179537,
+})
 
 
 def active_pool(source):
@@ -1026,7 +1028,7 @@ def active_pool(source):
     selected = []
     for region, quota in ACTIVE_QUOTAS.items():
         pool = [c for c in source["cities"] if c["region"] == region]
-        chosen = [c for c in pool if c["name_zh"] in ANCHORS]
+        chosen = [c for c in pool if c["geoname_id"] in ACTIVE_ANCHOR_IDS]
         remaining = [c for c in pool if c not in chosen]
         while len(chosen) < quota:
             counts = [c["country_code"] for c in chosen]

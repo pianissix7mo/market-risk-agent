@@ -184,7 +184,7 @@ def num(value, *, allow_zero=False):
 CLOSED_MARKET_STATES = frozenset({"POST", "POSTPOST", "CLOSED"})
 
 
-def _closing_quote(ticker, session_day):
+def _closing_quote(ticker, session_day, *, vix=False, now=None):
     """Official close from quote metadata, for when Yahoo's daily bar is still blank."""
     meta = ticker.get_history_metadata() or {}
     stamp, price = meta.get("regularMarketTime"), num(meta.get("regularMarketPrice"))
@@ -205,6 +205,10 @@ def _closing_quote(ticker, session_day):
     # CLOSED describes the exchange at request time, not when this quote was
     # recorded. A cached midday quote is not a closing quote on a normal day.
     scheduled_end = at.replace(hour=_session_close_hour(session_day), minute=0, second=0, microsecond=0)
+    if vix:
+        # Spot VIX is disseminated beyond the cash-equity close; a CLOSED quote
+        # stamped 16:00 is not proof of its final index value.
+        scheduled_end += timedelta(minutes=15)
     regular_end = ((meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("end")
     if isinstance(regular_end, datetime):
         regular_end = regular_end.timestamp()
@@ -214,6 +218,12 @@ def _closing_quote(ticker, session_day):
             # Prefer the source's explicit same-day end, but never shorten the
             # official cash session because of malformed or intraday metadata.
             scheduled_end = max(scheduled_end, end_dt)
+    if vix:
+        # Only use a confirmed end-of-session value, never a pre-close, future,
+        # or later-session tick. Otherwise retry the real daily bar.
+        if market_state not in CLOSED_MARKET_STATES or at > market_now(now):
+            return None
+        return price if scheduled_end <= at < scheduled_end + timedelta(minutes=1) else None
     # Closing auctions occasionally carry a 15:59:59/12:59:59 ET timestamp.
     return price if at >= scheduled_end - timedelta(minutes=1) else None
 
@@ -224,6 +234,10 @@ def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", s
         not is_session(session_day) or session_day > latest_completed_bar_cutoff(now)
     ):
         raise RuntimeError(f"{symbol} close for {session_day} is not available yet")
+    if symbol == "^VIX" and session_day is not None:
+        nt = market_now(now)
+        if nt.date() == session_day and (nt.hour, nt.minute) < (_session_close_hour(session_day), 15):
+            raise RuntimeError(f"{symbol} close for {session_day} is not available yet")
     last_error = None
     attempts = max(1, int(attempts))
     for attempt in range(1, attempts + 1):
@@ -248,7 +262,7 @@ def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", s
             if s.empty:
                 raise RuntimeError(f"No completed-session closes returned for {symbol}")
             if session_day and s.index[-1].date() < session_day:
-                price = _closing_quote(ticker, session_day)
+                price = _closing_quote(ticker, session_day, vix=(symbol == "^VIX"), now=now)
                 if price is None:
                     raise RuntimeError(f"{symbol} close for {session_day} is not available yet")
                 s.loc[pd.Timestamp(session_day)] = price
@@ -384,10 +398,10 @@ def fetch_fear_greed(now=None):
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=timezone.utc)
             as_of = parsed.astimezone(MARKET_TZ).date().isoformat()
-        except ValueError:
-            as_of = market_now(now).date().isoformat()
+        except ValueError as exc:
+            raise ValueError("CNN Fear & Greed has an invalid source timestamp") from exc
     else:
-        as_of = market_now(now).date().isoformat()
+        raise ValueError("CNN Fear & Greed has no source timestamp")
     value = round(float(item["score"]), 2); signal, explanation = fgi_signal(value)
     before = num(item.get("previous_close"), allow_zero=True)
     previous = None if before is None else {"value": round(before, 2), "signal": fgi_signal(before)[0]}
@@ -784,7 +798,10 @@ def validate_publish_quality(market_date, vol, macro, valuation, trend, now=None
                 errors.append(f"{name} degraded: {message}")
             continue
         delta = (market_day - source_day).days
-        if abs(delta) > max_lag:
+        # Survey/update dates and the PE workbook's recovery stamp may postdate
+        # the session, but never the observation date. Price bars may not.
+        latest = toronto_today if name in {"Fear & Greed", "AAII", "QQQ Forward PE"} else market_day
+        if source_day > latest or abs(delta) > max_lag:
             message = (
                 f"{name} is stale/incoherent: source={source_day.isoformat()}, "
                 f"market={market_day.isoformat()}, delta={delta}d, allowed={max_lag}d"
@@ -923,9 +940,11 @@ def build_highlight(signals, indicators, trend):
     return {"kind": "trend", "title": f"QQQ {trend['close']:.0f}", "detail": f"比200日线{side}{abs(trend['gap_pct']):.1f}%"}
 
 
-def _fetch_vol_entry(symbol, label, market, errors, now=None):
+def _fetch_vol_entry(symbol, label, market, errors, now=None, session_day=None):
     try:
-        s = close_series(symbol, now=now)
+        # VIX establishes the report date; VXN retains its independent one-day lag allowance.
+        options = {"session_day": session_day, "attempts": 3, "retry_seconds": 5} if session_day else {}
+        s = close_series(symbol, now=now, **options)
         return {
             "label": label, "market": market, "source_symbol": symbol, "source": "Yahoo Finance",
             **ranked_metric(s, lambda rank: vol_signal(label, rank)),
@@ -1113,8 +1132,8 @@ def main():
     run_now = market_now()
     errors, vol = [], {}
     vix_symbol, vix_label, vix_market = VOL["vix"]
-    vol["vix"] = _fetch_vol_entry(vix_symbol, vix_label, vix_market, errors, now=run_now)
     session_day = latest_completed_bar_cutoff(run_now)
+    vol["vix"] = _fetch_vol_entry(vix_symbol, vix_label, vix_market, errors, now=run_now, session_day=session_day)
     market_date = vol["vix"].get("date")
     if vol["vix"]["value"] is None or market_date != session_day.isoformat():
         print(f"ERROR: 行情未就绪，^VIX 目标交易日 {session_day}，最新收盘日 {market_date}", file=sys.stderr)

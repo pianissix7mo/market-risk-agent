@@ -10,7 +10,7 @@ import re
 import sys
 import time
 from typing import Any, Callable
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -309,8 +309,11 @@ def _index_batch_response(
 def parse_weather_batch(
     payload: Any,
     cities: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Extract per-city temperature (°C) and WMO weather condition from a batch forecast response."""
+    """Only accept yesterday and today in the API location's time zone."""
+    observed = _utc_now(now)
     indexed = _index_batch_response(payload, len(cities), source_name="Open-Meteo forecast")
     results: dict[str, dict[str, Any]] = {}
 
@@ -326,9 +329,16 @@ def parse_weather_batch(
             continue
         try:
             yesterday, today = map(date.fromisoformat, daily["time"])
-        except (ValueError, TypeError):
+            if entry.get("timezone"):
+                expected = observed.astimezone(ZoneInfo(entry["timezone"])).date()
+            else:
+                offset = entry.get("utc_offset_seconds")
+                if type(offset) is not int or not -12 * 3600 <= offset <= 14 * 3600:
+                    continue
+                expected = (observed + timedelta(seconds=offset)).date()
+        except (ValueError, TypeError, ZoneInfoNotFoundError):
             continue
-        if today - yesterday != timedelta(days=1):
+        if today != expected or today - yesterday != timedelta(days=1):
             continue
         prev = _parse_finite_float(daily["temperature_2m_max"][0])
         high, low, wind, rain, code = (_parse_finite_float(daily[k][1]) for k in DAILY_FIELDS)
@@ -881,7 +891,7 @@ def build_daily_payload(
             errors.append(f"weather: {weather_error}")
         else:
             try:
-                resolved_weather = parse_weather_batch(weather_raw, city_pool)
+                resolved_weather = parse_weather_batch(weather_raw, city_pool, now=now_utc)
             except Exception as exc:
                 errors.append(f"weather: {exc}")
 
@@ -1102,7 +1112,7 @@ def collect_live_payload(
                 timeout=timeout,
                 user_agent=GLOBAL_CITIES_USER_AGENT,
             )
-            weather_by_id.update(parse_weather_batch(raw, batch))
+            weather_by_id.update(parse_weather_batch(raw, batch, now=now_utc))
         except Exception as exc:
             errors.append(f"weather_batch_{idx}: {exc}")
 
@@ -1214,6 +1224,7 @@ def demo_raw_sources(
         if idx % 8 == 2 and not override:
             temp_c, us_aqi, pm25 = 19 + idx % 7, 14 + idx % 20, 4.0
         w_entry = {
+            "timezone": "UTC",
             "daily": {
                 "time": [(now_utc.date() - timedelta(days=1)).isoformat(), obs_iso[:10]],
                 "temperature_2m_max": [round(temp_c + (idx * 13 % 41 - 20) * .5, 1), temp_c],

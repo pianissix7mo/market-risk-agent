@@ -3,7 +3,7 @@
   "generated_at": "2026-12-30T15:02:04+00:00",
   "source": "GeoNames cities15000 (CC BY 4.0) + Wikidata zh-CN labels (CC0)",
   "total_cities": 160,
-  "distinct_countries": 133,
+  "distinct_countries": 134,
   "region_counts": {
     "亚洲": 35,
     "欧洲": 28,
@@ -1009,20 +1009,6 @@
       "population": 662248
     },
     {
-      "id": "london-ca",
-      "geoname_id": 6058560,
-      "name_zh": "伦敦",
-      "name_en": "London",
-      "country_code": "CA",
-      "country_zh": "加拿大",
-      "country_en": "Canada",
-      "continent": "北美洲",
-      "region": "北美",
-      "latitude": 42.9834,
-      "longitude": -81.233,
-      "population": 422324
-    },
-    {
       "id": "fairbanks",
       "geoname_id": 5861897,
       "name_zh": "费尔班克斯",
@@ -1231,6 +1217,20 @@
       "latitude": 13.1073,
       "longitude": -59.6202,
       "population": 98511
+    },
+    {
+      "id": "port-of-spain",
+      "geoname_id": 3573890,
+      "name_zh": "西班牙港",
+      "name_en": "Port of Spain",
+      "country_code": "TT",
+      "country_zh": "特立尼达和多巴哥",
+      "country_en": "Trinidad and Tobago",
+      "continent": "北美洲",
+      "region": "北美",
+      "latitude": 10.6667,
+      "longitude": -61.5189,
+      "population": 49031
     },
     {
       "id": "sao-paulo",
