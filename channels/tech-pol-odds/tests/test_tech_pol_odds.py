@@ -689,6 +689,17 @@ class RenderAndContractTests(unittest.TestCase):
         payload = self._sample_payload()
         for row, prob in zip(payload["events"], (0.001, 0.999)):
             row.update(probability=prob, probability_pct=prob*100, probability_label=fetch_data.format_probability_pct(prob))
+        # The alternate YES/NO layout must not visually clamp tiny probabilities to 1/99.
+        versus = generate_short.view_model(payload, style_override="versus")
+        by_id = {e["id"]: e for e in versus["events"]}
+        for src, yes_label, no_label in zip(payload["events"], ("＜1%", "＞99%"), ("＞99%", "＜1%")):
+            e = by_id[src["id"]]
+            self.assertEqual((e["probability_label"], e["no_probability_label"]), (yes_label, no_label))
+            self.assertAlmostEqual(e["yes_pct"], src["probability"] * 100.0)
+        html = generate_short.TEMPLATE.read_text()
+        for obj in ("lead", "item", "topCard"):
+            self.assertIn("esc(" + obj + ".probability_label)", html)
+            self.assertIn("esc(" + obj + ".no_probability_label)", html)
         title, description, _ = generate_short.build_title_description(payload)
         title, description = youtube_metadata.normalize(title, description)
         self.assertIn("＜1%", description)

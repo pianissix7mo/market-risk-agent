@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from shared import gemini_copy, history_store, http_utils
+from shared.probability_labels import format_probability_pct
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
@@ -565,25 +566,6 @@ def format_volume_usd(volume: float) -> str:
     if volume >= 1_000:
         return f"${volume / 1_000:.1f}K"
     return f"${volume:.0f}"
-
-
-def format_probability_pct(prob: float) -> str:
-    if not math.isfinite(prob) or not (0.0 <= prob <= 1.0):
-        raise ValueError(f"Probability must be within [0, 1], got {prob!r}")
-    pct = prob * 100.0
-    if pct == 0.0:
-        return "0%"
-    if pct == 100.0:
-        return "100%"
-    # Fullwidth mathematical signs preserve inequality semantics while
-    # remaining valid YouTube metadata. Never round a non-extreme to 0/100%.
-    if pct < 0.5:
-        return "＜1%"
-    if pct < 1.0:
-        return "＜1%" if round(pct, 1) >= 1.0 else f"{pct:.1f}%"
-    if pct >= 99.5:
-        return "＞99%"
-    return f"{int(math.floor(pct + 0.5))}%"
 
 
 def format_delta_pct(delta_ratio: float | None) -> tuple[float, str, str]:
