@@ -299,6 +299,7 @@ def _normalize_book_for_view(
         "delta_label": delta_label,
         "delta_direction": delta_direction,
         "summary": str(item["summary"]).strip(),
+        "has_synopsis": item.get("summary_source") in {"llm_zh", "upstream_zh"},
         "metric_title": metric_title,
         "metric_value": metric_value,
         "metric_sub": metric_sub,

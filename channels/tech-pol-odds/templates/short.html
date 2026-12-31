@@ -547,7 +547,7 @@ function sceneHeadline() {
 
   let heroBody = '';
   if (STYLE === 'versus') {
-    const yesPct = lead.yes_pct ?? Math.round(lead.probability_pct || 50);
+    const yesPct = lead.yes_pct;
     const noPct = 100 - yesPct;
     heroBody = `
       <div class="hero-top-row">
@@ -561,12 +561,12 @@ function sceneHeadline() {
       <div class="pk-pair-head">
         <div class="pk-side left">
           <span class="pk-tag" data-t>YES 看成阵营</span>
-          <span class="pk-num yes pop" style="--d:.26s" data-t>${yesPct}%</span>
+          <span class="pk-num yes pop" style="--d:.26s" data-t>${esc(lead.probability_label)}</span>
         </div>
         <span class="pk-vs pop" style="--d:.34s" data-t>VS</span>
         <div class="pk-side right">
           <span class="pk-tag" data-t>NO 看空阵营</span>
-          <span class="pk-num no pop" style="--d:.30s" data-t>${noPct}%</span>
+          <span class="pk-num no pop" style="--d:.30s" data-t>${esc(lead.no_probability_label)}</span>
         </div>
       </div>
       <div class="hero-bar-wrap">
@@ -576,7 +576,7 @@ function sceneHeadline() {
           <div class="pk-mid-tick"></div>
         </div>
         <div class="scale-row">
-          <span>YES ${yesPct}%</span><span>50% 分水岭</span><span>NO ${noPct}%</span>
+          <span>YES ${esc(lead.probability_label)}</span><span>50% 分水岭</span><span>NO ${esc(lead.no_probability_label)}</span>
         </div>
       </div>`;
   } else if (STYLE === 'movers') {
@@ -667,10 +667,10 @@ function sceneLeaderboard() {
 
     let bodyHtml = '';
     if (STYLE === 'versus') {
-      const yesPct = item.yes_pct ?? Math.round(item.probability_pct || 50);
+      const yesPct = item.yes_pct;
       const noPct = 100 - yesPct;
       bodyHtml = `
-        <span class="row-pk-lbl yes pop" style="--d:${barDelay}s" data-t data-fit="112">YES ${yesPct}%</span>
+        <span class="row-pk-lbl yes pop" style="--d:${barDelay}s" data-t data-fit="112">YES ${esc(item.probability_label)}</span>
         <div class="row-track-col">
           <div class="pk-bar pk-bar-sm">
             <div class="pk-fill-yes grow" style="--d:${barDelay}s;width:${yesPct}%"></div>
@@ -678,7 +678,7 @@ function sceneLeaderboard() {
             <div class="pk-mid-tick"></div>
           </div>
         </div>
-        <span class="row-pk-lbl no pop" style="--d:${barDelay}s" data-t data-fit="112">NO ${noPct}%</span>`;
+        <span class="row-pk-lbl no pop" style="--d:${barDelay}s" data-t data-fit="112">NO ${esc(item.no_probability_label)}</span>`;
     } else {
       bodyHtml = `
         <div class="row-track-col">
@@ -720,7 +720,7 @@ function sceneFocus() {
     : (STYLE === 'spotlight' ? (lead.countdown_label || '临期焦点') : '24h 最大异动');
 
   const topMetric = STYLE === 'versus'
-    ? `<div style="font-size:66px;color:var(--yes-col)" data-t data-fit="350">YES ${topCard.yes_pct}% : NO ${topCard.no_pct}%</div>`
+    ? `<div style="font-size:66px;color:var(--yes-col)" data-t data-fit="350">YES ${esc(topCard.probability_label)} : NO ${esc(topCard.no_probability_label)}</div>`
     : `<div class="delta ${esc(topCard.delta_direction)} focus-big-delta pop" style="--d:.30s" data-t data-fit="350">${deltaText(topCard)}</div>`;
 
   const barHtml = STYLE === 'versus'
@@ -789,7 +789,14 @@ window.layout = () => {
       range.selectNodeContents(e);
       return range.getBoundingClientRect().width;
     };
-    while (measure() > limit && size > 14) {
+    const headline = e.matches('.hero-event-name, .row-title, .focus-event-title, .pulse-sub');
+    if (headline) {
+      e.style.whiteSpace = 'normal';
+      e.style.overflowWrap = 'anywhere';
+      e.style.maxWidth = limit + 'px';
+      e.style.lineHeight = '1.12';
+    }
+    while ((measure() > limit + 0.5 || (headline && e.getBoundingClientRect().height > size * 2.3)) && size > 14) {
       size -= 1;
       e.style.fontSize = `${size}px`;
     }

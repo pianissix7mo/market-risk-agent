@@ -79,6 +79,7 @@ def request(
     backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
     max_backoff_seconds: float = DEFAULT_MAX_BACKOFF_SECONDS,
     user_agent: str | None = None,
+    allow_redirects: bool = True,
     session: requests.Session | None = None,
 ) -> requests.Response:
     """Perform an HTTP request with exponential backoff on 429, 5xx, and network errors."""
@@ -96,6 +97,7 @@ def request(
                 data=data,
                 json=json_body,
                 timeout=timeout,
+                **({} if allow_redirects else {"allow_redirects": False}),
             )
         except requests.RequestException:
             if attempt >= attempts:
@@ -119,6 +121,8 @@ def request(
             time.sleep(delay)
             continue
 
+        if not allow_redirects and 300 <= response.status_code < 400:
+            raise requests.HTTPError("Unexpected redirect")
         response.raise_for_status()
         return response
 

@@ -26,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from shared import audio_pool, history_store, video_utils
+from shared.probability_labels import format_probability_pct
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -195,8 +196,8 @@ def view_model(data: dict[str, Any], *, style_override: str | int | None = None)
     normalized_events = []
     for idx, item in enumerate(events, start=1):
         prob_pct = float(item.get("probability_pct", float(item["probability"]) * 100.0))
-        yes_pct = max(1, min(99, int(round(prob_pct))))
-        no_pct = 100 - yes_pct
+        yes_pct = float(item["probability"]) * 100.0
+        no_pct = 100.0 - yes_pct
         days_left = _days_until(item.get("end_date"), market_date)
         if days_left is not None and days_left >= 0:
             if days_left == 0:
@@ -217,6 +218,7 @@ def view_model(data: dict[str, Any], *, style_override: str | int | None = None)
                 "probability_label": str(item["probability_label"]),
                 "yes_pct": yes_pct,
                 "no_pct": no_pct,
+                "no_probability_label": format_probability_pct(1.0 - float(item["probability"])),
                 "is_close_call": 40.0 <= prob_pct <= 60.0,
                 "delta_24h_pp": float(item.get("delta_24h_pp") or 0.0),
                 "delta_label": str(item["delta_label"]),

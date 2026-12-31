@@ -361,24 +361,16 @@ def localize_seismic_place(place: str) -> str:
         dir_key = match.group("dir").upper()
         dir_zh = _COMPASS_ZH.get(dir_key, dir_key)
         loc_part = _clean_text(match.group("loc"))
-        region_zh = _match_region_zh(loc_part)
-
-        # Extract sub-locality if comma-separated (e.g. "Aomori, Japan" -> city "Aomori")
+        # Offset is relative to the named locality, not its country. Preserve even
+        # unfamiliar long names rather than converting a precise vector into a false one.
         parts = [p.strip() for p in loc_part.split(",") if p.strip()]
-        city_zh = _match_region_zh(parts[0]) if parts else None
-        if len(parts) >= 2:
-            country_zh = _match_region_zh(parts[-1])
-            if country_zh and city_zh and city_zh != country_zh:
-                prefix = f"{country_zh}{city_zh}"
-            elif country_zh:
-                city_clean = parts[0].strip("‘’'\"")
-                prefix = f"{country_zh} · {city_clean}" if len(city_clean) <= 14 else country_zh
-            elif region_zh:
-                prefix = region_zh
-            else:
-                prefix = loc_part[:22]
-        else:
-            prefix = region_zh or loc_part[:22]
+        locality = parts[0] if parts else loc_part
+        exact_zh = dict(_REGION_ZH_RULES).get(locality.casefold())
+        prefix = exact_zh or locality
+        if len(parts) > 1:
+            region = _match_region_zh(parts[-1]) or parts[-1]
+            if region != prefix:
+                prefix = region + ("" if exact_zh else " · ") + prefix
         return f"{prefix} {dir_zh}{dist_km}km"
 
     region_zh = _match_region_zh(cleaned)

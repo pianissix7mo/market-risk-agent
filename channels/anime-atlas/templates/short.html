@@ -507,7 +507,7 @@ body {
 }
 .poster-kicker { font-size: 24px; font-weight: 800; color: var(--secondary); letter-spacing: 2px; }
 .poster-title { font-size: 56px; font-weight: 800; line-height: 1.1; color: var(--ink); }
-.poster-stats { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.poster-stats { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; }
 .poster-stat {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.06);
@@ -801,7 +801,7 @@ function sceneSpotlightCompact() {
       <div class="hero-foot-bar">
         <div class="hero-bar-labels">
           <span data-t data-fit="390">${esc(D.bar_label)}</span>
-          <span data-t data-fit="360">${esc(lead.popularity_label)} FANS TRACKING</span>
+          ${D.stat2_label === 'FANS TRACKING' ? '' : `<span data-t data-fit="360">${esc(lead.popularity_label)} FANS TRACKING</span>`}
         </div>
         <div class="track track-lg">
           <div class="fill grow" style="--d:.36s;width:${scorePct}%"></div>
@@ -937,10 +937,10 @@ function sceneSpotlightPoster() {
             <span class="poster-stat-k" data-t>${esc(D.stat2_label)}</span>
             <span class="poster-stat-v disp" data-t data-fit="210">${esc(pick.stat2_value)}</span>
           </div>
-          <div class="poster-stat">
+          ${D.stat2_label === 'FANS TRACKING' ? '' : `<div class="poster-stat">
             <span class="poster-stat-k" data-t>FANS TRACKING</span>
             <span class="poster-stat-v disp" data-t data-fit="210">${esc(pick.popularity_label)}</span>
-          </div>
+          </div>`}
         </div>
         <div class="track track-lg" style="width:100%">
           <div class="fill grow" style="--d:.44s;width:${scorePct}%"></div>

@@ -1281,14 +1281,14 @@ function dailyScene2() {
 
     <div class="s2-quote-card up" style="--d:.16s">
       <div class="quote-header">
-        <span class="quote-kicker sans" data-t>一句话核心导读</span>
+        <span class="quote-kicker sans" data-t>${b.has_synopsis ? '一句话核心导读' : '上榜理由'}</span>
         <span class="quote-glyph">“</span>
       </div>
       <div class="quote-body-slot">
         <div class="summary-text serif" data-t data-fit-height="304">${esc(b.summary)}</div>
       </div>
       <div class="quote-foot sans">
-        <span data-t data-fit="460">摘录整理 · 温暖复古书房每日档案</span>
+        <span data-t data-fit="460">${b.has_synopsis ? '据图书简介整理' : '据本期榜单数据整理'} · 每日书房</span>
         <span data-t data-fit="250">${esc(b.rating_label)}</span>
       </div>
     </div>
