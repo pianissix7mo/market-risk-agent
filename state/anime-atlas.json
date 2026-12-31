@@ -1,0 +1,27 @@
+{
+  "uploads": {
+    "anime-atlas:2026-12-30": {
+      "channel": "anime-atlas",
+      "claim_id": "b67a094d2e3d4780a6ca7ef344cc8f1b",
+      "market_date": "2026-12-30",
+      "pending_sha256": {
+        "history": "920a6a5c22b66bc0fb2124e90608e615f765c7b389625f59be9ea083c9e0efa6",
+        "snapshot": "e9a8c0ca4f0414309530827e3d88ead0ad20df99bfb8c418921af4f74041e213"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "52874160214",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "anime-atlas",
+      "status": "pending",
+      "title": "5 Underrated Airing Gems: Tian Guan Ci Fu Duanpian #1 (Dec 30) #Shorts",
+      "updated_at": "2026-12-31T00:54:42+00:00",
+      "video_id": null
+    }
+  },
+  "version": 1
+}
