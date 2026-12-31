@@ -161,7 +161,7 @@ channels/
 
 - **独立工作流与仓库级前缀凭据**：`.github/workflows/tech-pol-odds.yml` 复用全仓库共用的 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，仅需配置本频道前缀 `secrets.TECH_POL_ODDS_REFRESH_TOKEN` 与 `vars.TECH_POL_ODDS_CHANNEL_ID`，调用 `shared/youtube_upload.py --channel tech-pol-odds` 写入 `upload-state` 分支的 `state/tech-pol-odds.json`。
 - **音频回退**：优先使用 `shared/assets/audio/tech_pol_odds_16s.mp3`，若尚未配置则自动回退到 `shared/assets/audio/a_night_alone_16s.mp3` 并输出提示。
-- **零 LLM Key 即可运行**：内置规则引擎完成中文短标题清洗，若配置了 `LLM_API_KEY` / `OPENAI_API_KEY` 则可选润色并自动失败回退。
+- **每日一书与政经榜的可选中文文案**：先用未启用计费项目的 `LLM_FREE_API_KEY` 调 Gemini Helium XHigh（最多 16,384 token / 120 秒）。免费 key 未配置，或请求失败、截断、JSON 结构不合格时，才用独立的 `LLM_API_KEY` 调 Helium Medium 一次（最多 4,096 token / 30 秒）。两者都不可用时保留原始资料和规则文案。是否免费由 Google 项目的计费设置决定，不由 Secret 名称决定；不要把付费 key 填进免费 Secret。
 
 ---
 
