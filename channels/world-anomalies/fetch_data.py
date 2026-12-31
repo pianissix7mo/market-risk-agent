@@ -541,7 +541,7 @@ def parse_usgs_earthquakes(
     # The all-day feed updates every minute. Permit temporary upstream delays,
     # but fail closed instead of broadcasting stale data as today's events.
     if (feed_generated_dt is None or not
-            now_utc - timedelta(hours=1) <= feed_generated_dt <= now_utc + timedelta(minutes=5)):
+            now_utc - timedelta(hours=2) <= feed_generated_dt <= now_utc + timedelta(minutes=5)):
         raise ValueError("USGS feed missing valid generated timestamp or stale")
     valid_quakes: list[dict[str, Any]] = []
 
@@ -862,7 +862,7 @@ def parse_eonet_events(
     if not isinstance(events, list):
         raise ValueError("NASA EONET payload is missing 'events' list")
 
-    _ = _utc_now(now)
+    now_utc = _utc_now(now)
     cooled = {str(x).strip() for x in (cooled_event_ids or ()) if str(x).strip()}
     counts: dict[str, int] = {cat["id"]: 0 for cat in EONET_CATEGORIES}
     other_count = 0
@@ -918,6 +918,10 @@ def parse_eonet_events(
                     latest_geom = g_obj
                     latest_dt = g_dt
 
+        # All open events contribute to the 30-day category counts above.
+        # Only demonstrably recent updates can be featured as recent events.
+        if latest_dt is None or not now_utc - timedelta(days=3) <= latest_dt <= now_utc + timedelta(hours=1):
+            continue
         lon_lat = _extract_eonet_lon_lat(latest_geom) if latest_geom is not None else None
         if lon_lat is None:
             continue

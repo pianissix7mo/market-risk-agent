@@ -145,6 +145,20 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_data.resolve_slot("tue", now=tuesday)
 
+    def test_bmi_threshold_survives_source_and_youtube_metadata(self):
+        from shared import youtube_metadata
+        cfg = next(c for c in fetch_data.WHO_INDICATORS if c["code"] == "NCD_BMI_18A")
+        data = fetch_data.build_monday_who_payload(market_date="2026-12-28", seen_ids=set(),
+            source_mode="demo", indicators=(cfg,), who_fetcher=lambda code: _mock_who_rows(code, year=2023))
+        self.assertIn("BMI低于18.5", data["title_zh"])
+        title, description, _ = generate_short.build_title_description(data)
+        title, description = youtube_metadata.normalize(title, description)
+        self.assertIn("BMI低于18.5", title)
+        self.assertIn("BMI低于18.5", description)
+        self.assertEqual(youtube_metadata.normalize("BMI<18.5", "p>99%"), ("BMI＜18.5", "p＞99%"))
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(data, Path(tmp)))
+
     def test_monday_who_gho_catalog_60_plus_unique_keys_slices_and_exhaustion(self) -> None:
         # Must contain >= 60 unique <INDICATOR_CODE>:<slice> keys and exclude air quality
         self.assertGreaterEqual(len(fetch_data.WHO_INDICATORS), 60)

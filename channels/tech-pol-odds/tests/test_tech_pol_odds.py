@@ -624,6 +624,24 @@ class RenderAndContractTests(unittest.TestCase):
             payload["summary"]["event_count"] = 4
         return payload
 
+    def test_extreme_probability_comparisons_survive_metadata_and_template(self):
+        from shared import youtube_metadata
+        self.assertEqual(fetch_data.format_probability_pct(0.001), "＜1%")
+        self.assertEqual(fetch_data.format_probability_pct(0.999), "＞99%")
+        self.assertEqual(fetch_data.format_probability_pct(0.995), "＞99%")
+        self.assertEqual(fetch_data.format_probability_pct(0.0), "0%")
+        self.assertEqual(fetch_data.format_probability_pct(1.0), "100%")
+        payload = self._sample_payload()
+        for row, prob in zip(payload["events"], (0.001, 0.999)):
+            row.update(probability=prob, probability_pct=prob*100, probability_label=fetch_data.format_probability_pct(prob))
+        title, description, _ = generate_short.build_title_description(payload)
+        title, description = youtube_metadata.normalize(title, description)
+        self.assertIn("＜1%", description)
+        self.assertIn("＞99%", description)
+        self.assertNotRegex(title + description, r"[<>]")
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(payload, Path(tmp)))
+
     def test_audio_fallback_prints_notice_when_channel_bgm_missing_and_uses_preferred_when_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_pref = Path(tmp) / "tech_pol_odds_16s.mp3"
