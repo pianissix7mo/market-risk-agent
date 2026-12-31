@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -32,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import audio_pool, history_store, http_utils, video_utils, youtube_metadata
+from shared import audio_pool, cover_fetch, history_store, http_utils, video_utils, youtube_metadata
 
 CHANNEL_DIR = Path(__file__).resolve().parent
 TEMPLATE = CHANNEL_DIR / "templates" / "short.html"
@@ -145,15 +146,10 @@ def validate_input_data(data: dict[str, Any]) -> None:
                 raise ValueError(f"Anime #{idx} has negative trending score: {trending!r}")
 
 
-def _save_resized_jpeg(raw_bytes: bytes, dest: Path, *, source_label: str) -> Path:
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            rgb = img.convert("RGB")
-            rgb.thumbnail(COVER_MAX_SIZE, Image.Resampling.LANCZOS)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            rgb.save(dest, format="JPEG", quality=COVER_JPEG_QUALITY, optimize=True)
-    except Exception as exc:
-        raise RuntimeError(f"Invalid cover image from {source_label}: {exc}") from exc
+def _save_resized_bitmap(img: Image.Image, dest: Path) -> Path:
+    img.thumbnail(COVER_MAX_SIZE, Image.Resampling.LANCZOS)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    img.save(dest, format="JPEG", quality=COVER_JPEG_QUALITY, optimize=True)
     return dest
 
 
@@ -163,8 +159,9 @@ def prepare_cover_file(
     *,
     index: int = 0,
     timeout: float = 20.0,
+    allow_demo: bool = False,
 ) -> Path:
-    """Download/decode, resize, and save a cover image to a local file for Playwright."""
+    """Prefetch verified CDN bitmaps. Only explicit offline demos may use local/SVG art."""
     cleaned = str(url or "").strip()
     if not cleaned:
         raise ValueError("Cover image URL is empty")
@@ -173,50 +170,42 @@ def prepare_cover_file(
     stem = f"cover_{index:02d}_{digest}" if index > 0 else f"cover_{digest}"
     lower = cleaned.lower()
 
-    if lower.startswith("file://"):
-        parsed = urlparse(cleaned)
-        local_path = Path(unquote(parsed.path))
-        if not local_path.is_file():
-            raise FileNotFoundError(f"Local cover file not found: {local_path}")
-        if local_path.suffix.lower() == ".svg":
-            dest = cover_dir / f"{stem}.svg"
-            if local_path.resolve() != dest.resolve():
-                shutil.copyfile(local_path, dest)
-            return dest
-        return _save_resized_jpeg(local_path.read_bytes(), cover_dir / f"{stem}.jpg", source_label=str(local_path))
-
-    if lower.startswith("data:image/"):
+    if allow_demo and lower.startswith("data:image/"):
+        if len(cleaned) > 14 * 1024 * 1024:
+            raise ValueError("Oversized demo cover")
         header, sep, payload = cleaned.partition(",")
         if not sep:
-            raise ValueError("Malformed data URI for cover image")
-        is_b64 = ";base64" in header.lower()
-        raw_bytes = base64.b64decode(payload) if is_b64 else unquote(payload).encode("utf-8")
+            raise ValueError("Malformed demo cover")
+        raw = base64.b64decode(payload) if ";base64" in header.lower() else unquote(payload).encode("utf-8")
+        if not raw or len(raw) > cover_fetch.MAX_COVER_BYTES:
+            raise ValueError("Empty or oversized demo cover")
         if "image/svg+xml" in header.lower():
             dest = cover_dir / f"{stem}.svg"
-            dest.write_bytes(raw_bytes)
+            dest.write_bytes(raw)
             return dest
-        return _save_resized_jpeg(raw_bytes, cover_dir / f"{stem}.jpg", source_label="data URI")
+        with cover_fetch.decode_bitmap(raw) as img:
+            return _save_resized_bitmap(img, cover_dir / f"{stem}.jpg")
 
-    if not lower.startswith(("https://", "http://")):
-        local_candidate = Path(cleaned)
-        if local_candidate.is_file():
-            if local_candidate.suffix.lower() == ".svg":
-                dest = cover_dir / f"{stem}.svg"
-                if local_candidate.resolve() != dest.resolve():
-                    shutil.copyfile(local_candidate, dest)
-                return dest
-            return _save_resized_jpeg(
-                local_candidate.read_bytes(),
-                cover_dir / f"{stem}.jpg",
-                source_label=cleaned,
-            )
-        raise ValueError(f"Unsupported cover image URL scheme: {cleaned!r}")
+    if allow_demo and not lower.startswith(("https://", "http://")):
+        parsed = urlparse(cleaned) if lower.startswith("file://") else None
+        if parsed is not None and (parsed.netloc not in ("", "localhost") or parsed.query or parsed.fragment):
+            raise ValueError("Invalid demo file URL")
+        local = Path(unquote(parsed.path)) if parsed else Path(cleaned)
+        if not local.is_file() or local.stat().st_size > cover_fetch.MAX_COVER_BYTES:
+            raise ValueError("Demo cover file missing or oversized")
+        raw = local.read_bytes()
+        if len(raw) > cover_fetch.MAX_COVER_BYTES:
+            raise ValueError("Oversized demo cover")
+        if local.suffix.lower() == ".svg":
+            dest = cover_dir / f"{stem}.svg"
+            if local.resolve() != dest.resolve():
+                dest.write_bytes(raw)
+            return dest
+        with cover_fetch.decode_bitmap(raw) as img:
+            return _save_resized_bitmap(img, cover_dir / f"{stem}.jpg")
 
-    response = http_utils.get(cleaned, timeout=timeout)
-    raw_bytes = response.content
-    if not raw_bytes:
-        raise RuntimeError(f"Empty cover image payload from {cleaned}")
-    return _save_resized_jpeg(raw_bytes, cover_dir / f"{stem}.jpg", source_label=cleaned)
+    with cover_fetch.fetch_cover_bitmap(cleaned, "anime", timeout=timeout, max_attempts=3) as img:
+        return _save_resized_bitmap(img, cover_dir / f"{stem}.jpg")
 
 
 STYLES = ("compact", "versus", "poster")
@@ -314,12 +303,15 @@ def view_model(
         else Path(tempfile.gettempdir()) / "anime-atlas-covers"
     )
     normalized: list[dict[str, Any]] = []
+    allow_demo = data.get("source_mode") == "demo"
     for idx, item in enumerate(anime_items, start=1):
         cover_url = str(item["cover_image_url"]).strip()
         if prefetch_covers:
-            cover_path = prepare_cover_file(cover_url, resolved_cover_dir, index=idx)
+            cover_path = prepare_cover_file(cover_url, resolved_cover_dir, index=idx, allow_demo=allow_demo)
             cover_src = cover_path.resolve().as_uri()
         else:
+            if not allow_demo:
+                cover_fetch.validate_cover_url(cover_url, "anime")
             cover_src = cover_url
         title_str = str(item["title"]).strip()
         short_title = str(item.get("short_title") or title_str).strip()
@@ -562,6 +554,9 @@ def chrome_path() -> str | None:
 
 async def _open(browser, model: dict[str, Any]) -> Page:
     page = await browser.new_page(viewport={"width": W, "height": H})
+    # Covers are prefetched above; never let browser rendering request an
+    # unexpected remote resource (including references in local demo SVGs).
+    await page.route(re.compile(r"^https?://", re.I), lambda route: route.abort())
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     await page.add_init_script(f"window.DATA = {json.dumps(model, ensure_ascii=False)};")

@@ -55,7 +55,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store, http_utils
+from shared import cover_fetch, history_store, http_utils
 
 CHANNEL_SLUG = "anime-atlas"
 CHANNEL_NAME = "Anime Lore Atlas Studio"
@@ -623,15 +623,14 @@ def pick_english_title(title_obj: Any) -> tuple[str, str, str]:
     return display, english, romaji
 
 
-def validate_cover_url(raw: Any) -> str:
-    """Validate that a cover image URL is a non-empty HTTP(S) or image data URI."""
+def validate_cover_url(raw: Any, *, allow_demo: bool = False) -> str:
+    """Accept AniList CDN HTTPS covers; inline artwork is offline-demo only."""
     url = _clean_text(raw)
     if not url:
         raise ValueError("Missing coverImage.large URL")
-    lower = url.lower()
-    if lower.startswith(("https://", "http://", "data:image/")):
+    if allow_demo and url.lower().startswith("data:image/"):
         return url
-    raise ValueError(f"Unsupported coverImage.large URL scheme: {url!r}")
+    return cover_fetch.validate_cover_url(url, "anime")
 
 
 def normalize_hex_color(raw: Any, fallback: str = "#8b5cf6") -> str:
@@ -920,6 +919,7 @@ def parse_media_record(
     media: dict[str, Any],
     *,
     require_positive_trending: bool = True,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
     """Validate and normalize one AniList media object."""
     if not isinstance(media, dict):
@@ -950,7 +950,7 @@ def parse_media_record(
     cover_obj = media.get("coverImage")
     if not isinstance(cover_obj, dict):
         raise ValueError(f"Anime {anime_id} ({display_title}) is missing coverImage object")
-    cover_url = validate_cover_url(cover_obj.get("large"))
+    cover_url = validate_cover_url(cover_obj.get("large"), allow_demo=allow_demo)
     accent_color = normalize_hex_color(cover_obj.get("color"))
 
     popularity = _parse_non_negative_int(media.get("popularity"))
@@ -1000,6 +1000,7 @@ def _collect_valid_records(
     *,
     require_positive_trending: bool,
     exclude_music_format: bool = False,
+    allow_demo: bool = False,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
     """Filter NSFW / malformed / duplicate entries and return ``(records, nsfw_count, errors)``."""
     nsfw_filtered_count = 0
@@ -1021,6 +1022,7 @@ def _collect_valid_records(
             record = parse_media_record(
                 media,
                 require_positive_trending=require_positive_trending,
+                allow_demo=allow_demo,
             )
         except (ValueError, KeyError, TypeError) as exc:
             malformed_errors.append(str(exc))
@@ -1288,6 +1290,7 @@ def validate_quality_gate(
     fetched_count: int = 0,
     nsfw_filtered_count: int = 0,
     malformed_errors: list[str] | None = None,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed validation requiring >= 5 valid non-adult anime with complete data."""
     slot_norm = (slot or "mon").strip().lower()
@@ -1319,7 +1322,7 @@ def validate_quality_gate(
             raise RuntimeError(f"Quality gate failed: item #{idx} has empty title")
 
         try:
-            validate_cover_url(item.get("cover_image_url"))
+            validate_cover_url(item.get("cover_image_url"), allow_demo=allow_demo)
         except ValueError as exc:
             raise RuntimeError(f"Quality gate failed: item #{idx} cover image invalid: {exc}") from exc
 
@@ -1524,6 +1527,7 @@ def _finalize_payload(
         fetched_count=fetched_count,
         nsfw_filtered_count=nsfw_filtered_count,
         malformed_errors=malformed_errors,
+        allow_demo=source_mode == "demo",
     )
     lead, soft_dedup_applied = select_cover_lead(top_items, history_data, current_date=market_date)
     highest_rated = _select_highest_rated(top_items)
@@ -1598,7 +1602,7 @@ def build_monday_payload(
     market_date = current_dt.date().isoformat()
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        raw_media, require_positive_trending=True
+        raw_media, require_positive_trending=True, allow_demo=source_mode == "demo"
     )
     ranked = sorted(
         valid_records,
@@ -1611,6 +1615,7 @@ def build_monday_payload(
             fetched_count=len(raw_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     prev_date, prev_ranks = extract_weekly_ranks(history_data, current_date=market_date, slot="mon")
@@ -1710,7 +1715,7 @@ def build_tuesday_payload(
     market_date = current_dt.date().isoformat()
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        raw_media, require_positive_trending=False
+        raw_media, require_positive_trending=False, allow_demo=source_mode == "demo"
     )
     qualified = [
         item for item in valid_records
@@ -1731,6 +1736,7 @@ def build_tuesday_payload(
             fetched_count=len(raw_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     prev_date, prev_ranks = extract_weekly_ranks(
@@ -1859,7 +1865,7 @@ def build_wednesday_payload(
     )
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        high_score_media, require_positive_trending=False
+        high_score_media, require_positive_trending=False, allow_demo=source_mode == "demo"
     )
     excluded_popular_hit = 0
     excluded_recent_hit = 0
@@ -1892,6 +1898,7 @@ def build_wednesday_payload(
             fetched_count=len(high_score_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     top_items: list[dict[str, Any]] = []
@@ -1983,6 +1990,7 @@ def _parse_airing_schedule_candidates(
     schedule_items: list[dict[str, Any]],
     *,
     now_ts: int,
+    allow_demo: bool = False,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
     """Validate, NSFW-filter, and deduplicate AniList ``airingSchedules`` rows."""
     nsfw_count = 0
@@ -2007,7 +2015,7 @@ def _parse_airing_schedule_candidates(
             malformed.append(f"schedule#{idx}: missing episode or airingAt")
             continue
         try:
-            record = parse_media_record(media, require_positive_trending=False)
+            record = parse_media_record(media, require_positive_trending=False, allow_demo=allow_demo)
         except (ValueError, KeyError, TypeError) as exc:
             malformed.append(str(exc))
             continue
@@ -2047,7 +2055,7 @@ def build_thursday_payload(
     now_ts = int(current_dt.astimezone(timezone.utc).timestamp())
 
     candidates, nsfw_count, malformed = _parse_airing_schedule_candidates(
-        schedule_items, now_ts=now_ts
+        schedule_items, now_ts=now_ts, allow_demo=source_mode == "demo"
     )
     ranked = sorted(
         candidates,
@@ -2066,6 +2074,7 @@ def build_thursday_payload(
             fetched_count=len(schedule_items or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     top_items: list[dict[str, Any]] = []
@@ -2164,7 +2173,7 @@ def build_friday_payload(
     active_theme = dict(theme) if theme is not None else select_next_genre_spotlight(history_data)
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        raw_media, require_positive_trending=False, exclude_music_format=True
+        raw_media, require_positive_trending=False, exclude_music_format=True, allow_demo=source_mode == "demo"
     )
     sort_primary = (active_theme.get("sort") or ["SCORE_DESC"])[0]
     if sort_primary == "FAVOURITES_DESC":
@@ -2193,6 +2202,7 @@ def build_friday_payload(
             fetched_count=len(raw_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     top_items: list[dict[str, Any]] = []
@@ -2298,7 +2308,7 @@ def build_saturday_payload(
     active_theme = dict(theme) if theme is not None else select_next_studio_year_classic(history_data)
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        raw_media, require_positive_trending=False, exclude_music_format=True
+        raw_media, require_positive_trending=False, exclude_music_format=True, allow_demo=source_mode == "demo"
     )
     ranked = sorted(
         valid_records,
@@ -2315,6 +2325,7 @@ def build_saturday_payload(
             fetched_count=len(raw_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     is_studio = active_theme.get("kind") == "studio"
@@ -2438,7 +2449,7 @@ def build_sunday_payload(
     market_date = current_dt.date().isoformat()
 
     valid_records, nsfw_count, malformed = _collect_valid_records(
-        raw_media, require_positive_trending=True
+        raw_media, require_positive_trending=True, allow_demo=source_mode == "demo"
     )
     ranked_top25 = sorted(
         valid_records,
@@ -2452,6 +2463,7 @@ def build_sunday_payload(
             fetched_count=len(raw_media or []),
             nsfw_filtered_count=nsfw_count,
             malformed_errors=malformed,
+            allow_demo=source_mode == "demo",
         )
 
     snapshot_ranks = {str(item["id"]): r for r, item in enumerate(ranked_top25, start=1)}

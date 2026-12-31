@@ -59,7 +59,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import gemini_copy, history_store, http_utils
+from shared import cover_fetch, gemini_copy, history_store, http_utils
 
 CHANNEL_SLUG = "daily-book"
 CHANNEL_NAME = "一日一书"
@@ -518,24 +518,19 @@ def build_open_library_cover_url(cover_i: Any) -> str:
     return OPEN_LIBRARY_COVER_URL.format(cover_i=cid)
 
 
-def validate_cover_url_format(raw_url: Any, *, source_family: str = "") -> str:
-    """Validate cover URL scheme and enforce ``default=false`` for Open Library covers."""
+def validate_cover_url_format(raw_url: Any, *, source_family: str = "", allow_demo: bool = False) -> str:
+    """Validate approved HTTPS source and Open Library's placeholder guard."""
     url = _clean_text(raw_url)
     if not url:
         raise ValueError("Missing cover image URL")
-    lower = url.lower()
-    if lower.startswith("data:image/"):
+    if allow_demo and url.lower().startswith("data:image/"):
         return url
-    if not lower.startswith(("https://", "http://")):
-        raise ValueError(f"Unsupported cover URL scheme: {url!r}")
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if host == "covers.openlibrary.org" or source_family == "open_library":
-        qs = parse_qs(parsed.query)
+    family = source_family or cover_fetch.book_family(url)
+    cover_fetch.validate_cover_url(url, family)
+    if family == "open_library":
+        qs = parse_qs(urlparse(url).query)
         if [v.lower() for v in qs.get("default", [])] != ["false"]:
-            raise ValueError(
-                f"Open Library cover URL must include ?default=false to block 1x1 placeholders: {url!r}"
-            )
+            raise ValueError("Open Library cover URL must include ?default=false to block placeholders")
     return url
 
 
@@ -546,39 +541,14 @@ def verify_cover_accessible(
     min_width: int = MIN_COVER_WIDTH,
     min_dim: int = MIN_COVER_DIMENSION,
 ) -> tuple[bool, str]:
-    """Verify a cover URL returns HTTP 200 and a sharp image (width >= 360px, height >= min_dim)."""
+    """Verify a bounded public bitmap; rejected covers fall through to the next book."""
     try:
         cleaned = validate_cover_url_format(url)
-    except ValueError as exc:
-        return False, str(exc)
-
-    if cleaned.lower().startswith("data:image/"):
-        return True, "inline_data_uri"
-
-    try:
-        response = http_utils.get(
-            cleaned,
-            timeout=timeout,
-            max_attempts=2,
-            user_agent=DAILY_BOOK_USER_AGENT,
-        )
-    except requests.HTTPError as exc:
-        code = exc.response.status_code if exc.response is not None else "http_error"
-        return False, f"http_{code}"
-    except requests.RequestException as exc:
-        return False, f"network_error:{type(exc).__name__}"
-
-    raw_bytes = response.content or b""
-    if not raw_bytes:
-        return False, "empty_image_payload"
-
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
+        family = cover_fetch.book_family(cleaned)
+        with cover_fetch.fetch_cover_bitmap(cleaned, family, timeout=timeout, max_attempts=2) as img:
             width, height = img.size
-            img.verify()
-    except Exception as exc:
-        return False, f"invalid_image:{type(exc).__name__}"
-
+    except (ValueError, cover_fetch.CoverError) as exc:
+        return False, str(exc)
     required_width = max(int(min_width), int(min_dim))
     if width < required_width or height < min_dim:
         return False, f"placeholder_too_small:{width}x{height}"
@@ -1062,6 +1032,7 @@ def parse_apple_rss_entry(
     *,
     chart_meta: dict[str, Any],
     chart_rank: int,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
     """Normalize one Apple Books RSS entry into the shared candidate schema."""
     if not isinstance(raw, dict):
@@ -1083,7 +1054,7 @@ def parse_apple_rss_entry(
         raise ValueError(f"Apple book {raw_id} ({title}) missing artistName")
 
     cover_url = upgrade_apple_cover_url(raw.get("artworkUrl100"))
-    validate_cover_url_format(cover_url, source_family="apple")
+    validate_cover_url_format(cover_url, source_family="apple", allow_demo=allow_demo)
 
     genres, genre_label = normalize_genres(raw.get("genres"))
     publish_year = extract_year(raw.get("releaseDate"))
@@ -1283,6 +1254,7 @@ def enrich_apple_candidate(
     *,
     lookup_fn: AppleLookupFn | None = None,
     errors: list[str] | None = None,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
     """Enrich an Apple Books candidate using iTunes Lookup (description, rating, genres, 600x600bb)."""
     enriched = dict(candidate)
@@ -1308,7 +1280,7 @@ def enrich_apple_candidate(
         lookup_art = upgrade_apple_cover_url(info.get("artworkUrl100") or info.get("artworkUrl60"))
         if lookup_art:
             try:
-                enriched["cover_image_url"] = validate_cover_url_format(lookup_art, source_family="apple")
+                enriched["cover_image_url"] = validate_cover_url_format(lookup_art, source_family="apple", allow_demo=allow_demo)
             except ValueError:
                 pass
 
@@ -1769,6 +1741,7 @@ def validate_quality_gate(
     tier_counts: dict[str, int] | None = None,
     selected_tier: int | None = None,
     tier_fallback_reason: str | None = None,
+    allow_demo: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed quality gate verifying required book count, metadata, and verified HD covers."""
     if mode not in VALID_MODES:
@@ -1809,6 +1782,7 @@ def validate_quality_gate(
             validate_cover_url_format(
                 book.get("cover_image_url"),
                 source_family=str(book.get("source_family") or ""),
+                allow_demo=allow_demo,
             )
         except ValueError as exc:
             raise RuntimeError(f"Quality gate failed: book #{idx} ({bid}) invalid cover URL: {exc}") from exc
@@ -1849,6 +1823,7 @@ def _select_verified_books(
     already_selected_ids: set[str] | None = None,
     already_selected_titles: set[str] | None = None,
     existing_count: int = 0,
+    allow_demo: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Enrich and verify cover accessibility, automatically falling through on 404/broken covers."""
     selected: list[dict[str, Any]] = []
@@ -1865,7 +1840,7 @@ def _select_verified_books(
             continue
 
         if cand["source_family"] == "apple":
-            enriched = enrich_apple_candidate(cand, lookup_fn=lookup_fn, errors=errors)
+            enriched = enrich_apple_candidate(cand, lookup_fn=lookup_fn, errors=errors, allow_demo=allow_demo)
         else:
             enriched = enrich_open_library_candidate(cand, ol_work_fn=ol_work_fn, errors=errors)
 
@@ -1982,7 +1957,7 @@ def build_daily_payload(
         fetched_count += len(entries)
         for rank, raw in enumerate(entries, start=1):
             try:
-                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=cfg, chart_rank=rank))
+                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=cfg, chart_rank=rank, allow_demo=source_mode == "demo"))
             except (ValueError, KeyError, TypeError) as exc:
                 malformed_errors.append(f"{key}#{rank}: {exc}")
 
@@ -2003,7 +1978,7 @@ def build_daily_payload(
         fetched_count += len(entries or [])
         for rank, raw in enumerate(entries or [], start=1):
             try:
-                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=fallback_meta, chart_rank=rank))
+                tier1_raw.append(parse_apple_rss_entry(raw, chart_meta=fallback_meta, chart_rank=rank, allow_demo=source_mode == "demo"))
             except (ValueError, KeyError, TypeError) as exc:
                 malformed_errors.append(f"{extra_key}#{rank}: {exc}")
 
@@ -2149,6 +2124,7 @@ def build_daily_payload(
                 lookup_fn=lookup_fn,
                 ol_work_fn=ol_work_fn,
                 cover_checker=cover_checker,
+                allow_demo=source_mode == "demo",
                 errors=errors,
             )
             skipped_covers.extend(skipped)
@@ -2189,6 +2165,7 @@ def build_daily_payload(
                     lookup_fn=lookup_fn,
                     ol_work_fn=ol_work_fn,
                     cover_checker=cover_checker,
+                    allow_demo=source_mode == "demo",
                     errors=errors,
                 )
                 skipped_covers.extend(skipped)
@@ -2264,6 +2241,7 @@ def build_daily_payload(
             lookup_fn=lookup_fn,
             ol_work_fn=ol_work_fn,
             cover_checker=cover_checker,
+            allow_demo=source_mode == "demo",
             errors=errors,
         )
         selected_books.extend(chosen_primary)
@@ -2293,6 +2271,7 @@ def build_daily_payload(
                     lookup_fn=lookup_fn,
                     ol_work_fn=ol_work_fn,
                     cover_checker=cover_checker,
+                    allow_demo=source_mode == "demo",
                     errors=errors,
                     already_selected_ids=selected_ids,
                     already_selected_titles=selected_titles,
@@ -2339,6 +2318,7 @@ def build_daily_payload(
         tier_counts=tier_counts,
         selected_tier=selected_tier,
         tier_fallback_reason=tier_fallback_reason,
+        allow_demo=source_mode == "demo",
     )
 
     featured_book = selected_books[0]
@@ -3149,7 +3129,7 @@ def build_demo_payload(
         return lookup_map.get(book_id)
 
     def _demo_cover_checker(url: str) -> tuple[bool, str]:
-        validate_cover_url_format(url)
+        validate_cover_url_format(url, allow_demo=True)
         return True, "demo_verified"
 
     payload = build_daily_payload(
