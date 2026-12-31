@@ -82,7 +82,7 @@ channels/
     tests/
     requirements.txt
     requirements.lock
-  health-planet/                 # 频道 9：健康星球 · 循证健康数据科普（每周 4 更：周一 WHO / 周三 USDA / 周五 Europe PMC / 周日 ODPHP，永久去重 + 医疗合规闸门）
+  health-planet/                 # 频道 9：健康星球 · 循证健康数据科普（每周 4 更：周一 WHO / 周三 USDA / 周五 Europe PMC / 周日 ODPHP，365 天冷却且须实质更新 + 医疗合规闸门）
     data/usda_foods_catalog.json
     data/usda_topics.json
     fetch_data.py

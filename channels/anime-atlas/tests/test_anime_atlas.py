@@ -408,7 +408,7 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
             ["▲ +1", "▼ -1", "—", "▲ +2", "NEW"],
         )
 
-    def test_wednesday_underrated_gems_excludes_top10_popular_nsfw_and_28day_history(self) -> None:
+    def test_wednesday_underrated_gems_allows_repeats_but_excludes_top10_popular_and_nsfw(self) -> None:
         wed_now = datetime(2026, 12, 30, 19, 0, tzinfo=TORONTO_TZ)
         # Top 10 most popular airing shows (ids 301..310)
         popular_raw = [
@@ -416,7 +416,7 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
             for i in range(1, 13)
         ]
         # High-score airing candidates including top-10 popular, score<=74, NSFW,
-        # recently featured (10 days ago -> MUST skip), and expired (30 days ago -> MUST allow!)
+        # previously featured shows remain eligible at both ages.
         high_score_raw = [
             _make_media(anime_id=999, english="Adult Gem", average_score=95, popularity=5_000, is_adult=True),
             _make_media(anime_id=998, english="Hentai Gem", average_score=94, popularity=4_000, genres=["Hentai"]),
@@ -455,12 +455,11 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
         self.assertEqual(payload["slot"], "wed")
         self.assertEqual(payload["board_title"], "5 Underrated Airing Gems")
         selected_ids = [a["id"] for a in payload["anime"]]
-        # 301 & 310 excluded (top-10 popular), 400 excluded (score=74), 401 excluded (seen 10d ago),
-        # 402 ALLOWED (seen 30d ago > 28d)!
-        self.assertEqual(selected_ids, [402, 403, 404, 405, 406])
+        # 301 & 310 excluded (top-10 popular), 400 excluded (score=74), 401 and 402 remain eligible.
+        self.assertEqual(selected_ids, [401, 402, 403, 404, 405])
         self.assertEqual(
             payload["history_keys_to_record"],
-            ["wed:gem:402", "wed:gem:403", "wed:gem:404", "wed:gem:405", "wed:gem:406"],
+            ["wed:gem:401", "wed:gem:402", "wed:gem:403", "wed:gem:404", "wed:gem:405"],
         )
         self.assertFalse(payload["history_permanent"])
 
