@@ -776,7 +776,7 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
             # Friday Week 1 -> permanent genre key saved
             h_fri = fetch_data.load_history(store=store, now=fri_w1)
             p_fri = fetch_data.build_friday_payload(
-                fetch_data._demo_classics_media("fri"), history_data=h_fri, now=fri_w1
+                fetch_data._demo_classics_media("fri"), history_data=h_fri, now=fri_w1, source_mode="demo"
             )
             publish_fixture(fetch_data, p_fri, store, fri_w1)
 
@@ -874,21 +874,34 @@ class RenderMetadataAndWorkflowTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.assertEqual(generate_short.prepare_cover_file(inline, root).read_bytes(), b"<svg></svg>")
+        self.assertEqual(generate_short.prepare_cover_file(inline, root, allow_demo=True).read_bytes(), b"<svg></svg>")
 
         img_buf = io.BytesIO()
         Image.new("RGB", (1280, 1920), color=(110, 60, 220)).save(img_buf, format="PNG")
-        ok_resp = mock.Mock(content=img_buf.getvalue())
-        with mock.patch.object(generate_short.http_utils, "get", return_value=ok_resp):
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap",
+                               return_value=generate_short.cover_fetch.decode_bitmap(img_buf.getvalue())) as fetch:
             path = generate_short.prepare_cover_file("https://s4.anilist.co/cover.png", root)
+            fetch.assert_called_once_with("https://s4.anilist.co/cover.png", "anime", timeout=20.0, max_attempts=3)
         with Image.open(path) as cover:
             self.assertEqual(cover.format, "JPEG")
             self.assertLessEqual(cover.width, generate_short.COVER_MAX_SIZE[0])
 
-        bad_resp = mock.Mock(content=b"not-an-image")
-        with mock.patch.object(generate_short.http_utils, "get", return_value=bad_resp):
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap",
+                               side_effect=generate_short.cover_fetch.CoverError("Invalid cover image")):
             with self.assertRaisesRegex(RuntimeError, "Invalid cover image"):
                 generate_short.prepare_cover_file("https://s4.anilist.co/broken.jpg", root)
+
+        local = root / "fixture.svg"
+        local.write_bytes(b"<svg></svg>")
+        self.assertEqual(generate_short.prepare_cover_file(local.as_uri(), root, allow_demo=True).read_bytes(), b"<svg></svg>")
+        with self.assertRaises(ValueError):
+            fetch_data.validate_cover_url(inline)
+        with mock.patch.object(generate_short.cover_fetch, "fetch_cover_bitmap",
+                               wraps=generate_short.cover_fetch.fetch_cover_bitmap) as real:
+            for not_live in (inline, local.as_uri(), str(local), "https://not-anilist.example.test/cover.jpg"):
+                with self.subTest(url=not_live), self.assertRaises(ValueError):
+                    generate_short.prepare_cover_file(not_live, root)
+            self.assertEqual(real.call_count, 4)
 
     def test_render_cards_passes_font_cover_and_layout_safe_area_for_all_7_slots_and_sun_launch(self) -> None:
         self.assertTrue(video_utils.DEFAULT_FONT_FILE.is_file())
