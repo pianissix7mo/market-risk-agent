@@ -3,7 +3,10 @@ import hashlib
 import json
 import os
 import re
-from urllib import parse, request
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from time import monotonic, sleep
+from urllib import error, parse, request
 
 FOLDER = "application/vnd.google-apps.folder"
 CATALOGS = {
@@ -29,6 +32,19 @@ def checked(key):
     return key
 
 
+def retry_delay(response):
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return 1
+    if value.isascii() and value.isdigit() and len(value) <= 9:
+        return int(value)
+    try:
+        when = parsedate_to_datetime(value)
+        return max(0, (when - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None  # unknown or excessive delay: do not retry
+
+
 def drive(key="", **params):
     url = "https://www.googleapis.com/drive/v3/files"
     if key:
@@ -36,8 +52,29 @@ def drive(key="", **params):
     req = request.Request(url + "?" + parse.urlencode(params),
                           headers={"Authorization": "Bearer " + os.environ["ACCESS_TOKEN"]})
     limit = 16 << 20
-    with request.build_opener(NoRedirect()).open(req, timeout=30) as response:
-        raw = response.read(limit + 1)
+    opener = request.build_opener(NoRedirect())
+    deadline = monotonic() + 30
+    for attempt in range(2):  # Only an idempotent GET, never a YouTube operation.
+        try:
+            with opener.open(req, timeout=min(15, max(1, deadline - monotonic()))) as response:
+                raw = response.read(limit + 1)
+            break
+        except error.HTTPError as exc:
+            try:
+                if attempt or exc.code not in {429, 500, 502, 503, 504}:
+                    raise
+                delay = retry_delay(exc)
+                if delay is None or delay > min(5, deadline - monotonic() - 1):
+                    raise  # do not retry early if the provider asks for a longer wait
+            finally:
+                exc.close()
+            sleep(delay)
+        except (error.URLError, TimeoutError, ConnectionResetError) as exc:
+            reason = exc.reason if isinstance(exc, error.URLError) else exc
+            if (attempt or not isinstance(reason, (TimeoutError, ConnectionResetError))
+                    or deadline - monotonic() <= 2):
+                raise
+            sleep(1)
     if len(raw) > limit:
         raise ValueError("Oversize file")
     return raw if params.get("alt") == "media" else json.loads(raw)
@@ -52,11 +89,24 @@ def metadata(key):
 
 def child(parent, name, folder=False):
     # Names are constants, never supplied by a catalog.
-    page = drive(q=f"'{checked(parent)}' in parents and name = '{name}' and trashed = false",
+    query = dict(q=f"'{checked(parent)}' in parents and name = '{name}' and trashed = false",
                  fields="nextPageToken,incompleteSearch,files(id)", pageSize=2)
-    if page.get("nextPageToken") or page.get("incompleteSearch"):
-        raise ValueError("Ambiguous result")
-    item, = page["files"]
+    matches, tokens = [], set()
+    for _ in range(8):
+        page = drive(**query)
+        matches.extend(page["files"])
+        if page.get("incompleteSearch") or len(matches) > 1:
+            raise ValueError("Ambiguous result")
+        token = page.get("nextPageToken")
+        if not token:
+            break
+        if not isinstance(token, str) or token in tokens:
+            raise ValueError("Invalid pagination")
+        tokens.add(token)
+        query["pageToken"] = token
+    else:
+        raise ValueError("Incomplete listing")
+    item, = matches
     info = metadata(item["id"])
     if (info["parents"] != [parent] or info["name"] != name or
             (info["mimeType"] == FOLDER) != folder):

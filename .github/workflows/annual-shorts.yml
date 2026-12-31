@@ -69,10 +69,22 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets[format('{0}_REFRESH_TOKEN', matrix.prefix)] }}
           EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars[format('{0}_CHANNEL_ID', matrix.prefix)] }}
-          ALL_CHANNEL_IDS: "${{ vars.CAREERS_FUTURE_CHANNEL_ID }},${{ vars.HARD_MATH_DECODED_CHANNEL_ID }},${{ vars.HUMAN_STARS_CHANNEL_ID }},${{ vars.CIVILIZATION_HISTORY_CHANNEL_ID }}"
+          ALL_CHANNEL_IDS: "${{ vars.CAREERS_FUTURE_CHANNEL_ID }},${{ vars.HARD_MATH_DECODED_CHANNEL_ID }},${{ vars.HUMAN_STARS_CHANNEL_ID }},${{ vars.CIVILIZATION_HISTORY_CHANNEL_ID }},${{ vars.MARKET_RISK_CHANNEL_ID }},${{ vars.TECH_POL_ODDS_CHANNEL_ID }},${{ vars.SPACE_ARCHIVE_CHANNEL_ID }},${{ vars.WORLD_ANOMALIES_CHANNEL_ID }},${{ vars.GLOBAL_CITIES_CHANNEL_ID }},${{ vars.HEALTH_PLANET_CHANNEL_ID }},${{ vars.DAILY_BOOK_CHANNEL_ID }},${{ vars.ANIME_ATLAS_CHANNEL_ID }},${{ vars.AI_RANKING_CHANNEL_ID }},${{ vars.AI_CHANNEL_ID }}"
         run: |
           umask 077
-          if ! python -m shared.annual_shorts >/dev/null 2>&1; then
-            echo "::error::Delivery stopped. Check configuration and reconcile any pending claim in Studio."
-            exit 1
-          fi
+          status=0
+          python -m shared.annual_shorts >/dev/null 2>&1 || status=$?
+          case "$status" in
+            0) exit 0 ;;
+            20) phase=configuration ;;
+            21) phase=ledger-read-or-unresolved ;;
+            22) phase=drive-or-catalog ;;
+            23) phase=render-or-media-check ;;
+            24) phase=channel-or-metadata-check ;;
+            25) phase=claim ;;
+            26) phase=upload ;;
+            27) phase=confirmation ;;
+            *) phase=runner ;;
+          esac
+          echo "::error::Delivery stopped: $phase. Reconcile any pending claim in Studio before retrying."
+          exit 1

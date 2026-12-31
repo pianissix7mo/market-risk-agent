@@ -38,10 +38,8 @@ health folklore and strict fail-closed medical compliance checks:
     (``Letter`` / ``Comment`` / ``Editorial`` / ``Erratum`` / ``Correction``),
     prioritizing peer-reviewed ``Journal Article`` clinical/cohort/meta-analysis
     studies from top medical journals (The Lancet, BMJ, JAMA, NEJM, Nature Medicine).
-  * Localizes English titles & key findings into Chinese via optional OpenAI-
-    compatible LLM env vars (``LLM_API_KEY`` / ``OPENAI_API_KEY``) or structured
-    Chinese framing + concise bilingual data highlights in zero-key mode; all
-    translated/generated copy MUST pass the fail-closed banned-terms gate.
+  * Uses structured Chinese framing and bilingual data highlights. No model
+    keys are used, including during local runs. The fail-closed text gate remains.
 
 - **Sunday (``sun`` -> ``odphp_prevention_checklist`` — HHS/NIH ODPHP MyHealthfinder API v4, keyless)**:
   * Official endpoints: ``itemlist.json?Type=topic`` and ``topicsearch.json?TopicId=<id>``.
@@ -52,7 +50,7 @@ health folklore and strict fail-closed medical compliance checks:
 
 - **Fail-Closed Medical Compliance Gate**:
   * Rejects any payload missing non-empty ``source_name`` or ``source_ref``.
-  * Recursively scans all visible text (including post-translation LLM copy)
+  * Recursively scans all visible text (including localized copy)
     against a built-in medical banned-terms list (blocking absolute cure /
     anti-medication claims such as "根治", "包治百病", "替代药物", "停药", "抗癌神药").
   * Enforces the fixed medical disclaimer:
@@ -112,7 +110,6 @@ USDA_TOPICS_PATH = DATA_DIR / "usda_topics.json"
 DEFAULT_OUTPUT_PATH = CHANNEL_DIR / "output" / "latest_data.json"
 CHANNEL_TZ = ZoneInfo("America/Toronto")
 WEEKDAYS_ZH = "一二三四五六日"
-DEFAULT_LLM_TIMEOUT = 15.0
 
 HEALTH_PLANET_USER_AGENT = (
     "HealthPlanetStudio/1.0 (+https://github.com/pianissix7mo/market-risk-agent; "
@@ -1950,80 +1947,6 @@ def validate_medical_compliance(
 
 
 # ---------------------------------------------------------------------------
-# Optional OpenAI-compatible LLM Chinese Localization (shared by Fri & Sun)
-# ---------------------------------------------------------------------------
-
-def _resolve_llm_config() -> dict[str, str] | None:
-    """Resolve repo's optional OpenAI-compatible LLM env vars (zero calls when unset)."""
-    if (
-        os.environ.get("DISABLE_LLM_SUMMARIES", "").strip().lower() in {"1", "true", "yes"}
-        or os.environ.get("DISABLE_LLM", "").strip().lower() in {"1", "true", "yes"}
-    ):
-        return None
-
-    api_key = (
-        os.environ.get("LLM_API_KEY")
-        or os.environ.get("OPENAI_API_KEY")
-        or ""
-    ).strip()
-    if not api_key:
-        return None
-
-    base_url = (
-        os.environ.get("LLM_BASE_URL")
-        or os.environ.get("OPENAI_BASE_URL")
-        or "https://api.openai.com/v1"
-    ).strip().rstrip("/")
-    model = (os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
-    return {"api_key": api_key, "base_url": base_url, "model": model}
-
-
-def _strip_json_fences(raw: str) -> str:
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"\s*```$", "", text)
-    return text.strip()
-
-
-def _call_optional_llm_json(
-    system_prompt: str,
-    user_payload: dict[str, Any],
-    *,
-    timeout: float = DEFAULT_LLM_TIMEOUT,
-) -> dict[str, Any] | None:
-    """Call optional OpenAI-compatible chat/completions returning parsed JSON object."""
-    cfg = _resolve_llm_config()
-    if cfg is None:
-        return None
-
-    body = {
-        "model": cfg["model"],
-        "temperature": 0.25,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-        ],
-    }
-    response = http_utils.post_json(
-        f"{cfg['base_url']}/chat/completions",
-        headers={"Authorization": f"Bearer {cfg['api_key']}"},
-        json_body=body,
-        timeout=timeout,
-        max_attempts=2,
-        user_agent=HEALTH_PLANET_USER_AGENT,
-    )
-    content = (
-        ((response or {}).get("choices") or [{}])[0]
-        .get("message", {})
-        .get("content", "")
-    )
-    parsed = json.loads(_strip_json_fences(str(content)))
-    return parsed if isinstance(parsed, dict) else None
-
-
-# ---------------------------------------------------------------------------
 # HistoryStore integration (retained evidence at history/health-planet.json)
 # ---------------------------------------------------------------------------
 
@@ -3393,7 +3316,7 @@ def localize_epmc_study_zh(
     source_mode: str = "live",
     errors: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Localize Friday Europe PMC study into Chinese via optional LLM or structured bilingual framing.
+    """Localize Friday Europe PMC study into Chinese via structured bilingual framing.
 
     Any translated/generated text MUST pass ``assert_localized_copy_compliant`` (fail-closed).
     """
@@ -3406,79 +3329,6 @@ def localize_epmc_study_zh(
         theme_zh=theme_zh,
         domain_guidance_zh=domain_guidance_zh,
     )
-
-    if source_mode == "demo" or _resolve_llm_config() is None:
-        assert_localized_copy_compliant(fallback, context="epmc_localized_zh")
-        return fallback
-
-    system_prompt = (
-        "你是严谨的中文循证医学科普编辑。请将给定顶刊英文论文标题与摘要提炼为适合中文科普短视频展示的文案，"
-        "严禁夸大疗效或出现“根治、包治百病、替代药物、停药、抗癌神药、100%治愈”等医疗违禁词，"
-        "保留原文真实样本量、随访年限与风险比例数字，不虚构未提及结论。\n"
-        "返回严格 JSON："
-        '{"title_zh":"<=22字中文主标题","paper_title_zh":"<=45字论文中文标题",'
-        '"summary_zh":"<=95字一句话中文核心发现","takeaway_zh":"<=110字循证日常参考",'
-        '"key_points":[{"tag":"研究规模","text":"<=65字"},{"tag":"核心数据","text":"<=65字"},{"tag":"循证启示","text":"<=65字"}]}'
-    )
-    user_payload = {
-        "journal": journal,
-        "pub_year": pub_year,
-        "theme_zh": theme_zh,
-        "paper_title": paper_title,
-        "abstract": abstract_text[:1800],
-    }
-
-    try:
-        parsed = _call_optional_llm_json(system_prompt, user_payload)
-    except Exception as exc:
-        if errors is not None:
-            errors.append(safe_api_error("epmc_llm_localize", exc))
-        print(
-            f"WARNING: {safe_api_error('epmc_llm_localize', exc)}; "
-            "using structured Chinese bilingual framing.",
-            file=sys.stderr,
-            flush=True,
-        )
-        assert_localized_copy_compliant(fallback, context="epmc_localized_zh")
-        return fallback
-
-    if not isinstance(parsed, dict):
-        assert_localized_copy_compliant(fallback, context="epmc_localized_zh")
-        return fallback
-
-    # Fail-closed compliance check on RAW LLM output before accepting or truncating!
-    assert_localized_copy_compliant(parsed, context="epmc_llm_translation")
-
-    title_zh = _clean_text(parsed.get("title_zh"))
-    paper_title_zh = _clean_text(parsed.get("paper_title_zh"))
-    summary_zh = _clean_text(parsed.get("summary_zh"))
-    takeaway_zh = _clean_text(parsed.get("takeaway_zh")) or summary_zh
-    raw_points = parsed.get("key_points")
-
-    clean_points: list[dict[str, str]] = []
-    if isinstance(raw_points, list):
-        for idx, pt in enumerate(raw_points[:3], start=1):
-            if isinstance(pt, dict):
-                tag = _clean_text(pt.get("tag")) or f"要点 0{idx}"
-                text = _clean_text(pt.get("text"))
-                if text and _has_cjk(text):
-                    clean_points.append({"tag": _truncate(tag, 14), "text": _truncate(text, 100)})
-
-    if (
-        title_zh and _has_cjk(title_zh)
-        and summary_zh and _has_cjk(summary_zh)
-        and len(clean_points) >= 2
-    ):
-        localized = {
-            "title_zh": _truncate(title_zh, 30),
-            "paper_title_zh": _truncate(paper_title_zh or title_zh, 96),
-            "summary_zh": _truncate(summary_zh, 130),
-            "key_points": clean_points[:3],
-            "takeaway_zh": _truncate(takeaway_zh, 140),
-            "localization_mode": "llm_zh",
-        }
-        assert_localized_copy_compliant(localized, context="epmc_llm_translation")
-        return localized
 
     assert_localized_copy_compliant(fallback, context="epmc_localized_zh")
     return fallback
@@ -3892,7 +3742,7 @@ def localize_odphp_checklist_zh(
     source_mode: str = "live",
     errors: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Localize Sunday ODPHP checklist into Chinese via optional LLM or structured bilingual framing.
+    """Localize Sunday ODPHP checklist into Chinese via structured bilingual framing.
 
     Any translated/generated text MUST pass ``assert_localized_copy_compliant`` (fail-closed).
     """
@@ -3916,75 +3766,6 @@ def localize_odphp_checklist_zh(
         en_title=en_title,
         raw_actions=raw_actions,
     )
-
-    if source_mode == "demo" or _resolve_llm_config() is None:
-        assert_localized_copy_compliant(fallback, context="odphp_localized_zh")
-        return fallback
-
-    system_prompt = (
-        "你是严谨的中文公共卫生科普编辑。请将美国卫生部 ODPHP MyHealthfinder 的英文预防行动要点"
-        "准确翻译并提炼为适合中文健康科普短视频的 3 条清晰中文行动清单。\n"
-        "要求：严禁夸大疗效或出现“根治、包治百病、替代药物、停药、抗癌神药、无需就医”等医疗违禁词，"
-        "去除纯美国医保/热线本地细节，保留普适体检年龄、频次与生活习惯要点。\n"
-        "返回严格 JSON："
-        '{"title_zh":"<=18字中文清单标题","takeaway_zh":"<=105字中文预防提示",'
-        '"actions":[{"headline":"<=16字","detail":"<=62字"},{"headline":"<=16字","detail":"<=62字"},{"headline":"<=16字","detail":"<=62字"}]}'
-    )
-    user_payload = {
-        "topic_id": topic_id,
-        "title_en": en_title,
-        "suggested_title_zh": title_zh,
-        "category_zh": category_zh,
-        "actions_en": raw_actions[:3],
-    }
-
-    try:
-        parsed = _call_optional_llm_json(system_prompt, user_payload)
-    except Exception as exc:
-        if errors is not None:
-            errors.append(safe_api_error("odphp_llm_localize", exc))
-        print(
-            f"WARNING: {safe_api_error('odphp_llm_localize', exc)}; "
-            "using structured Chinese bilingual framing.",
-            file=sys.stderr,
-            flush=True,
-        )
-        assert_localized_copy_compliant(fallback, context="odphp_localized_zh")
-        return fallback
-
-    if not isinstance(parsed, dict):
-        assert_localized_copy_compliant(fallback, context="odphp_localized_zh")
-        return fallback
-
-    # Fail-closed compliance check on RAW LLM output!
-    assert_localized_copy_compliant(parsed, context="odphp_llm_translation")
-
-    raw_loc_actions = parsed.get("actions")
-    clean_actions: list[dict[str, str]] = []
-    if isinstance(raw_loc_actions, list) and len(raw_loc_actions) >= 3:
-        for idx, act in enumerate(raw_loc_actions[:3], start=1):
-            if isinstance(act, dict):
-                h = _clean_text(act.get("headline"))
-                d = _clean_text(act.get("detail"))
-                if h and d and _has_cjk(h) and _has_cjk(d):
-                    clean_actions.append(
-                        {"step": f"0{idx}", "headline": _truncate(h, 44), "detail": _truncate(d, 108)}
-                    )
-
-    if len(clean_actions) == 3:
-        loc_title = _clean_text(parsed.get("title_zh"))
-        loc_takeaway = _clean_text(parsed.get("takeaway_zh"))
-        localized = {
-            "title_zh": _truncate(loc_title if loc_title and _has_cjk(loc_title) else title_zh, 26),
-            "actions": clean_actions,
-            "takeaway_zh": _truncate(
-                loc_takeaway if loc_takeaway and _has_cjk(loc_takeaway) else fallback["takeaway_zh"],
-                140,
-            ),
-            "localization_mode": "llm_zh",
-        }
-        assert_localized_copy_compliant(localized, context="odphp_llm_translation")
-        return localized
 
     assert_localized_copy_compliant(fallback, context="odphp_localized_zh")
     return fallback
