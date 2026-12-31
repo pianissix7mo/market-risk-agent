@@ -80,12 +80,48 @@ class Tests(unittest.TestCase):
         self.assertNotIn('pending',store.data)
     def test_sent(self):
         self.assertEqual(daily.run(D,Mock(data={'sent':{str(D):'video'}}),'public'),'Already delivered')
+        legacy_private={'sent':{str(D):'video'},'last':{'private0':{'date':str(D)}}}
+        self.assertEqual(daily.run(D,Mock(data=legacy_private),'public'),'Already delivered privately; not published publicly')
     @patch.dict(os.environ,AI_CHANNEL_ID='UC'+'a'*22,AA_LOGO='logo',AI_OAUTH=json.dumps(dict(client_id='a',client_secret='b',refresh_token='c')))
     @patch('delivery.api',return_value={'items':[{'id':'different'}]})
     @patch('delivery.urlopen')
     def test_channel(self,op,api):
         op.return_value.__enter__.return_value.read.return_value=b'{"access_token":"test"}'
         with self.assertRaisesRegex(ValueError,'Wrong channel'): delivery.authorize()
+    @patch('delivery.api',return_value={'items':[{'id':'UC'+'a'*22}]})
+    @patch('delivery.urlopen')
+    def test_dedicated_binding_and_partial_migration(self,op,api):
+        legacy=json.dumps(dict(client_id='old-client',client_secret='old-secret',refresh_token='old-token'))
+        new=dict(AI_RANKING_CHANNEL_ID='UC'+'a'*22,AI_RANKING_REFRESH_TOKEN='fixture-token',YOUTUBE_CLIENT_ID='client',YOUTUBE_CLIENT_SECRET='secret',AA_LOGO='logo',AI_OAUTH=legacy,AI_CHANNEL_ID='UC'+'b'*22)
+        op.return_value.__enter__.return_value.read.return_value=b'{"access_token":"test"}'
+        with patch.dict(os.environ,new,clear=True):
+            self.assertEqual(delivery.authorize(),'test')
+            self.assertIn(b'refresh_token=fixture-token',op.call_args.args[1])
+        op.reset_mock()
+        for missing in ('AI_RANKING_CHANNEL_ID','AI_RANKING_REFRESH_TOKEN'):
+            with patch.dict(os.environ,{**new,missing:''},clear=True),self.assertRaises(ValueError):
+                delivery.authorize()
+        op.assert_not_called()
+
+    @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render',return_value={'title':'test','description':'score > 74'})
+    @patch('daily.authorize',return_value='fake-token')
+    @patch('daily.upload',return_value='fixture-private-video')
+    @patch('daily.history_store.commit_after_upload')
+    def test_private_upload_keeps_encrypted_state_only(self,commit,upload,authorize,render,fetch):
+        store=Mock(data={})
+        with patch.dict(os.environ,GH_TOKEN='fake-gh-token',GITHUB_REPOSITORY='fake/repo'):
+            self.assertEqual(daily.run(D,store,'private'),'Completed private')
+            self.assertEqual(store.data['sent'][str(D)],'fixture-private-video')
+            self.assertEqual(store.data['sent_modes'][str(D)],'private')
+            self.assertNotIn('>',upload.call_args.args[1]['description'])
+            self.assertEqual(daily.run(D,store,'public'),'Already delivered privately; not published publicly')
+        upload.assert_called_once()
+        store.save.assert_called()
+        commit.assert_not_called()
+        self.assertFalse(os.path.exists('out/upload_receipt.json'))
+        self.assertFalse(os.path.exists('out/pending_snapshot.json'))
+
     @patch('daily.fetch',return_value=(M,fixture()))
     @patch('daily.render',return_value={'title':'test'})
     @patch('daily.authorize',return_value='test')
@@ -99,6 +135,8 @@ class Tests(unittest.TestCase):
         receipt = daily.history_store.validate_upload_receipt(
             'out/upload_receipt.json', expected_channel='ai-ranking')
         self.assertEqual(receipt['video_id'], 'mock-id')
+        self.assertEqual(receipt['delivery_outcome'], 'newly_uploaded')
+        self.assertEqual(receipt['pending_sha256'], daily.history_store.pending_payload_digests(snapshot_path='out/pending_snapshot.json'))
         with open('out/pending_snapshot.json') as f:
             self.assertEqual(len(json.load(f)['snapshot']['top5']), 5)
         upload.assert_called_with('test',{'title':'test'},'public')

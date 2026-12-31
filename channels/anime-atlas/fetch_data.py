@@ -1793,7 +1793,7 @@ def build_tuesday_payload(
         "cta_main": "DOES THE #1 SCORE DESERVE THE CROWN?",
         "cta_sub": "Vote in the comments · New AniList rankings every day!",
         "ticker_text": "★ TOP 5 HIGHEST RATED THIS SEASON · TUESDAY SCOREBOARD · ANIME LORE ATLAS STUDIO · ",
-        "source_disclaimer": "Source: AniList GraphQL · Weekly Score Snapshot (>70)",
+        "source_disclaimer": "Source: AniList GraphQL · Weekly Score Snapshot (above 70)",
     }
 
     return _finalize_payload(
@@ -1945,7 +1945,7 @@ def build_wednesday_payload(
         "cta_main": "WHICH HIDDEN GEM ARE YOU WATCHING?",
         "cta_sub": "Share an underrated airing pick · Fresh gems every Wednesday!",
         "ticker_text": "★ 5 UNDERRATED AIRING GEMS · SCORE 75+ · OUTSIDE TOP 10 POPULAR · ANIME LORE ATLAS STUDIO · ",
-        "source_disclaimer": "Source: AniList GraphQL · Score >74 · 28-Day Fresh Filter",
+        "source_disclaimer": "Source: AniList GraphQL · Score above 74 · 28-Day Fresh Filter",
     }
 
     return _finalize_payload(

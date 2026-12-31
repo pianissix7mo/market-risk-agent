@@ -173,6 +173,7 @@ jobs:
             channels/world-anomalies/output/media/*.png
             channels/world-anomalies/output/media/*.mp4
             channels/world-anomalies/output/media/title_description.txt
+            channels/world-anomalies/output/pending_*.json
           if-no-files-found: error
           retention-days: 7
 
@@ -181,8 +182,8 @@ jobs:
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.WORLD_ANOMALIES_REFRESH_TOKEN || secrets.YOUTUBE_REFRESH_TOKEN }}
-          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.EXPECTED_YOUTUBE_CHANNEL_ID || vars.WORLD_ANOMALIES_CHANNEL_ID || '' }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.WORLD_ANOMALIES_REFRESH_TOKEN }}
+          EXPECTED_YOUTUBE_CHANNEL_ID: ${{ vars.WORLD_ANOMALIES_CHANNEL_ID }}
           YOUTUBE_PRIVACY_STATUS: public
           UPLOAD_STATE_CHANNEL: world-anomalies
           YOUTUBE_CHANNEL_KEY: world-anomalies
@@ -196,7 +197,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${EXPECTED_YOUTUBE_CHANNEL_ID:-}" ]; then
-            echo "::error::Missing EXPECTED_YOUTUBE_CHANNEL_ID. Configure vars.EXPECTED_YOUTUBE_CHANNEL_ID inside GitHub Environment 'world-anomalies' (or vars.WORLD_ANOMALIES_CHANNEL_ID) to prevent cross-channel uploads."
+            echo "::error::Missing WORLD_ANOMALIES_CHANNEL_ID. Configure the dedicated channel ID; generic credentials are not accepted."
+            exit 1
+          fi
+          if [ -z "${YOUTUBE_REFRESH_TOKEN:-}" ]; then
+            echo "::error::Missing WORLD_ANOMALIES_REFRESH_TOKEN. Configure the dedicated channel token."
             exit 1
           fi
           python -u shared/youtube_upload.py \

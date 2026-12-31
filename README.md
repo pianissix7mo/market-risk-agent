@@ -239,7 +239,7 @@ channels/
 2. **复用公共底座**：
    - 媒体编码与校验：`from shared import video_utils`（共享 BT.709 编码、`assert_faststart`、`shared/assets/audio/` 与 `shared/assets/fonts/`）。
    - YouTube 上传与防重：调用 `python -u shared/youtube_upload.py --channel <new-channel> --data-path ... --media-dir ...`，账本自动隔离在 `upload-state` 分支的 `state/<new-channel>.json`，互不冲突。
-3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group` 与 `workflow_dispatch`，复用仓库级 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，并引用频道专属凭据（独立 Environment 或前缀 `secrets.<PREFIX>_REFRESH_TOKEN` / `vars.<PREFIX>_CHANNEL_ID`），再把文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
+3. **新增独立 Workflow 并接入总控**：在 `.github/workflows/<new-channel>.yml` 中配置独立的 `concurrency.group` 与 `workflow_dispatch`，复用仓库级 `secrets.YOUTUBE_CLIENT_ID` / `secrets.YOUTUBE_CLIENT_SECRET`，并引用频道专属凭据 `secrets.<PREFIX>_REFRESH_TOKEN` / `vars.<PREFIX>_CHANNEL_ID`（可配置于独立 Environment 或仓库级，名称保持一致），再把文件名加入 `.github/workflows/publish-all.yml` 即可由同一条外部 cron 一起触发。
 4. **本地一键授权写入 GitHub（零额外依赖）**：
    ```bash
    # 在本机（已执行 gh auth login）一键完成浏览器授权、核对频道名与 Channel ID，并自动写入 GitHub
@@ -247,6 +247,26 @@ channels/
    ```
    - 自动弹出 Google 账号/品牌账号选择器（`prompt=consent select_account`），授权后调用 `channels.list(mine=True)` 展示频道名与 `UC...` ID，人工确认 `y` 后通过 stdin 安全调用 `gh secret set <PREFIX>_REFRESH_TOKEN` 和 `gh variable set <PREFIX>_CHANNEL_ID`；
    - 如尚未初始化全仓库共用的客户端凭据，可追加 `--set-shared-client` 一并写入 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET`。
+
+### 生产频道授权与迁移（防串号）
+
+每个频道必须绑定自己的 Refresh Token 和 Channel ID，二者缺少任一项均禁止上传。共用的仅是 Google OAuth Desktop Client：`YOUTUBE_CLIENT_ID` 和 `YOUTUBE_CLIENT_SECRET`。频道凭据一律使用下表专属前缀，不使用通用 `YOUTUBE_REFRESH_TOKEN` / `EXPECTED_YOUTUBE_CHANNEL_ID` 作为回退。
+
+| 频道 | 专属 Secret | 专属 Variable |
+|---|---|---|
+| market-risk | `MARKET_RISK_REFRESH_TOKEN` | `MARKET_RISK_CHANNEL_ID` |
+| ai-ranking | `AI_RANKING_REFRESH_TOKEN` | `AI_RANKING_CHANNEL_ID` |
+| tech-pol-odds | `TECH_POL_ODDS_REFRESH_TOKEN` | `TECH_POL_ODDS_CHANNEL_ID` |
+| anime-atlas | `ANIME_ATLAS_REFRESH_TOKEN` | `ANIME_ATLAS_CHANNEL_ID` |
+| space-archive | `SPACE_ARCHIVE_REFRESH_TOKEN` | `SPACE_ARCHIVE_CHANNEL_ID` |
+| world-anomalies | `WORLD_ANOMALIES_REFRESH_TOKEN` | `WORLD_ANOMALIES_CHANNEL_ID` |
+| global-cities | `GLOBAL_CITIES_REFRESH_TOKEN` | `GLOBAL_CITIES_CHANNEL_ID` |
+| daily-book | `DAILY_BOOK_REFRESH_TOKEN` | `DAILY_BOOK_CHANNEL_ID` |
+| health-planet | `HEALTH_PLANET_REFRESH_TOKEN` | `HEALTH_PLANET_CHANNEL_ID` |
+
+- 已使用旧通用经济频道 Token 的用户，应在本机重新运行 `shared/bind_youtube_channel.py market-risk` 绑定至新专属 Secret；其他频道使用对应 slug。不得将其他频道 Token 写入该 Secret。
+- AI Ranking 的老专用 `AI_OAUTH`（含客户端与 Token 的 JSON）+ `AI_CHANNEL_ID` 成对保留兼容。只要填写任一 `AI_RANKING_` 新字段，就必须配齐新绑定及共用 OAuth Client；绝不混搭新旧凭据。AI `private` 模式仅保存在加密状态分支，不写公开榜单快照或视频 ID，也不当作公开发布成功。
+- 正常重复运行已确认日期时，`upload_receipt.json` 标记 `delivery_outcome=already_confirmed`，不提交本次新选题、不覆写历史快照或股票 `latest-media`。只有 `newly_uploaded` 的回执会正常提交。若上传成功但后续历史提交失败，可从原始媒体 artifact 下载 `pending_history.json` / `pending_snapshot.json`，由已确认账本生成回执后执行 `history_store.py commit --recover-confirmed`，提供当次全部原始 pending 文件（股票仅 snapshot）；SHA-256 必须与上传当次绑定完全一致。旧账本无 digest 的条目不允许自动恢复，应人工核对原始内容。未知上传结果仍须先在 Studio 对账，不能自动重试。
 
 ---
 

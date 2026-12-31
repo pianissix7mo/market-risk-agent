@@ -15,6 +15,7 @@ topic pools or cooldown ledgers:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -569,6 +570,17 @@ def load_recent_snapshots_safe(
 # Two-stage commit helpers (Stage 1: local staging, Stage 2: receipt-verified commit)
 # ---------------------------------------------------------------------------
 
+def pending_payload_digests(
+    *, history_path: Path | str | None = None, snapshot_path: Path | str | None = None,
+) -> dict[str, str]:
+    """Hash exact Stage-1 files; a regenerated same-date payload is not the original."""
+    digests = {}
+    for name, path in (("history", history_path), ("snapshot", snapshot_path)):
+        if path is not None:
+            digests[name] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return digests
+
+
 def build_upload_receipt(
     *,
     channel: str,
@@ -827,11 +839,32 @@ def commit_after_upload(
     history_file: Path | str | None = None,
     snapshot_file: Path | str | None = None,
     dry_run: bool = False,
+    recover_confirmed: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Stage 2: validate ``upload_receipt.json`` and commit staged history & snapshot."""
     slug = state_sync.validate_channel_slug(channel)
     receipt = validate_upload_receipt(receipt_path, expected_channel=slug)
+    outcome = receipt.get("delivery_outcome")
+    if outcome not in {None, "newly_uploaded", "already_confirmed"}:
+        raise ValueError("Unexpected upload receipt delivery_outcome")
+    if outcome == "already_confirmed" and not recover_confirmed:
+        # This run did not publish its newly selected/rendered content. Do not
+        # let an old confirmed video ID commit a different topic or snapshot.
+        return {
+            "channel": slug, "video_id": receipt["video_id"],
+            "date_toronto": receipt["date_toronto"], "dry_run": dry_run,
+            "delivery_outcome": outcome, "history_committed": False,
+            "snapshot_committed": False, "history_items": [], "snapshot_date": None,
+        }
+    if recover_confirmed and outcome != "already_confirmed":
+        raise ValueError("Recovery requires an already_confirmed receipt from the ledger")
+    if outcome is not None:
+        bound = receipt.get("pending_sha256")
+        if not isinstance(bound, dict):
+            raise ValueError("Receipt has no upload-bound staging digests; cannot recover automatically")
+        if bound != pending_payload_digests(history_path=pending_history_path, snapshot_path=pending_snapshot_path):
+            raise ValueError("Pending files do not match the exact files bound to the confirmed upload")
 
     ref_utc = _utc_now(now)
     history_committed = False
@@ -989,6 +1022,8 @@ def main(argv: list[str] | None = None) -> int:
     commit_p.add_argument("--history-file", default="", help="Optional local history JSON file (offline mode).")
     commit_p.add_argument("--snapshot-file", default="", help="Optional local snapshot JSON file (offline mode).")
     commit_p.add_argument("--dry-run", action="store_true", help="Validate receipt & staged files without writing.")
+    commit_p.add_argument("--recover-confirmed", action="store_true",
+                          help="Explicitly replay the byte-identical staged files for an already confirmed upload.")
 
     args = parser.parse_args(argv)
     if args.command == "commit":
@@ -1001,6 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
             history_file=Path(args.history_file) if args.history_file.strip() else None,
             snapshot_file=Path(args.snapshot_file) if args.snapshot_file.strip() else None,
             dry_run=bool(args.dry_run),
+            recover_confirmed=bool(args.recover_confirmed),
         )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0

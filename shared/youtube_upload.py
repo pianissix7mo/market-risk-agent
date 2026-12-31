@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared import history_store, state_sync
+from shared import history_store, state_sync, youtube_metadata
 
 
 SCOPES = [
@@ -101,10 +101,7 @@ def parse_metadata(path: Path) -> tuple[str, str]:
     if "#shorts" not in description.lower():
         description = f"{description}\n\n#Shorts"
 
-    if len(title) > 100:
-        raise ValueError(f"YouTube title is too long ({len(title)} chars): {title}")
-
-    return title, description
+    return youtube_metadata.normalize(title, description)
 
 
 def find_video(media_dir: Path, pattern: str = "Market Risk Monitor *.mp4") -> Path:
@@ -226,6 +223,7 @@ def upload_video(
     category_id: str = "27",
     tags: list[str] | None = None,
 ) -> str:
+    title, description = youtube_metadata.normalize(title, description)
     request = youtube.videos().insert(
         part="snippet,status",
         body={
@@ -345,7 +343,8 @@ def load_upload_state(channel: str = DEFAULT_CHANNEL) -> tuple[dict, str | None]
     if blob_sha is None and fallback is not None:
         print(
             f"Channel ledger {path} not found yet; loaded legacy {fallback} "
-            "to preserve confirmed upload history."
+            "to preserve confirmed upload history.",
+            file=sys.stderr,
         )
     return _normalize_upload_state(data), blob_sha
 
@@ -444,6 +443,7 @@ def _write_receipt(
     channel: str | None = None,
     channel_key: str | None = None,
     market_date: str | None = None,
+    delivery_outcome: str = "newly_uploaded",
 ) -> dict:
     resolved_channel = (
         channel
@@ -451,15 +451,18 @@ def _write_receipt(
         or entry.get("channel")
         or DEFAULT_CHANNEL
     )
-    resolved_date = (
-        str(entry.get("date_toronto") or "").strip()
-        or history_store.toronto_date_str()
-    )
     resolved_uploaded_at = (
         str(entry.get("uploaded_at") or entry.get("updated_at") or "").strip()
         or datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
+    # Legacy stock receipts may predate date_toronto. Use the original upload
+    # timestamp, not the rerun date, so old confirmed deliveries remain valid.
+    resolved_date = (
+        str(entry.get("date_toronto") or "").strip()
+        or history_store.toronto_date_str(datetime.fromisoformat(resolved_uploaded_at))
+    )
     extra = dict(entry)
+    extra["delivery_outcome"] = delivery_outcome
     if channel_key:
         extra["channel_key"] = channel_key
     receipt = history_store.build_upload_receipt(
@@ -593,17 +596,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(summary, ensure_ascii=False))
         return
 
-    media_dir = Path(args.media_dir)
-    metadata_path = media_dir / "title_description.txt"
-    if not metadata_path.is_file():
-        raise FileNotFoundError(metadata_path)
-
     market_date = _load_market_date(data_path)
-    video_path = find_video(media_dir, pattern=args.video_glob)
-    inspect_short_format(video_path)
-    title, description = parse_metadata(metadata_path)
-    privacy = privacy_status()
-
     state, _state_sha = load_upload_state(channel=channel)
     key, existing = _lookup_existing_upload(state["uploads"], channel, channel_key, market_date)
 
@@ -620,6 +613,7 @@ def main(argv: list[str] | None = None) -> None:
                 channel=channel,
                 channel_key=channel_key,
                 market_date=market_date,
+                delivery_outcome="already_confirmed",
             )
             return
         if status == "pending":
@@ -630,6 +624,23 @@ def main(argv: list[str] | None = None) -> None:
                 "video/state first to avoid a duplicate upload."
             )
 
+    media_dir = Path(args.media_dir)
+    metadata_path = media_dir / "title_description.txt"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(metadata_path)
+    video_path = find_video(media_dir, pattern=args.video_glob)
+    inspect_short_format(video_path)
+    title, description = parse_metadata(metadata_path)
+    privacy = privacy_status()
+    # The digests are persisted in the claim and inherited by confirmation,
+    # so a later workflow run cannot associate a different selection with this video.
+    pending_history = data_path.parent / "pending_history.json"
+    pending_snapshot = data_path.parent / "pending_snapshot.json"
+    pending_sha256 = history_store.pending_payload_digests(
+        history_path=pending_history if pending_history.is_file() else None,
+        snapshot_path=pending_snapshot if pending_snapshot.is_file() else None,
+    )
+
     # Authenticate and verify channel ownership before writing the pending marker
     # so credential or wrong-channel failures fail closed without mutating state.
     youtube = build_youtube_client()
@@ -637,6 +648,7 @@ def main(argv: list[str] | None = None) -> None:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pending = {
         "claim_id": uuid.uuid4().hex,
+        "pending_sha256": pending_sha256,
         "channel": channel_key,
         "state_channel": channel,
         "market_date": market_date,

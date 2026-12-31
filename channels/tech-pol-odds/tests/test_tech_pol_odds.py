@@ -681,6 +681,10 @@ class RenderAndContractTests(unittest.TestCase):
             (media_dir / "Tech Pol Odds 2026-12-30.mp4").write_bytes(b"fake-mp4")
             (media_dir / "title_description.txt").write_text(content, encoding="utf-8")
 
+            # Production stages these files during fetch, before the upload claim.
+            hist, snap = fetch_data.stage_pending_records(payload, root)
+            record.assert_not_called()
+
             yt = mock.Mock()
             yt.channels.return_value.list.return_value.execute.return_value = {
                 "items": [{"id": "UC_TECH_POL_ODDS_12345"}]
@@ -726,8 +730,6 @@ class RenderAndContractTests(unittest.TestCase):
                                         ]
                                     )
 
-            record.assert_not_called()
-            hist, snap = fetch_data.stage_pending_records(payload, root)
             record.assert_not_called()
             with mock.patch.object(fetch_data.history_store.SnapshotStore, "record") as snapshots:
                 fetch_data.history_store.commit_after_upload(
