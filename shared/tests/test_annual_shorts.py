@@ -85,3 +85,27 @@ class Annual(unittest.TestCase):
         entry = api.update_upload_state_entry.call_args.args[1]
         self.assertEqual(entry["status"], "confirmed")
         self.assertNotIn(ROW["question"], str(entry))
+
+    def test_concurrent_local_git_updates(self):
+        import subprocess
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as remote:
+            subprocess.run(["git", "init", "--bare", "-q", remote], check=True)
+
+            def attempt(owner):
+                pending = dict(daily.identifiers(MATH, ROW), claim_id=owner, status="pending")
+                try:
+                    daily.state_sync.update_json_file(
+                        "state/test.json", lambda s: daily.claim(s, "test:" + DAY, pending),
+                        "Test reservation", remote_url=remote, branch="upload-state",
+                        default=lambda: {"uploads": {}}, sleep_min=0, sleep_max=0)
+                except RuntimeError as error:
+                    if "Unresolved upload" not in str(error):
+                        raise
+                    return False
+                return True
+
+            with ThreadPoolExecutor(2) as workers:
+                self.assertEqual(sum(workers.map(attempt, ["one", "two"])), 1)

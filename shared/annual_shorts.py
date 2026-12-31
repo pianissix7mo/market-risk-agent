@@ -110,6 +110,10 @@ def deliver(api, channel, day, row, video, credit):
     state_sync.update_json_file(api.state_file_path(channel), lambda s: claim(s, key, pending),
                                 f"Reserve {channel} {day}", branch=api.UPLOAD_STATE_BRANCH,
                                 default=lambda: {"version": 1, "uploads": {}})
+    if history_store.toronto_date_str() != day:
+        api.delete_upload_state_entry(key, f"Release expired {channel} {day}",
+                                      channel=channel, claim_id=pending["claim_id"])
+        raise RuntimeError("Day changed before upload")
     try:
         video_id = api.upload_video(youtube, video, title, description, "public",
                                     expected_channel_id=verified, tags=["Shorts"])
