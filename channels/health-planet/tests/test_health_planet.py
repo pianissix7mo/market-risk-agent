@@ -626,6 +626,22 @@ class SlotRoutingAndFourApiMockTests(unittest.TestCase):
             self.assertTrue(fetch_data._has_cjk(act["detail"]))
 
 
+class StructuredResearchDesignTests(unittest.TestCase):
+    def test_nonrandomized_cohort_does_not_become_rct_or_age_as_followup(self):
+        text = ("METHODS: Non-randomized prospective cohort of 1,500 participants aged 65 years. "
+                "Participants were followed for 6 months. Randomized trials had previously been suggested.")
+        design, _ = fetch_data._detect_study_design_zh(["Observational Study", "Journal Article"], text)
+        self.assertNotIn("随机对照", design)
+        cues = fetch_data._extract_quantitative_cues(text)
+        self.assertIn("6 个月", cues["duration_zh"])
+        self.assertNotIn("65", cues["duration_zh"])
+        self.assertNotIn("duration_zh", fetch_data._extract_quantitative_cues("Participants aged 65 years."))
+        design, _ = fetch_data._detect_study_design_zh([], "A nonrandomized cohort study of adults.")
+        self.assertNotIn("随机对照", design)
+        design, _ = fetch_data._detect_study_design_zh(["randomized controlled trial"], "Population-based sample")
+        self.assertIn("随机对照", design)
+
+
 class PermanentHistoryDedupTests(unittest.TestCase):
     def test_permanent_history_store_never_prunes_and_prevents_repeats_across_500_days(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

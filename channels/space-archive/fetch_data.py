@@ -400,8 +400,9 @@ def _classify_solar_wind_speed(speed_km_s: float) -> str:
     return "平静缓流"
 
 
-def parse_noaa_kp(payload: Any) -> dict[str, Any]:
-    """Parse NOAA planetary K-index JSON (dict list or header-row matrix), backtracking past nulls."""
+def parse_noaa_kp(payload: Any, *, now: datetime | None = None) -> dict[str, Any]:
+    """Parse NOAA Kp observations, requiring fresh data and a true 24h window."""
+    now_utc = _utc_now(now)
     rows = _sort_rows_chronologically(_normalize_tabular_rows(payload))
     if not rows:
         raise ValueError("NOAA Kp payload contains no data rows")
@@ -411,12 +412,17 @@ def parse_noaa_kp(payload: Any) -> dict[str, Any]:
     backtracked_rows = 0
 
     for row in reversed(rows):
+        time_tag = _clean_text(_lookup_ci(row, ("time_tag", "timestamp", "time")))
+        observed_at = _parse_iso_utc(time_tag)
+        if observed_at is None or observed_at > now_utc:
+            continue
+        if observed_at < now_utc - timedelta(hours=24):
+            continue
         kp_val = _parse_finite_float(_lookup_ci(row, ("kp", "kp_index")))
         if kp_val is None or not (0.0 <= kp_val <= 9.0):
             if latest_entry is None:
                 backtracked_rows += 1
             continue
-        time_tag = _clean_text(_lookup_ci(row, ("time_tag", "timestamp", "time")))
         a_running = _parse_finite_float(_lookup_ci(row, ("a_running",)))
         storm = classify_geomagnetic_storm(kp_val)
         entry = {
@@ -432,9 +438,13 @@ def parse_noaa_kp(payload: Any) -> dict[str, Any]:
         valid_entries.append(entry)
 
     if latest_entry is None:
-        raise ValueError("NOAA Kp payload contains no valid numeric Kp readings")
+        raise ValueError("NOAA Kp payload is stale or contains no valid timestamped readings")
+    # Kp is a three-hour index. Allow one additional interval for reporting
+    # latency; a longer gap cannot be presented as current geomagnetic activity.
+    if now_utc - _parse_iso_utc(latest_entry["time_tag"]) > timedelta(hours=6):
+        raise ValueError("NOAA Kp latest observation is stale (>6h)")
 
-    recent_history = list(reversed(valid_entries[:8]))
+    recent_history = list(reversed(valid_entries))
     storm_info = classify_geomagnetic_storm(latest_entry["kp"])
     peak_24h_kp = max(item["kp"] for item in recent_history)
 
@@ -1910,7 +1920,7 @@ def build_daily_payload(
         solar_weather = {"available": False, "kp": None, "solar_wind": None, "xray_flare": None}
     else:
         try:
-            kp_data = parse_noaa_kp(noaa_kp_raw)
+            kp_data = parse_noaa_kp(noaa_kp_raw, now=now_utc)
             kp_delta = compute_kp_delta(
                 kp_data["kp"],
                 history_ctx["prev_kp"],

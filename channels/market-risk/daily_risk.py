@@ -149,17 +149,17 @@ def is_last_session_of_week(day):
     return nxt.isocalendar()[:2] != day.isocalendar()[:2]
 
 
-def latest_completed_bar_cutoff(now=None):
-    """Latest date whose US cash market session can be complete.
+def _session_close_hour(day):
+    """NYSE regular cash session close, including scheduled 13:00 half-days."""
+    thanksgiving = USThanksgivingDay.dates(pd.Timestamp(day.year, 11, 1), pd.Timestamp(day.year, 11, 30))[0].date()
+    half_day = day in {date(day.year, 7, 3), date(day.year, 12, 24), thanksgiving + timedelta(days=1)}
+    return 13 if is_session(day) and half_day else 16
 
-    Before 16:00 Eastern on a weekday, pre-market/intraday bars for today
-    (notably ^VIX global hours and 24h futures GC=F/HG=F) are incomplete and
-    must be excluded so morning recoveries and delayed runs use the last
-    completed session. After 16:00 Eastern or on weekends, future-dated bars
-    (such as Sunday evening futures printing Monday's date) are also excluded.
-    """
+
+def latest_completed_bar_cutoff(now=None):
+    """Latest completed US cash session, excluding intraday and future bars."""
     dt = market_now(now)
-    if dt.weekday() < 5 and dt.hour < 16:
+    if is_session(dt.date()) and dt.hour < _session_close_hour(dt.date()):
         return session_on_or_before(dt.date() - timedelta(days=1))
     return session_on_or_before(dt.date())
 
@@ -200,24 +200,30 @@ def _closing_quote(ticker, session_day):
     if market_state == "REGULAR":
         return None
 
-    # Early-close days (e.g., Black Friday, Christmas Eve) close at 13:00 ET.
-    if market_state in CLOSED_MARKET_STATES and (at.hour, at.minute) >= (12, 59):
-        return price
-
+    if not is_session(session_day):
+        return None
+    # CLOSED describes the exchange at request time, not when this quote was
+    # recorded. A cached midday quote is not a closing quote on a normal day.
+    scheduled_end = at.replace(hour=_session_close_hour(session_day), minute=0, second=0, microsecond=0)
     regular_end = ((meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("end")
     if isinstance(regular_end, datetime):
         regular_end = regular_end.timestamp()
     if isinstance(regular_end, (int, float)):
         end_dt = datetime.fromtimestamp(regular_end, tz=timezone.utc).astimezone(MARKET_TZ)
-        if end_dt.date() == session_day and at >= end_dt - timedelta(minutes=1):
-            return price
-
-    # Regular closing auctions occasionally carry a 15:59:59 ET timestamp.
-    return price if (at.hour, at.minute) >= (15, 59) else None
+        if end_dt.date() == session_day:
+            # Prefer the source's explicit same-day end, but never shorten the
+            # official cash session because of malformed or intraday metadata.
+            scheduled_end = max(scheduled_end, end_dt)
+    # Closing auctions occasionally carry a 15:59:59/12:59:59 ET timestamp.
+    return price if at >= scheduled_end - timedelta(minutes=1) else None
 
 
 def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", session_day=None):
     """Completed-session closes. With session_day, that session's close must be present."""
+    if session_day is not None and (
+        not is_session(session_day) or session_day > latest_completed_bar_cutoff(now)
+    ):
+        raise RuntimeError(f"{symbol} close for {session_day} is not available yet")
     last_error = None
     attempts = max(1, int(attempts))
     for attempt in range(1, attempts + 1):
@@ -236,6 +242,9 @@ def close_series(symbol, now=None, attempts=3, retry_seconds=2.0, period="5y", s
                 pass
             s.index = idx
             s = filter_completed_bars(s.sort_index(), now=now)
+            if session_day is not None:
+                s = s[s.index.date <= session_day]
+            s = s[s.map(math.isfinite) & (s > 0)]
             if s.empty:
                 raise RuntimeError(f"No completed-session closes returned for {symbol}")
             if session_day and s.index[-1].date() < session_day:

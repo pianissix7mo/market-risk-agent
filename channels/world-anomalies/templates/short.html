@@ -1333,6 +1333,7 @@ function sceneSeismicTop3() {
 }
 
 function sceneEonetAndCta() {
+  const eq = D.earthquakes;
   const eo = D.eonet;
   let eonetBody;
 
@@ -1371,14 +1372,30 @@ function sceneEonetAndCta() {
       </div>`;
     }).join('');
 
+    const quakeRows = (D.earthquakes.magnitude_distribution || []).map((band, idx) => `
+      <div class="eonet-event-row up" style="--d:${(.34+idx*.12).toFixed(2)}s;border-left:5px solid var(--accent)">
+        <div class="eonet-row-top">
+          <span class="chip mono" data-t>USGS · 24h</span>
+        </div>
+        <div class="eonet-title-zh disp" data-t data-fit="760">${esc(band.label)} · ${esc(band.count)} 次</div>
+        <div class="eonet-row-bottom"><span class="eonet-coords mono" data-t>实际地震震级区间统计</span></div>
+      </div>`).join('');
+    // Legacy payloads without total counts still have genuine top-quake data.
+    const depthRows = eq.top_earthquakes.map((q, idx) => `
+      <div class="eonet-event-row up" style="--d:${(.34+idx*.12).toFixed(2)}s">
+        <div class="eonet-row-top"><span class="chip mono" data-t>USGS · TOP ${idx+1}</span></div>
+        <div class="eonet-title-zh disp" data-t data-fit="760">${esc(q.place_zh)} · ${esc(q.mag_label)}</div>
+        <div class="eonet-row-bottom"><span class="eonet-coords mono" data-t>震源深度 ${esc(q.depth_label)}</span></div>
+      </div>`).join('');
+
     eonetBody = `
       <div class="card-head">
         <div class="mod-tag"><span class="mod-idx mono" data-t>02</span><span data-t>全球活跃自然异常实时追踪</span></div>
         <span class="chip mono" data-t>NASA EONET V3 · 共 ${esc(eo.total_tracked)} 项</span>
       </div>
       <div class="s3-bars-grid">${barsHtml}</div>
-      <div class="s3-events-head mono" data-t data-fit="790">${evRows ? 'RECENT TYPICAL ANOMALIES · 最近更新典型异常事件' : '近七天已介绍这些事件，今日仅更新分类统计'}</div>
-      <div class="s3-events-list">${evRows}</div>
+      <div class="s3-events-head mono" data-t data-fit="790">${evRows ? 'RECENT TYPICAL ANOMALIES · 最近更新典型异常事件' : '今日未选出新典型事件 · USGS 24h 补充统计'}</div>
+      <div class="s3-events-list">${evRows || quakeRows || depthRows}</div>
     `;
   } else {
     eonetBody = `

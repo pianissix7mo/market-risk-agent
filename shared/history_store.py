@@ -566,6 +566,75 @@ def load_recent_snapshots_safe(
         return {}
 
 
+def music_privacy() -> str:
+    mode = os.environ.get("YOUTUBE_PRIVACY_STATUS", "public").strip().lower()
+    if mode not in {"public", "private", "unlisted"}:
+        raise ValueError(f"Invalid music publication mode {mode!r}")
+    return mode
+
+
+def _music_name(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip() or "/" in value or "\\" in value:
+        return None
+    return value
+
+
+def last_published_music_track(
+    channel: str, market_date: str, *, privacy: str = "public",
+    snapshots: dict[str, Any] | None = None,
+) -> str | None:
+    """Find the latest earlier, same-mode, receipt-bound track.
+
+    Remote snapshots are public-only. A private caller can supply its own
+    trusted separate snapshot data; never read the public state as private
+    history. Missing/legacy entries without recorded track are ignored.
+    """
+    slug = state_sync.validate_channel_slug(channel)
+    day = _parse_iso_date(market_date)
+    if day is None:
+        raise ValueError("Invalid music snapshot market_date")
+    if snapshots is None:
+        if privacy != "public":
+            return None
+        snapshots = load_recent_snapshots_safe(slug)
+    for key, record in sorted(snapshots.items(), reverse=True):
+        prior = _parse_iso_date(key)
+        if prior is None or prior >= day or not isinstance(record, dict) or not record.get("video_id"):
+            continue
+        payload = record.get("data")
+        if not isinstance(payload, dict) or payload.get("music_privacy") != privacy:
+            continue
+        track = _music_name(payload.get("music_track"))
+        if track:
+            return track
+    return None
+
+
+def stage_rendered_music(
+    path: Path | str, *, channel: str, market_date: str,
+    music_track: str, privacy: str = "public",
+) -> None:
+    """Bind actual encoder-selected BGM to the pending snapshot, before upload.
+
+    Demo/no-history renders may have no pending snapshot; never create one in
+    that case. Never mutate remote data from the renderer.
+    """
+    dest = Path(path)
+    if not dest.is_file():
+        return
+    payload = json.loads(dest.read_text(encoding="utf-8"))
+    if payload.get("channel") != state_sync.validate_channel_slug(channel) or payload.get("market_date") != market_date:
+        raise ValueError("Rendered music does not match the pending snapshot channel/date")
+    snapshot = payload.get("snapshot")
+    track = _music_name(music_track)
+    if not isinstance(snapshot, dict) or track is None or privacy not in {"public", "private", "unlisted"}:
+        raise ValueError("Invalid rendered music snapshot binding")
+    snapshot.update(music_track=track, music_privacy=privacy)
+    tmp = dest.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(dest)
+
+
 # ---------------------------------------------------------------------------
 # Two-stage commit helpers (Stage 1: local staging, Stage 2: receipt-verified commit)
 # ---------------------------------------------------------------------------
@@ -912,6 +981,21 @@ def commit_after_upload(
         raise FileNotFoundError(pending_snapshot_path)
     if pending_snapshot is not None and not isinstance(pending_snapshot.get("snapshot"), dict):
         raise ValueError("Invalid staged snapshot")
+    # Public upload-state is never the destination for private/unlisted test
+    # uploads. Keep the upload ledger receipt for dedup, but not topic or BGM state.
+    privacy = receipt.get("privacy") or receipt.get("mode")
+    if privacy in {"private", "unlisted"}:
+        return {
+            "channel": slug, "video_id": receipt["video_id"],
+            "date_toronto": receipt["date_toronto"], "dry_run": dry_run,
+            "delivery_outcome": outcome, "history_committed": False,
+            "snapshot_committed": False, "history_items": [], "snapshot_date": None,
+        }
+    if pending_snapshot is not None and "music_track" in pending_snapshot["snapshot"]:
+        snap = pending_snapshot["snapshot"]
+        if (outcome not in {"newly_uploaded", "already_confirmed"} or privacy != "public"
+                or snap.get("music_privacy") != privacy or _music_name(snap["music_track"]) is None):
+            raise ValueError("Rendered music requires a matching public upload-bound receipt")
     if pending_history is not None and not isinstance(pending_history.get("item_ids"), list):
         raise ValueError("Invalid staged history")
     if dry_run:

@@ -112,7 +112,7 @@ channels/
   - 周一至周五派发 `daily-risk.yml`（美股休市日由账本自动跳过），周六、周日自动跳过；
   - 每天派发 `ai-ranking.yml`、`tech-pol-odds.yml`、`anime-atlas.yml`、`space-archive.yml`、`world-anomalies.yml`、`global-cities.yml` 与 `daily-book.yml`；
   - 仅在 America/Toronto **周一(1)、周三(3)、周五(5)、周日(7)** 派发 `health-planet.yml`，周二/四/六自动跳过；
-  - 各频道独立运行、互不影响；每个派发之间自动错峰 10 秒以平滑 `upload-state` 并发写入。
+  - 各频道独立运行、互不影响；每个派发之间自动错峰 50 秒以平滑 `upload-state` 并发写入。
 - **可选补跑**：如需为美股保留次日早间补跑，可在外部定时服务单独加一条周二至周六 `07:43 America/Toronto` 触发 `.github/workflows/daily-risk-morning-recovery.yml`（**禁止重命名** `daily-risk.yml` 与 `daily-risk-morning-recovery.yml`）。
 
 ---

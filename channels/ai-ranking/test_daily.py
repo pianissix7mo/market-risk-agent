@@ -123,6 +123,32 @@ class Tests(unittest.TestCase):
         self.assertFalse(os.path.exists('out/pending_snapshot.json'))
 
     @patch('daily.fetch',return_value=(M,fixture()))
+    @patch('daily.render',return_value={'title':'test','music_track':'first.mp3'})
+    @patch('daily.authorize',return_value='fake-token')
+    @patch('daily.upload',return_value='first-video')
+    @patch('daily.history_store.last_published_music_track',return_value='public-last.mp3')
+    def test_last_music_only_from_matched_privacy_and_confirmed_upload(self,last,upload,authorize,render,fetch):
+        store=Mock(data={})
+        self.assertEqual(daily.run(D,store,'private'),'Completed private')
+        last.assert_not_called()
+        self.assertIsNone(render.call_args.kwargs['last_track'])
+        render.return_value={'title':'test','music_track':'second.mp3'}
+        upload.return_value='second-video'
+        self.assertEqual(daily.run(D+timedelta(days=1),store,'private'),'Completed private')
+        self.assertEqual(render.call_args.kwargs['last_track'],'first.mp3')
+        render.return_value={'title':'test','music_track':'public.mp3'}
+        self.assertEqual(daily.run(D+timedelta(days=2),store,'public'),'Completed public')
+        self.assertEqual(render.call_args.kwargs['last_track'],'public-last.mp3')
+        with open('out/pending_snapshot.json') as f:
+            snap=json.load(f)['snapshot']
+        self.assertEqual(snap['music_track'],'public.mp3')
+        self.assertEqual(snap['music_privacy'],'public')
+        receipt = daily.history_store.validate_upload_receipt(
+            'out/upload_receipt.json', expected_channel='ai-ranking')
+        self.assertEqual(receipt['pending_sha256'], daily.history_store.pending_payload_digests(snapshot_path='out/pending_snapshot.json'))
+        self.assertEqual(store.data['last_private_music']['track'],'second.mp3')
+
+    @patch('daily.fetch',return_value=(M,fixture()))
     @patch('daily.render',return_value={'title':'test'})
     @patch('daily.authorize',return_value='test')
     @patch('daily.upload',return_value='mock-id')
@@ -150,6 +176,19 @@ class Tests(unittest.TestCase):
         render.assert_not_called()
 
 class SoundtrackTests(unittest.TestCase):
+    def test_upload_omits_internal_music_field_from_youtube_snippet(self):
+        from pathlib import Path
+        Path('out').mkdir()
+        Path('out/short.mp4').write_bytes(b'fixture-video')
+        cid = 'UC' + 'a' * 22
+        with patch('delivery.expected_channel_id', return_value=cid), patch(
+            'delivery.api', return_value={'id':'fixture-id','snippet':{'channelId':cid},'status':{'privacyStatus':'public'}}
+        ) as api:
+            self.assertEqual(delivery.upload('fake-token', {'title':'AI board','music_track':'two.mp3'}, 'public'), 'fixture-id')
+        multipart = api.call_args.args[2]
+        self.assertNotIn(b'music_track', multipart)
+        self.assertIn(b'AI board', multipart)
+
     def test_finished_audio_gate(self):
         import render
         video=dict(codec_type='video',pix_fmt='yuv420p',color_space='bt709',

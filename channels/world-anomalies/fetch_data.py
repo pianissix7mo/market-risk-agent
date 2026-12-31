@@ -534,6 +534,15 @@ def parse_usgs_earthquakes(
         raise ValueError("USGS GeoJSON payload is missing 'features' list")
 
     now_utc = _utc_now(now)
+    if not features:
+        raise ValueError("USGS GeoJSON payload contains no valid earthquake features")
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    feed_generated_dt = _parse_epoch_ms_utc(metadata.get("generated"))
+    # The all-day feed updates every minute. Permit temporary upstream delays,
+    # but fail closed instead of broadcasting stale data as today's events.
+    if (feed_generated_dt is None or not
+            now_utc - timedelta(hours=1) <= feed_generated_dt <= now_utc + timedelta(minutes=5)):
+        raise ValueError("USGS feed missing valid generated timestamp or stale")
     valid_quakes: list[dict[str, Any]] = []
 
     for idx, feat in enumerate(features):
@@ -573,20 +582,17 @@ def parse_usgs_earthquakes(
 
         time_ms = _parse_finite_float(props.get("time"))
         event_dt = _parse_epoch_ms_utc(time_ms)
-        if event_dt is not None:
-            time_utc = event_dt.isoformat(timespec="seconds")
-            delta_min = max(0, int((now_utc - event_dt).total_seconds() // 60))
-            if delta_min < 60:
-                age_label = f"{max(1, delta_min)}m前"
-            elif delta_min < 24 * 60:
-                age_label = f"{delta_min // 60}h前"
-            else:
-                age_label = event_dt.strftime("%m/%d UTC")
-            time_short = event_dt.strftime("%H:%M UTC")
+        if event_dt is None or not now_utc - timedelta(hours=24) <= event_dt <= now_utc:
+            continue
+        time_utc = event_dt.isoformat(timespec="seconds")
+        delta_min = max(0, int((now_utc - event_dt).total_seconds() // 60))
+        if delta_min < 60:
+            age_label = f"{max(1, delta_min)}m前"
+        elif delta_min < 24 * 60:
+            age_label = f"{delta_min // 60}h前"
         else:
-            time_utc = ""
-            age_label = "24h内"
-            time_short = "24h内"
+            age_label = event_dt.strftime("%m/%d UTC")
+        time_short = event_dt.strftime("%H:%M UTC")
 
         place_raw = _clean_text(props.get("place")) or "Unknown seismic zone"
         quake_id = _clean_text(feat.get("id")) or f"usgs-{idx}"
@@ -654,9 +660,6 @@ def parse_usgs_earthquakes(
         len(m45_quakes),
         tsunami_count=tsunami_count,
     )
-
-    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-    feed_generated_dt = _parse_epoch_ms_utc(metadata.get("generated"))
 
     return {
         "available": True,

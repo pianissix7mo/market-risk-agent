@@ -177,16 +177,29 @@ class NoaaParsingAndBacktrackTests(unittest.TestCase):
             fetch_data.classify_geomagnetic_storm(-1.0)
 
     def test_parse_noaa_kp_supports_dict_and_matrix_and_backtracks_nulls(self) -> None:
-        parsed_dict = fetch_data.parse_noaa_kp(_sample_kp_dict_rows())
+        parsed_dict = fetch_data.parse_noaa_kp(_sample_kp_dict_rows(), now=FIXED_NOW)
         self.assertEqual(parsed_dict["kp"], 5.33)
         self.assertEqual(parsed_dict["storm_label"], "G1 弱")
         self.assertEqual(parsed_dict["backtracked_rows"], 1)
         self.assertEqual(len(parsed_dict["recent_kp"]), 3)
 
-        parsed_matrix = fetch_data.parse_noaa_kp(_sample_kp_matrix_rows())
+        parsed_matrix = fetch_data.parse_noaa_kp(_sample_kp_matrix_rows(), now=FIXED_NOW)
         self.assertEqual(parsed_matrix["kp"], 6.33)
         self.assertEqual(parsed_matrix["storm_label"], "G2 中")
         self.assertEqual(parsed_matrix["backtracked_rows"], 1)
+
+    def test_kp_stale_rejected_and_peak_is_true_24h(self):
+        rows = [{"time_tag": (FIXED_NOW - timedelta(days=10)).isoformat(), "Kp": 9.0}]
+        with self.assertRaisesRegex(ValueError, "stale"):
+            fetch_data.parse_noaa_kp(rows, now=FIXED_NOW)
+        # Eight latest valid observations can span more than a day when rows are absent;
+        # exclude both old and future entries regardless of row count.
+        rows.extend(_sample_kp_dict_rows())
+        rows.append({"time_tag": (FIXED_NOW + timedelta(hours=3)).isoformat(), "Kp": 8.0})
+        result = fetch_data.parse_noaa_kp(rows, now=FIXED_NOW)
+        self.assertEqual(result["kp"], 5.33)
+        self.assertEqual(result["peak_24h_kp"], 5.33)
+        self.assertEqual(len(result["recent_kp"]), 3)
 
     def test_solar_wind_backtracks_past_multiple_trailing_null_rows(self) -> None:
         parsed = fetch_data.parse_solar_wind_plasma(_sample_solar_wind_matrix_with_trailing_nulls())

@@ -304,9 +304,32 @@ class UsgsEarthquakeParsingTests(unittest.TestCase):
         warn_by_tsunami = fetch_data.classify_seismic_activity(6.1, 5, tsunami_count=1)
         self.assertEqual(warn_by_tsunami["activity_level"], "强震预警")
 
+    def test_stale_usgs_feed_rejected_and_outside_window_filtered(self):
+        raw = _sample_usgs_geojson()
+        raw["metadata"]["generated"] = _ms(240)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            fetch_data.parse_usgs_earthquakes(raw, now=FIXED_NOW)
+        raw = _sample_usgs_geojson()
+        import copy
+        old = copy.deepcopy(raw["features"][-1])
+        old["id"] = "old"
+        old["properties"].update(mag=9.9, time=_ms(25), type="earthquake")
+        future = copy.deepcopy(old)
+        future["id"] = "future"
+        future["properties"]["time"] = _ms(-1)
+        unknown = copy.deepcopy(old)
+        unknown["id"] = "unknown"
+        unknown["properties"].pop("time")
+        raw["features"].extend([old, future, unknown])
+        actual = fetch_data.parse_usgs_earthquakes(raw, now=FIXED_NOW)
+        baseline = fetch_data.parse_usgs_earthquakes(_sample_usgs_geojson(), now=FIXED_NOW)
+        self.assertEqual(actual["total_all_magnitudes"], baseline["total_all_magnitudes"])
+        self.assertEqual(actual["max_mag"], baseline["max_mag"])
+
     def test_parse_usgs_backfills_top3_when_fewer_than_three_m45_and_rejects_empty(self) -> None:
         quiet_feed = {
             "type": "FeatureCollection",
+            "metadata": {"generated": _ms(0.05)},
             "features": [
                 {
                     "type": "Feature",
@@ -526,6 +549,18 @@ class RendererMetadataAndContractTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             cards = generate_short.render(degraded_eonet, Path(tmp))
+            generate_short.validate_cards(cards)
+
+    def test_all_cooled_events_show_real_magnitude_distribution(self):
+        payload = self._demo_payload()
+        payload["eonet"]["featured_events"] = []
+        model = generate_short.view_model(payload)
+        self.assertTrue(model["eonet"]["available"])
+        bands = model["earthquakes"]["magnitude_distribution"]
+        self.assertEqual(sum(b["count"] for b in bands), payload["earthquakes"]["total_all_magnitudes"])
+        self.assertEqual(bands[-1]["count"], payload["earthquakes"]["m6_count"])
+        with tempfile.TemporaryDirectory() as tmp:
+            cards = generate_short.render(payload, Path(tmp))
             generate_short.validate_cards(cards)
 
     def test_title_description_roundtrips_with_youtube_upload_and_truncates_safely(self) -> None:

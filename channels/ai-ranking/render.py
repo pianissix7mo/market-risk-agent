@@ -587,7 +587,6 @@ def render(*args, music_file=None, last_track=None, snapshots=None, style=None):
     OUT.mkdir(exist_ok=True)
     design=Design(*args, snapshots=snapshots, style=style)
     meta=design.metadata()
-    (OUT/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2))
     orbit_src=str(Path(__file__).resolve().parent/'orbit.cpp')
     orbit_bin=str(OUT/'orbit')
     sp.run(['g++','-O3','-std=c++17',orbit_src,'-o',orbit_bin],check=True)
@@ -615,4 +614,6 @@ def render(*args, music_file=None, last_track=None, snapshots=None, style=None):
         enc.stdin.close()
         if enc.wait() or scene.wait():raise RuntimeError('video export failed')
     validate_media(f)
+    meta['music_track']=selected_music.name
+    (OUT/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2))
     return meta
