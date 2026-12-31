@@ -169,6 +169,57 @@ def _mp4_box(box_type: bytes, payload: bytes) -> bytes:
 
 
 class DailyRiskTests(unittest.TestCase):
+    def test_strict_vix_cutoff_retries_for_real_close_not_cash_close(self):
+        day = date(2026, 12, 22)
+        clock = datetime(2026, 12, 22, 17, 15, tzinfo=ET)
+        ticker = mock.Mock()
+        old = pd.DataFrame({"Close": [17.25]}, index=pd.to_datetime(["2026-12-21"]))
+        updated = pd.DataFrame({"Close": [17.25, 18.75]}, index=pd.to_datetime(["2026-12-21", "2026-12-22"]))
+        ticker.history.side_effect = [old, updated]
+        ticker.get_history_metadata.return_value = {
+            "regularMarketTime": clock.replace(hour=16, minute=0).timestamp(),
+            "regularMarketPrice": 99.0, "marketState": "CLOSED",
+        }
+        with mock.patch.object(daily_risk.yf, "Ticker", return_value=ticker), mock.patch.object(daily_risk.time, "sleep") as pause:
+            result = daily_risk._fetch_vol_entry("^VIX", "VIX", "US", [], now=clock, session_day=day)
+            self.assertEqual((result["date"], result["value"]), (day.isoformat(), 18.75))
+            pause.assert_called_once()
+            ticker.history.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "not available yet"):
+                daily_risk.close_series("^VIX", now=clock.replace(hour=16, minute=5), session_day=day, attempts=1)
+            ticker.history.assert_not_called()
+        for stamp, state, expected in [(clock.replace(hour=16), "CLOSED", 99.0),
+                                       (clock.replace(hour=16), "REGULAR", None),
+                                       (clock.replace(hour=16, minute=14), "CLOSED", None),
+                                       (clock.replace(hour=18), "CLOSED", None)]:
+            ticker.get_history_metadata.return_value.update(regularMarketTime=stamp.timestamp(), marketState=state)
+            self.assertEqual(daily_risk._closing_quote(ticker, day, vix=True, now=clock), expected)
+
+    def test_recovery_dates_are_source_specific_and_not_later_than_run(self):
+        market = "2026-11-30"
+        now = datetime(2026, 12, 1, 7, 43, tzinfo=ET)
+        def gate(d):
+            return daily_risk.validate_publish_quality(market, d["volatility"], d["macro"], d["valuation"], d["trend"], now=now)
+        d = _sample_payload(market_date=market, qqq_date="2026-12-01")
+        for key in ("fear_greed", "aaii_sentiment"):
+            d["macro"][key]["date"] = "2026-12-01"
+        for key in ("Fear & Greed", "AAII", "QQQ Forward PE"):
+            self.assertEqual(gate(d)["source_age_days_vs_market_date"][key], -1)
+        d["volatility"]["vxn"]["date"] = "2026-12-01"
+        with self.assertRaisesRegex(RuntimeError, "VXN"): gate(d)
+        d["volatility"]["vxn"]["date"] = market
+        d["macro"]["fear_greed"]["date"] = "2026-12-02"
+        self.assertNotIn("Fear & Greed", gate(d)["source_age_days_vs_market_date"])
+        d["valuation"]["nasdaq100"]["forward_pe_date"] = "2026-12-02"
+        with self.assertRaisesRegex(RuntimeError, "Forward PE"): gate(d)
+
+    def test_cnn_requires_a_real_publication_timestamp(self):
+        for stamp in (None, "invalid"):
+            resp = mock.Mock()
+            resp.json.return_value = {"fear_and_greed": {"score": 24.0, "timestamp": stamp}}
+            with mock.patch.object(daily_risk, "get", return_value=resp), self.assertRaisesRegex(ValueError, "source timestamp"):
+                daily_risk.fetch_fear_greed()
+
     def test_stale_vix_stops_before_delivery(self):
         with (
             mock.patch.object(daily_risk, "latest_completed_bar_cutoff", return_value=date(2026, 12, 30)),

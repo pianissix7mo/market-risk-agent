@@ -783,8 +783,14 @@ def extract_cooled_eonet_ids(
         return set()
     normalized = history_store._normalize_history(history_data, CHANNEL_SLUG)
     history_store.prune_entries(normalized, ttl_days=ttl_days, now=now)
+    today = history_store.toronto_date_str(now)
     cooled: set[str] = set()
     for raw_key, entry in normalized["entries"].items():
+        # Regenerating a published day should not hide its own featured events.
+        # Compare the report date, not recorded_at (late recovery can write tomorrow).
+        meta = entry.get("meta") if isinstance(entry, dict) else None
+        if isinstance(meta, dict) and meta.get("market_date") == today:
+            continue
         key = str(raw_key).strip()
         if not key:
             continue

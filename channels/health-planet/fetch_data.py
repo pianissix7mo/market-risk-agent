@@ -184,6 +184,13 @@ SLOT_METADATA: dict[str, dict[str, str]] = {
 }
 
 # Fail-closed medical compliance banned terms (absolute cure / anti-medical-advice claims)
+# Match standalone, reviewed fields only. Never strip a clause out of longer copy.
+EXACT_SAFETY_PHRASES = {
+    "食物不能替代药物治疗": {"替代药物"},
+    "切勿自行停药": {"停药", "自行停药"},
+    "do not stop taking your medication": {"stop taking your medication"},
+}
+
 BANNED_MEDICAL_TERMS: tuple[str, ...] = (
     "根治",
     "包治百病",
@@ -1815,8 +1822,9 @@ def find_banned_medical_terms(
     hits: list[tuple[str, str]] = []
     if isinstance(obj, str):
         lowered = obj.lower()
+        exempt = EXACT_SAFETY_PHRASES.get(lowered.strip().rstrip("。."), ())
         for term in banned_terms:
-            if term.lower() in lowered:
+            if term not in exempt and term.lower() in lowered:
                 hits.append((_path, term))
     elif isinstance(obj, dict):
         for k, v in obj.items():
@@ -2997,7 +3005,11 @@ def build_wednesday_usda_payload(
         "benchmark_label_zh": "营养摄入参考",
         "benchmark_value_label": str(topic["nutrient_name_zh"]),
         "benchmark_sub_zh": str(topic["reference_note_zh"]),
-        "takeaway_zh": str(topic["takeaway_zh"]),
+        "takeaway_zh": (
+            f"按{per_label}比较{topic['nutrient_name_zh']}，"
+            f"本期五种食物中，{lead['label_zh']}{'最高' if reverse else '最低'}"
+            f"（{lead['value_label']}），其次是{runner_up['label_zh']}（{runner_up['value_label']}）。"
+        ),
         "cta_question_zh": f"这份「{topic['category_zh']}」里，你最常吃哪一种？",
         "source_name": "USDA FDC",
         "source_ref": f"USDA FDC ({dataset_label}) · IDs:{all_fdc_ref}",

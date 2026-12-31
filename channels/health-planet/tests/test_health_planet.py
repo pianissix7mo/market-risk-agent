@@ -1137,6 +1137,12 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
         self.assertEqual(dispatched_by_dow[6], [])
         self.assertEqual(dispatched_by_dow[7], ["health-planet.yml"])
 
+    def test_only_exact_safety_advisories_pass_the_banned_terms_check(self):
+        for text in ("切勿自行停药。", "食物不能替代药物治疗。", "Do not stop taking your medication."):
+            self.assertFalse(fetch_data.find_banned_medical_terms(text))
+        for text in ("可以自行停药。", "切勿自行停药。但是这款茶可替代药物。", "Do not stop taking your medication unless you take our tea."):
+            self.assertTrue(fetch_data.find_banned_medical_terms(text))
+
     def test_pr3_who_microstate_filter_usda_food_cooldown_and_three_styles(self) -> None:
         # 1. WHO population threshold excludes microstates (e.g. MCO, NRU, SMR, COK) from dominating Top 5
         rows_with_microstates = list(_mock_who_rows("WHOSIS_000001", year=2023))
@@ -1190,6 +1196,11 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
             usda_api_key="",
         )
         second_top5 = [x["fdc_id"] for x in cooled_payload["ranking_items"]]
+        takeaway = cooled_payload["takeaway_zh"]
+        self.assertIn(cooled_payload["ranking_items"][0]["label_zh"], takeaway)
+        self.assertIn(cooled_payload["ranking_items"][1]["value_label"], takeaway)
+        self.assertNotIn(base_payload["ranking_items"][0]["label_zh"], takeaway)
+
         self.assertNotIn(first_top5[0], second_top5)
         self.assertNotIn(first_top5[1], second_top5)
         self.assertEqual(set(cooled_payload["usda_meta"]["cooldown_excluded_fdc_ids"]), set(first_top5[:2]))
