@@ -678,6 +678,7 @@
     "finance:2026-12-30": {
       "channel": "finance",
       "claim_id": "c8f1ea38b49c4dd08f49521334d370f8",
+      "date_toronto": "2026-12-30",
       "market_date": "2026-12-30",
       "pending_sha256": {
         "snapshot": "9a17fe14eaa633d6228e6e0a37591284ca08df2efd8b24268d74ea477482b7c2"
@@ -691,10 +692,11 @@
         "risk": "中"
       },
       "state_channel": "market-risk",
-      "status": "pending",
+      "status": "confirmed",
       "title": "10年美债 5.06%，比过去3年96%的日子都高｜美股风险中、机会中｜12月30日 #Shorts",
-      "updated_at": "2026-12-31T00:52:16+00:00",
-      "video_id": null
+      "updated_at": "2026-12-31T00:52:20+00:00",
+      "uploaded_at": "2026-12-31T00:52:20+00:00",
+      "video_id": "nUVR0dM9rOo"
     }
   },
   "version": 1
