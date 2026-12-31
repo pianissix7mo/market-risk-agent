@@ -1,0 +1,75 @@
+{
+  "channel": "anime-atlas",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "board_title": "5 Underrated Airing Gems",
+        "lead_anime_id": 186837,
+        "market_date": "2026-12-30",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "slot": "wed",
+        "snapshot_ranks": {
+          "129963": 5,
+          "137653": 2,
+          "137683": 4,
+          "166219": 3,
+          "186837": 1
+        },
+        "top5": [
+          {
+            "average_score": 83,
+            "delta_label": "NEW",
+            "id": 186837,
+            "popularity": 3046,
+            "rank": 1,
+            "title": "Tian Guan Ci Fu Duanpian",
+            "trending": 1
+          },
+          {
+            "average_score": 83,
+            "delta_label": "NEW",
+            "id": 137653,
+            "popularity": 7208,
+            "rank": 2,
+            "title": "Renegade Immortal",
+            "trending": 2
+          },
+          {
+            "average_score": 82,
+            "delta_label": "NEW",
+            "id": 166219,
+            "popularity": 2134,
+            "rank": 3,
+            "title": "Tunshi Xingkong 4",
+            "trending": 5
+          },
+          {
+            "average_score": 78,
+            "delta_label": "NEW",
+            "id": 137683,
+            "popularity": 3244,
+            "rank": 4,
+            "title": "Soul Land 2: The Peerless Tang Clan",
+            "trending": 1
+          },
+          {
+            "average_score": 78,
+            "delta_label": "NEW",
+            "id": 129963,
+            "popularity": 5738,
+            "rank": 5,
+            "title": "HOLOLIVE ALTERNATIVE Teaser PVs",
+            "trending": 0
+          }
+        ]
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:54:46+00:00",
+      "video_id": "ChwLiTOZkAw"
+    }
+  },
+  "updated_at": "2026-12-31T00:54:46+00:00",
+  "version": 1
+}
