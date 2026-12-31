@@ -307,7 +307,7 @@ def _is_definitive_pre_upload_rejection(exc: BaseException) -> bool:
     except (ValueError, TypeError):
         pass
 
-    return not reasons or bool(reasons & DEFINITIVE_403_REASONS)
+    return bool(reasons) and reasons <= DEFINITIVE_403_REASONS
 
 
 def _normalize_upload_state(data: Any) -> dict:

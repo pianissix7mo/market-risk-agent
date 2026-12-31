@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_if_delivered:
-        description: "Skip if a Market Risk Short already succeeded for the current trading session"
+        description: "Skip if a Market Risk Short is confirmed for the latest completed trading session"
         type: boolean
         required: false
         default: false
@@ -21,14 +21,33 @@ concurrency:
 jobs:
   preflight-dedup:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    permissions:
+      contents: read
+    timeout-minutes: 10
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
     steps:
-      - name: Check whether current trading session was already delivered
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || inputs.skip_if_delivered == true
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'schedule' || inputs.skip_if_delivered == true
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: channels/market-risk/requirements.lock
+      - name: Install pinned dependencies
+        if: github.event_name == 'schedule' || inputs.skip_if_delivered == true
+        run: python -m pip install -r channels/market-risk/requirements.lock
+      - name: Check upload ledger for latest completed trading session
         id: check
         env:
-          GH_TOKEN: ${{ github.token }}
+          UPLOAD_STATE_BRANCH: upload-state
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           SKIP_IF_DELIVERED: ${{ inputs.skip_if_delivered }}
         shell: bash
@@ -39,54 +58,7 @@ jobs:
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          cutoff="$(python3 - <<'PY'
-          from datetime import datetime, timedelta, timezone
-          from zoneinfo import ZoneInfo
-
-          tz = ZoneInfo("America/Toronto")
-          now = datetime.now(tz)
-          dow = now.isoweekday()
-          if dow <= 5 and now.hour >= 16:
-              session_day = now.date()
-          elif dow == 6:
-              session_day = now.date() - timedelta(days=1)
-          elif dow == 7:
-              session_day = now.date() - timedelta(days=2)
-          elif dow == 1:
-              session_day = now.date() - timedelta(days=3)
-          else:
-              session_day = now.date() - timedelta(days=1)
-          cutoff_local = datetime(session_day.year, session_day.month, session_day.day, 15, 55, tzinfo=tz)
-          print(cutoff_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-          PY
-          )"
-          echo "Checking completed generate-short runs created since $cutoff"
-
-          candidate_ids="$(
-            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-risk.yml/runs?status=success&per_page=30" \
-              --jq ".workflow_runs[] | select(.id != ${GITHUB_RUN_ID} and .created_at >= \"$cutoff\") | .id"
-          )"
-
-          delivered_run=""
-          for run_id in $candidate_ids; do
-            conclusion="$(
-              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
-                --jq '.jobs[] | select(.name == "generate-short") | .conclusion' 2>/dev/null || true
-            )"
-            if [ "$conclusion" = "success" ]; then
-              delivered_run="$run_id"
-              break
-            fi
-          done
-
-          if [ -n "$delivered_run" ]; then
-            echo "Market Risk Short already delivered for this trading session (run ${delivered_run}). Skipping duplicate."
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "No successful delivery yet for this trading session. Proceeding."
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-          fi
+          python -u channels/market-risk/check_delivery.py >> "$GITHUB_OUTPUT"
 
   generate-short:
     needs: preflight-dedup
@@ -223,15 +195,6 @@ jobs:
             --output-dir channels/market-risk/output/media
           test -s channels/market-risk/output/media/title_description.txt
 
-      - name: Upload failure debug artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: market-risk-failure-debug-${{ github.run_id }}
-          path: channels/market-risk/output/**
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload latest media artifact
         if: steps.upload-check.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
@@ -321,3 +284,19 @@ jobs:
           git add README.md latest_data.json upload_receipt.json media
           git commit -m "Publish latest 16-second Market Risk Monitor"
           git push --force origin HEAD:latest-media
+
+      - name: Upload failure debug artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-risk-failure-debug-${{ github.run_id }}
+          # Only known publication outputs, never the workspace, env or git config.
+          path: |
+            channels/market-risk/output/media/*.png
+            channels/market-risk/output/media/*.mp4
+            channels/market-risk/output/media/title_description.txt
+            channels/market-risk/output/pending_*.json
+            channels/market-risk/output/upload_receipt.json
+            upload_receipt.json
+          if-no-files-found: ignore
+          retention-days: 7

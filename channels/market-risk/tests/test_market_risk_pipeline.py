@@ -952,6 +952,19 @@ class YouTubeUploadTests(unittest.TestCase):
         self.assertEqual(len(states_timeout), 1)
         self.assertEqual(states_timeout[0]["uploads"]["finance:2026-11-30"]["status"], "pending")
 
+    def test_ambiguous_403_never_releases_pending(self) -> None:
+        for content in (
+            b"{}",
+            b"<html>Forbidden</html>",
+            b'{"error":{"errors":[{"reason":"unknown"}]}}',
+            b'{"error":{"errors":[{"reason":"quotaExceeded"},{"reason":"unknown"}]}}',
+        ):
+            with self.subTest(content=content):
+                err = HttpError(mock.Mock(status=403, reason="Forbidden"), content)
+                states = self._run_main_with_upload_error(err)
+                self.assertEqual(len(states), 1)
+                self.assertEqual(states[0]["uploads"]["finance:2026-11-30"]["status"], "pending")
+
 
 if __name__ == "__main__":
     unittest.main()
