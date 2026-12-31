@@ -73,8 +73,8 @@ class Tests(unittest.TestCase):
             upload.side_effect=delivery.HTTPError('url',code,'rejected',{},None)
             with self.assertRaises(delivery.HTTPError): daily.run(D,store,'public')
             self.assertEqual(upload.call_args.args[1]['title'],'榜'+'单'*99)
-            self.assertEqual('pending' in store.data,code==500)
-            self.assertEqual(store.save.call_count,1 if code==500 else 2)
+            self.assertEqual('pending' in store.data,code in (403,500))
+            self.assertEqual(store.save.call_count,1 if code in (403,500) else 2)
             self.assertNotIn('sent',store.data)
         render.return_value={'title':'< >'}
         store=Mock(data={})
