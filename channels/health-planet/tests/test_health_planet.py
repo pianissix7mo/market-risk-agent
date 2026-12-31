@@ -1067,7 +1067,18 @@ class RenderAudioMetadataAndWorkflowContractTests(unittest.TestCase):
         self.assertIn("environment: health-planet", hp_wf)
         self.assertIn("group: health-planet-short", hp_wf)
         self.assertIn("USDA_FDC_API_KEY", hp_wf)
-        self.assertIn("LLM_API_KEY", hp_wf)
+        for name in ("LLM_API_KEY", "OPENAI_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+            self.assertNotIn(name + ":", hp_wf)
+        self.assertIn('DISABLE_LLM: "true"', hp_wf)
+        self.assertIn('DISABLE_LLM_SUMMARIES: "true"', hp_wf)
+        # Even an accidentally inherited key cannot enable paid localization.
+        with mock.patch.dict(os.environ, {**CLEAN_LLM_ENV, "LLM_API_KEY": "test-only",
+                "OPENAI_API_KEY": "test-only", "DISABLE_LLM": "true",
+                "DISABLE_LLM_SUMMARIES": "true"}, clear=True):
+            with mock.patch.object(fetch_data.http_utils, "post_json") as post:
+                self.assertIsNone(fetch_data._resolve_llm_config())
+                self.assertIsNone(fetch_data._call_optional_llm_json("fixture", {"test": True}))
+                post.assert_not_called()
         self.assertIn("UPLOAD_STATE_BRANCH: upload-state", hp_wf)
         self.assertIn("--channel health-planet", hp_wf)
         self.assertIn("Health Planet *.mp4", hp_wf)
