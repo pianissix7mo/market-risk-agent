@@ -201,8 +201,43 @@ class NoaaParsingAndBacktrackTests(unittest.TestCase):
         self.assertEqual(result["peak_24h_kp"], 5.33)
         self.assertEqual(len(result["recent_kp"]), 3)
 
+    def test_kp_nine_hour_delay_allowed_but_older_rejected(self):
+        for age in (7, 9):
+            row = {"time_tag": (FIXED_NOW - timedelta(hours=age)).isoformat(), "Kp": 5.0}
+            self.assertEqual(fetch_data.parse_noaa_kp([row], now=FIXED_NOW)["kp"], 5.0)
+        row = {"time_tag": (FIXED_NOW - timedelta(hours=9, seconds=1)).isoformat(), "Kp": 5.0}
+        with self.assertRaisesRegex(ValueError, "stale"):
+            fetch_data.parse_noaa_kp([row], now=FIXED_NOW)
+
+    def test_solar_wind_requires_fresh_parseable_observation_time(self):
+        def row(offset, speed):
+            return {"time_tag": (FIXED_NOW + offset).isoformat(), "speed": speed}
+        for bad in (row(-timedelta(hours=6, seconds=1), 900),
+                    row(timedelta(minutes=15, seconds=1), 900),
+                    {"time_tag": "not-a-timestamp", "speed": 900},
+                    {"speed": 900}):
+            with self.assertRaisesRegex(ValueError, "fresh"):
+                fetch_data.parse_solar_wind_plasma([bad], now=FIXED_NOW)
+        for offset in (-timedelta(hours=6), timedelta(minutes=15)):
+            self.assertEqual(fetch_data.parse_solar_wind_plasma([row(offset, 456)], now=FIXED_NOW)["speed_km_s"], 456)
+        valid = row(-timedelta(minutes=1), 450)
+        newest_null = row(timedelta(minutes=1), None)
+        future = row(timedelta(hours=2), 999)
+        parsed = fetch_data.parse_solar_wind_plasma([future, newest_null, valid], now=FIXED_NOW)
+        self.assertEqual(parsed["speed_km_s"], 450)
+        self.assertEqual(parsed["backtracked_rows"], 2)
+
+    def test_xray_unparseable_time_never_counts_as_recent_flare(self):
+        raw = _sample_xray_flares(FIXED_NOW)
+        raw += [{"max_class": "X9.9"}, {"max_class": "X8.9", "max_time": "invalid"}]
+        out = fetch_data.parse_noaa_xray_flares(raw, now=FIXED_NOW)
+        self.assertEqual(out["peak_class"], "M1.6")
+        self.assertEqual(out["flare_count_24h"], 2)
+        with self.assertRaisesRegex(ValueError, "timestamp"):
+            fetch_data.parse_noaa_xray_flares([{"max_class": "X9.9"}], now=FIXED_NOW)
+
     def test_solar_wind_backtracks_past_multiple_trailing_null_rows(self) -> None:
-        parsed = fetch_data.parse_solar_wind_plasma(_sample_solar_wind_matrix_with_trailing_nulls())
+        parsed = fetch_data.parse_solar_wind_plasma(_sample_solar_wind_matrix_with_trailing_nulls(), now=FIXED_NOW)
         self.assertEqual(parsed["speed_km_s"], 568.7)
         self.assertEqual(parsed["speed_label"], "569 km/s")
         self.assertEqual(parsed["density_p_cm3"], 5.9)
@@ -217,7 +252,7 @@ class NoaaParsingAndBacktrackTests(unittest.TestCase):
             {"time_tag": "2026-12-30T03:10:00", "proton_speed": 642.5, "proton_density": 2.4},
             {"time_tag": "2026-12-30T03:09:00", "proton_speed": 510.0, "proton_density": 3.1},
         ]
-        parsed = fetch_data.parse_solar_wind_plasma(rtsw_payload)
+        parsed = fetch_data.parse_solar_wind_plasma(rtsw_payload, now=FIXED_NOW)
         self.assertEqual(parsed["speed_km_s"], 642.5)
         self.assertEqual(parsed["backtracked_rows"], 1)
         self.assertEqual(parsed["time_tag"], "2026-12-30T03:10:00")
@@ -229,7 +264,7 @@ class NoaaParsingAndBacktrackTests(unittest.TestCase):
             ["2026-12-30 03:09:00.000", None, "", None],
         ]
         with self.assertRaisesRegex(ValueError, "no valid positive speed"):
-            fetch_data.parse_solar_wind_plasma(all_null)
+            fetch_data.parse_solar_wind_plasma(all_null, now=FIXED_NOW)
 
     def test_solar_wind_and_kp_24h_delta_calculations(self) -> None:
         up = fetch_data.compute_solar_wind_delta(592.4, 527.4)
@@ -744,6 +779,32 @@ class QualityGateAndDegradationTests(unittest.TestCase):
                 asteroid_error="JPL CAD 502",
                 now=FIXED_NOW,
             )
+
+    def test_collect_live_payload_falls_back_for_stale_not_only_http_errors(self):
+        stale = [{"time_tag": (FIXED_NOW - timedelta(days=10)).isoformat(), "proton_speed": 999}]
+        fallback = [{"time_tag": (FIXED_NOW - timedelta(minutes=2)).isoformat(), "proton_speed": 412}]
+        def fake_fetcher(url, **kwargs):
+            if url == fetch_data.NOAA_KP_URL:
+                return _sample_kp_dict_rows()
+            if url == fetch_data.NOAA_SOLAR_WIND_URL:
+                return stale
+            if url in fetch_data.NOAA_SOLAR_WIND_FALLBACK_URLS:
+                return fallback
+            if url == fetch_data.NOAA_XRAY_FLARE_URL:
+                return _sample_xray_flares(FIXED_NOW)
+            if url == fetch_data.LAUNCH_LIBRARY_URL:
+                return _sample_launches_v230(FIXED_NOW)
+            if url == fetch_data.JPL_CAD_URL:
+                return _sample_jpl_cad()
+            raise AssertionError(url)
+        data = fetch_data.collect_live_payload(now=FIXED_NOW, fetcher=fake_fetcher)
+        self.assertEqual(data["solar_weather"]["solar_wind"]["speed_km_s"], 412)
+        self.assertIn(data["solar_weather"]["solar_wind"]["source_url"], fetch_data.NOAA_SOLAR_WIND_FALLBACK_URLS)
+        direct = fetch_data.fetch_solar_wind(now=FIXED_NOW, fetcher=fake_fetcher)
+        self.assertEqual(direct["speed_km_s"], 412)
+        degraded = fetch_data.collect_live_payload(now=FIXED_NOW, fetcher=fake_fetcher, allow_solar_wind_fallback=False)
+        self.assertEqual(degraded["quality_gate"]["status"], "pass")
+        self.assertIsNone(degraded["solar_weather"]["solar_wind"])
 
     def test_collect_live_payload_falls_back_solar_wind_url_when_primary_404s(self) -> None:
         def fake_fetcher(url, **kwargs):

@@ -80,6 +80,7 @@ jobs:
             shared/audio_pool.py \
             shared/video_utils.py \
             shared/youtube_upload.py \
+            shared/youtube_metadata.py \
             shared/bind_youtube_channel.py \
             channels/market-risk/daily_risk.py \
             channels/market-risk/generate_media.py \

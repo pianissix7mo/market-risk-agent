@@ -326,6 +326,15 @@ class UsgsEarthquakeParsingTests(unittest.TestCase):
         self.assertEqual(actual["total_all_magnitudes"], baseline["total_all_magnitudes"])
         self.assertEqual(actual["max_mag"], baseline["max_mag"])
 
+    def test_usgs_generated_two_hour_grace_does_not_expand_event_window(self):
+        raw = _sample_usgs_geojson()
+        raw["metadata"]["generated"] = _ms(2)
+        result = fetch_data.parse_usgs_earthquakes(raw, now=FIXED_NOW)
+        self.assertEqual(result["total_all_magnitudes"], 5)
+        raw["metadata"]["generated"] = _ms(2.01)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            fetch_data.parse_usgs_earthquakes(raw, now=FIXED_NOW)
+
     def test_parse_usgs_backfills_top3_when_fewer_than_three_m45_and_rejects_empty(self) -> None:
         quiet_feed = {
             "type": "FeatureCollection",
@@ -399,6 +408,27 @@ class NasaEonetParsingTests(unittest.TestCase):
         self.assertEqual(featured[2]["id"], "EONET_W_POLY")
         self.assertEqual(featured[2]["coords_label"], "37.50°S, 142.50°E")
         self.assertEqual(featured[2]["short_title"], "澳大利亚 · Grampians 火情")
+
+    def test_eonet_featured_freshness_separate_from_open_counts(self):
+        def event(eid, stamp):
+            return {
+                "id": eid, "title": "Synthetic volcanic event", "closed": None,
+                "categories": [{"id": "volcanoes"}],
+                "geometry": [{"date": stamp, "type": "Point", "coordinates": [1, 2]}],
+            }
+        rows = [
+            event("old", (FIXED_NOW - timedelta(days=10)).isoformat()),
+            event("edge-past", (FIXED_NOW - timedelta(days=3)).isoformat()),
+            event("outside-past", (FIXED_NOW - timedelta(days=3, seconds=1)).isoformat()),
+            event("edge-future", (FIXED_NOW + timedelta(hours=1)).isoformat()),
+            event("outside-future", (FIXED_NOW + timedelta(hours=1, seconds=1)).isoformat()),
+            event("unknown", "bad-date"),
+            event("cooled", (FIXED_NOW - timedelta(hours=1)).isoformat()),
+        ]
+        data = fetch_data.parse_eonet_events({"events": rows}, now=FIXED_NOW, cooled_event_ids={"cooled"})
+        self.assertEqual(data["total_tracked"], 7)
+        self.assertEqual(data["counts"]["volcanoes"], 7)
+        self.assertEqual({e["id"] for e in data["featured_events"]}, {"edge-past", "edge-future"})
 
     def test_cooled_events_never_backfill_but_still_count(self):
         raw = _sample_eonet_v3()
@@ -551,14 +581,31 @@ class RendererMetadataAndContractTests(unittest.TestCase):
             cards = generate_short.render(degraded_eonet, Path(tmp))
             generate_short.validate_cards(cards)
 
-    def test_all_cooled_events_show_real_magnitude_distribution(self):
-        payload = self._demo_payload()
-        payload["eonet"]["featured_events"] = []
+    def test_no_fresh_events_show_real_magnitude_distribution_with_visible_border(self):
+        raw = _sample_eonet_v3()
+        for event in raw["events"]:
+            for geo in event.get("geometry", []):
+                geo["date"] = (FIXED_NOW - timedelta(days=10)).isoformat()
+        payload = fetch_data.build_daily_payload(usgs_raw=_sample_usgs_geojson(),
+            eonet_raw=raw, now=FIXED_NOW, source_mode="demo")
+        self.assertEqual(payload["eonet"]["featured_events"], [])
+        self.assertEqual(payload["eonet"]["total_tracked"], 5)
         model = generate_short.view_model(payload)
         self.assertTrue(model["eonet"]["available"])
         bands = model["earthquakes"]["magnitude_distribution"]
         self.assertEqual(sum(b["count"] for b in bands), payload["earthquakes"]["total_all_magnitudes"])
         self.assertEqual(bands[-1]["count"], payload["earthquakes"]["m6_count"])
+        import asyncio
+        async def check_border():
+            async with generate_short.async_playwright() as playwright:
+                browser = await playwright.chromium.launch(executable_path=generate_short.chrome_path())
+                try:
+                    page = await generate_short._open(browser, model)
+                    styles = await page.evaluate("""() => [...document.querySelectorAll('.s3-events-list .eonet-event-row')].map(e => [getComputedStyle(e).borderLeftWidth, getComputedStyle(e).borderLeftStyle])""")
+                    self.assertEqual(styles, [["5px", "solid"]] * 3)
+                finally:
+                    await browser.close()
+        asyncio.run(check_border())
         with tempfile.TemporaryDirectory() as tmp:
             cards = generate_short.render(payload, Path(tmp))
             generate_short.validate_cards(cards)

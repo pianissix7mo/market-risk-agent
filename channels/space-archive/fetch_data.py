@@ -439,10 +439,10 @@ def parse_noaa_kp(payload: Any, *, now: datetime | None = None) -> dict[str, Any
 
     if latest_entry is None:
         raise ValueError("NOAA Kp payload is stale or contains no valid timestamped readings")
-    # Kp is a three-hour index. Allow one additional interval for reporting
-    # latency; a longer gap cannot be presented as current geomagnetic activity.
-    if now_utc - _parse_iso_utc(latest_entry["time_tag"]) > timedelta(hours=6):
-        raise ValueError("NOAA Kp latest observation is stale (>6h)")
+    # Kp tags the START of a three-hour interval. Permit up to 9h from
+    # that start for the completed interval plus reporting/backtracking delays.
+    if now_utc - _parse_iso_utc(latest_entry["time_tag"]) > timedelta(hours=9):
+        raise ValueError("NOAA Kp latest observation is stale (>9h)")
 
     recent_history = list(reversed(valid_entries))
     storm_info = classify_geomagnetic_storm(latest_entry["kp"])
@@ -461,14 +461,24 @@ def parse_noaa_kp(payload: Any, *, now: datetime | None = None) -> dict[str, Any
     }
 
 
-def parse_solar_wind_plasma(payload: Any, *, source_url: str = NOAA_SOLAR_WIND_URL) -> dict[str, Any]:
-    """Parse NOAA solar wind plasma JSON, backtracking past null/invalid trailing rows."""
+def parse_solar_wind_plasma(
+    payload: Any, *, now: datetime | None = None,
+    source_url: str = NOAA_SOLAR_WIND_URL,
+) -> dict[str, Any]:
+    """Parse solar wind plasma with a fresh timestamp, backtracking invalid rows."""
+    now_utc = _utc_now(now)
     rows = _sort_rows_chronologically(_normalize_tabular_rows(payload))
     if not rows:
         raise ValueError("NOAA solar wind payload contains no data rows")
 
     backtracked_rows = 0
     for row in reversed(rows):
+        time_tag = _clean_text(_lookup_ci(row, ("time_tag", "timestamp", "time")))
+        observed_at = _parse_iso_utc(time_tag)
+        if (observed_at is None or not
+                now_utc - timedelta(hours=6) <= observed_at <= now_utc + timedelta(minutes=15)):
+            backtracked_rows += 1
+            continue
         speed = _parse_finite_float(
             _lookup_ci(row, ("speed", "proton_speed", "windspeed", "wind_speed"))
         )
@@ -482,7 +492,6 @@ def parse_solar_wind_plasma(payload: Any, *, source_url: str = NOAA_SOLAR_WIND_U
         temperature = _parse_finite_float(_lookup_ci(row, ("temperature", "proton_temperature")))
         if temperature is not None and temperature < 0.0:
             temperature = None
-        time_tag = _clean_text(_lookup_ci(row, ("time_tag", "timestamp", "time")))
         speed_rounded = round(speed, 1)
         return {
             "speed_km_s": speed_rounded,
@@ -496,7 +505,7 @@ def parse_solar_wind_plasma(payload: Any, *, source_url: str = NOAA_SOLAR_WIND_U
             "source_url": source_url,
         }
 
-    raise ValueError("NOAA solar wind payload contains no valid positive speed readings")
+    raise ValueError("NOAA solar wind payload contains no valid positive speed readings with a fresh timestamp")
 
 
 def fetch_noaa_kp(*, timeout: float = 20.0, fetcher: Callable[..., Any] = http_utils.get_json) -> dict[str, Any]:
@@ -510,11 +519,13 @@ def fetch_noaa_kp(*, timeout: float = 20.0, fetcher: Callable[..., Any] = http_u
 
 def fetch_solar_wind(
     *,
+    now: datetime | None = None,
     timeout: float = 20.0,
     fetcher: Callable[..., Any] = http_utils.get_json,
     allow_fallback_urls: bool = True,
 ) -> dict[str, Any]:
-    """Fetch real-time solar wind from NOAA SWPC, with optional fallback endpoints if primary 404s."""
+    """Fetch fresh NOAA solar wind, trying fallback endpoints after invalid or stale data."""
+    now_utc = _utc_now(now)
     urls = (NOAA_SOLAR_WIND_URL, *NOAA_SOLAR_WIND_FALLBACK_URLS) if allow_fallback_urls else (NOAA_SOLAR_WIND_URL,)
     last_exc: Exception | None = None
     for url in urls:
@@ -524,7 +535,7 @@ def fetch_solar_wind(
                 timeout=timeout,
                 user_agent=SPACE_ARCHIVE_USER_AGENT,
             )
-            return parse_solar_wind_plasma(raw, source_url=url)
+            return parse_solar_wind_plasma(raw, now=now_utc, source_url=url)
         except Exception as exc:
             last_exc = exc
             continue
@@ -562,12 +573,13 @@ def parse_noaa_xray_flares(
     else:
         raise ValueError(f"Expected list or object from NOAA X-ray flare feed, got {type(payload).__name__}")
 
-    now_utc = _utc_now(now) if now is not None else None
-    cutoff_utc = (now_utc - timedelta(hours=float(window_hours))) if now_utc is not None else None
-    upper_utc = (now_utc + timedelta(hours=1.0)) if now_utc is not None else None
+    now_utc = _utc_now(now)
+    cutoff_utc = now_utc - timedelta(hours=float(window_hours))
+    upper_utc = now_utc + timedelta(hours=1.0)
 
     recent_24h: list[dict[str, Any]] = []
     all_valid: list[dict[str, Any]] = []
+    invalid_timestamps = 0
 
     for row in rows:
         class_raw = (
@@ -581,6 +593,9 @@ def parse_noaa_xray_flares(
             _lookup_ci(row, ("max_time", "begin_time", "time_tag", "end_time"))
         )
         event_dt = _parse_iso_utc(time_raw) if time_raw else None
+        if event_dt is None:
+            invalid_timestamps += 1
+            continue
         flux = _parse_finite_float(_lookup_ci(row, ("max_xrlong", "current_int_xrlong", "flux")))
 
         entry = {
@@ -594,10 +609,13 @@ def parse_noaa_xray_flares(
         }
         all_valid.append(entry)
 
-        if cutoff_utc is None or event_dt is None:
+        if cutoff_utc <= event_dt <= upper_utc:
             recent_24h.append(entry)
-        elif cutoff_utc <= event_dt <= upper_utc:  # type: ignore[operator]
-            recent_24h.append(entry)
+
+    # An empty feed may genuinely mean no flares; a nonempty feed of classified
+    # events with unparseable timestamps cannot support a "quiet 24h" claim.
+    if invalid_timestamps and not all_valid:
+        raise ValueError("NOAA X-ray flare payload has no valid event timestamps")
 
     epoch_min = datetime.min.replace(tzinfo=timezone.utc)
     if recent_24h:
@@ -1943,7 +1961,7 @@ def build_daily_payload(
     elif solar_wind_raw is not None:
         try:
             sw_parsed = parse_solar_wind_plasma(
-                solar_wind_raw, source_url=solar_wind_source_url
+                solar_wind_raw, now=now_utc, source_url=solar_wind_source_url
             )
             sw_delta = compute_solar_wind_delta(
                 sw_parsed["speed_km_s"],
@@ -2148,8 +2166,9 @@ def collect_live_payload(
                 timeout=timeout,
                 user_agent=SPACE_ARCHIVE_USER_AGENT,
             )
-            # Verify parseable before accepting so empty/all-null feeds can fall back cleanly.
-            parse_solar_wind_plasma(candidate_raw, source_url=candidate_url)
+            # Validate freshness and speed before accepting; stale or all-null
+            # primary feeds must fall back rather than be labeled real-time.
+            parse_solar_wind_plasma(candidate_raw, now=now_utc, source_url=candidate_url)
             solar_wind_raw = candidate_raw
             solar_wind_url = candidate_url
             sw_errors.clear()

@@ -576,12 +576,14 @@ def format_probability_pct(prob: float) -> str:
         return "0%"
     if pct == 100.0:
         return "100%"
+    # Fullwidth mathematical signs preserve inequality semantics while
+    # remaining valid YouTube metadata. Never round a non-extreme to 0/100%.
     if pct < 0.5:
-        return "<1%"
+        return "＜1%"
     if pct < 1.0:
-        return f"{pct:.1f}%"
-    if pct > 99.5:
-        return ">99%"
+        return "＜1%" if round(pct, 1) >= 1.0 else f"{pct:.1f}%"
+    if pct >= 99.5:
+        return "＞99%"
     return f"{int(math.floor(pct + 0.5))}%"
 
 

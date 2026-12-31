@@ -1373,7 +1373,7 @@ function sceneEonetAndCta() {
     }).join('');
 
     const quakeRows = (D.earthquakes.magnitude_distribution || []).map((band, idx) => `
-      <div class="eonet-event-row up" style="--d:${(.34+idx*.12).toFixed(2)}s;border-left:5px solid var(--accent)">
+      <div class="eonet-event-row up" style="--d:${(.34+idx*.12).toFixed(2)}s;border-left:5px solid var(--amber)">
         <div class="eonet-row-top">
           <span class="chip mono" data-t>USGS · 24h</span>
         </div>

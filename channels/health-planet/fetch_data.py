@@ -400,7 +400,7 @@ WHO_INDICATORS: tuple[dict[str, Any], ...] = (
         "code": "NCD_BMI_18A",
         "slice": "top5_high",
         "is_legacy_primary": True,
-        "title_zh": "全球成年人低体重率（BMI<18.5）Top 5",
+        "title_zh": "全球成年人低体重率（BMI低于18.5）Top 5",
         "subtitle_zh": "营养不足与低体重人群集中区域统计",
         "metric_label_zh": "低体重率",
         "unit": "%",
