@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>body { margin: 0 }</style>
+<canvas width="1080" height="1920"></canvas>
+<script>
+const canvas = document.querySelector("canvas"), c = canvas.getContext("2d");
+const serif = '"Noto Serif CJK SC",serif', sans = '"Noto Sans CJK SC",sans';
+const roman = '"Liberation Serif",serif';
+let row, photo, media, boxes;
+async function setup([data, source]) {
+  row = data;
+  media = source;
+  if (typeof source === "string") {
+    photo = new Image();
+    photo.src = "data:image/jpeg;base64," + source;
+    await photo.decode();
+  }
+  await document.fonts.ready;
+}
+function rect(x,y,w,h,color) {
+  c.fillStyle = color;
+  c.fillRect(x,y,w,h);
+}
+function check(x,y,w,h) {
+  if (x < 30 || y < 90 || x+w > (y+h > 880 ? 900 : 1024) || y+h > 1580 ||
+      boxes.some(([l,t,r,b]) => x < r && x+w > l && y < b && y+h > t))
+    throw Error("Unsafe or overlapping element " + [x,y,w,h]);
+  boxes.push([x,y,x+w,y+h]);
+}
+function type(text,x,y,width,size,color,font=sans,weight=400,align="left",min=23) {
+  if (!text) throw Error("Empty label");
+  let w;
+  for (;; size--) {
+    c.font = weight+" "+size+"px "+font;
+    w = c.measureText(text).width;
+    if (w <= width) break;
+    if (size <= min) throw Error("Cannot fit "+text);
+  }
+  const l = x + (align==="left" ? 0 : align==="right" ? width-w : (width-w)/2);
+  check(l,y-size/2,w,size);
+  c.fillStyle = color;
+  c.textBaseline = "middle";
+  c.fillText(text,l,y);
+}
+function headline(text,y,color) {
+  const chars = Array.from(text);
+  let lines = [text];
+  if (chars.length > 10) {
+    let best = Infinity;
+    for (let i=1;i<chars.length;i++) {
+      if ("，。、！？：》）".includes(chars[i]) || "《（".includes(chars[i-1])) continue;
+      const score = Math.abs(chars.length/2-i) - ("，。？".includes(chars[i-1]) ? 3 : 0);
+      if (score < best) {
+        best = score;
+        lines = [chars.slice(0,i).join(""), chars.slice(i).join("")];
+      }
+    }
+  }
+  const size = Math.min(82,Math.floor(810/Math.max(...lines.map(s=>s.length))));
+  lines.forEach((line,i)=>type(line,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
+}
+function exhibit(x,y,width,height,scale,cap=Infinity) {
+  const ratio = Math.min(width/photo.width,height/photo.height,cap)*scale;
+  const w = photo.width*ratio, h = photo.height*ratio;
+  check(x-w/2,y-h/2,w,h);
+  c.imageSmoothingQuality = "high";
+  c.drawImage(photo,x-w/2,y-h/2,w,h);
+}
+function encode(frame) {
+  draw(frame);
+  return canvas.toDataURL("image/jpeg",0.96).split(",")[1];
+}
+const ink="#113637", paper="#f4ead3", red="#a3371f", ochre="#edbe74";
+function dot(x,y,r,color) {
+  c.fillStyle=color;
+  c.beginPath();
+  c.arc(x,y,r,0,2*Math.PI);
+  c.fill();
+}
+function locator(spec,frame) {
+  const [west,south,east,north] = spec.bbox_w_s_e_n;
+  const k = Math.min(812/(east-west),614/(north-south));
+  if (!(k>0)) throw Error("Invalid geographic extent");
+  const w=k*(east-west), h=k*(north-south), l=478-w/2, t=764-h/2;
+  const X=lon=>l+k*(lon-west), Y=lat=>t+k*(north-lat);
+  c.save();
+  rect(l,t,w,h,"#286064");
+  c.beginPath(); c.rect(l,t,w,h); c.clip();
+  c.fillStyle="#ddc999";
+  for (const {geometry:g} of media.features) {
+    const polys=g.type==="Polygon"?[g.coordinates]:g.coordinates;
+    for (const poly of polys) {
+      c.beginPath();
+      for (const ring of poly) {
+        ring.forEach(([x,y],n)=>n?c.lineTo(X(x),Y(y)):c.moveTo(X(x),Y(y)));
+        c.closePath();
+      }
+      c.fill("evenodd");
+    }
+  }
+  for(let j=1;j<6;j++) {
+    rect(l+w*j/6,t,1,h,"#ffffff40");
+    rect(l,t+h*j/6,w,1,"#ffffff40");
+  }
+  c.restore();
+  for (const point of spec.points) {
+    const x=X(point.lon), y=Y(point.lat);
+    if (x<l || x>l+w || y<t || y>t+h) throw Error("Point outside map");
+    const radius=18+10*(1-Math.cos(frame*Math.PI/30));
+    dot(x,y,radius,"#fff5c969"); dot(x,y,16,paper); dot(x,y,11,red);
+    const left=x+200<l+w?x+24:x-198;
+    rect(left,y-31,174,62,ink);
+    type(point.label,left+6,y,162,36,paper,sans,700,"center");
+  }
+  type("现代海岸线仅供定位  ·  无国界",72,1125,812,29,ink,sans,400,"center");
+}
+function diagram(v,i) {
+  const labels = v.labels;
+  if (!labels?.length || labels.length>5) throw Error("Unsupported label count");
+  const timeline=v.kind.includes("timeline");
+  const step=804/labels.length;
+  if (timeline) {
+    rect(76,770,804,3,red);
+    labels.forEach((label,j)=>{
+      const x=76+step*(j+.5);
+      dot(x,772,14,j<=i?red:ink);
+      if (j<=i || i===3) {
+        const parts=label.split(/\s+/);
+        type(parts[0],x-step/2+4,693,step-8,58,red,serif,700,"center");
+        if (parts.length>1) type(parts.slice(1).join(" "),x-step/2+4,851,step-8,43,ink,sans,400,"center");
+      }
+    });
+    type("时间顺序  ·  间距不代表时长",72,1090,812,30,ink,sans,400,"center");
+  } else {
+    labels.forEach((label,j)=>{
+      const y=760+(j-(labels.length-1)/2)*119;
+      rect(100,y+53,752,1,"#b5a782");
+      type("0"+(j+1),106,y,96,44,red,roman);
+      type(label,222,y,627,52,j===i?red:ink,serif,700);
+    });
+  }
+}
+function draw(frame) {
+  boxes=[];
+  const i=Math.floor(frame/120), v=row.visual;
+  rect(0,0,1080,1920,paper);
+  rect(0,0,1080,390,ink);
+  rect(0,385,1080,6,ochre);
+  type("人 类 文 明 与 战 争 史",72,127,561,38,paper,serif,700);
+  type("ARCHIVE   /   "+row.id.slice(-3),645,127,240,29,ochre,roman,700,"right");
+  rect(72,174,813,1,"#dfc795");
+  type(row.era,69,244,816,82,ochre,serif,700);
+  type(row.region,72,336,536,36,paper);
+  type(row.category,618,336,267,33,paper,sans,400,"right");
+  let credit="据史料绘制  ·  示意图";
+  if (v.mode==="basemap_plus_original") {
+    locator(v.map,frame);
+    credit=v.credit;
+  } else if (photo) {
+    c.shadowColor="#4f382750"; c.shadowOffsetY=12; c.shadowBlur=24;
+    exhibit(478,758,812,684,.96+.04*Math.sin(Math.PI*frame/479));
+    c.shadowColor="transparent";
+    credit=v.credit;
+  } else diagram(v,i);
+  rect(72,1168,812,2,ink);
+  // Labels are catalog terms, not one-to-one captions for the four scenes.
+  const copy = row.screens[i].text;
+  const match = [...v.labels].reverse().find(label=>label.length>=2 &&
+    (copy.includes(label) || (label.length>=4 && copy.includes(label.slice(0,2)))));
+  const heading = ["导览","背景","细读","回看"][i];
+  type(heading+"   /   "+(match || v.labels[0]),72,1220,634,40,red,serif,700);
+  type("0"+(i+1)+"  /  04",718,1220,166,35,ink,roman,700,"right");
+  headline(row.screens[i].text,1360,ink);
+  for(let j=0;j<4;j++) rect(72+j*205,1480,197,5,j<=i?red:"#cfc1a5");
+  const split=credit.length>65?credit.lastIndexOf(" ",Math.ceil(credit.length/2)+6):-1;
+  const lines=split>0?[credit.slice(0,split),credit.slice(split+1)]:[credit];
+  lines.forEach((line,j)=>type(line,72,1521+j*34,814,26,ink,roman,400,"left",20));
+}
+</script>
+</html>

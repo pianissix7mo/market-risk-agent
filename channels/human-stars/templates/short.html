@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>body { margin: 0 }</style>
+<canvas width="1080" height="1920"></canvas>
+<script>
+const canvas = document.querySelector("canvas"), c = canvas.getContext("2d");
+const serif = '"Noto Serif CJK SC",serif', sans = '"Noto Sans CJK SC",sans';
+const roman = '"Liberation Serif",serif';
+let row, photo, media, boxes;
+async function setup([data, source]) {
+  row = data;
+  media = source;
+  if (typeof source === "string") {
+    photo = new Image();
+    photo.src = "data:image/jpeg;base64," + source;
+    await photo.decode();
+  }
+  await document.fonts.ready;
+}
+function rect(x,y,w,h,color) {
+  c.fillStyle = color;
+  c.fillRect(x,y,w,h);
+}
+function check(x,y,w,h) {
+  if (x < 30 || y < 90 || x+w > (y+h > 880 ? 900 : 1024) || y+h > 1580 ||
+      boxes.some(([l,t,r,b]) => x < r && x+w > l && y < b && y+h > t))
+    throw Error("Unsafe or overlapping element " + [x,y,w,h]);
+  boxes.push([x,y,x+w,y+h]);
+}
+function type(text,x,y,width,size,color,font=sans,weight=400,align="left",min=23) {
+  if (!text) throw Error("Empty label");
+  let w;
+  for (;; size--) {
+    c.font = weight+" "+size+"px "+font;
+    w = c.measureText(text).width;
+    if (w <= width) break;
+    if (size <= min) throw Error("Cannot fit "+text);
+  }
+  const l = x + (align==="left" ? 0 : align==="right" ? width-w : (width-w)/2);
+  check(l,y-size/2,w,size);
+  c.fillStyle = color;
+  c.textBaseline = "middle";
+  c.fillText(text,l,y);
+}
+function headline(text,y,color) {
+  const chars = Array.from(text);
+  let lines = [text];
+  if (chars.length > 10) {
+    let best = Infinity;
+    for (let i=1;i<chars.length;i++) {
+      if ("，。、！？：》）".includes(chars[i]) || "《（".includes(chars[i-1])) continue;
+      const startsTitle = chars[i]==="《" && chars.length-i<=11;
+      const score = Math.abs(chars.length/2-i) - (startsTitle || "，。？".includes(chars[i-1]) ? 3 : 0);
+      if (score < best) {
+        best = score;
+        lines = [chars.slice(0,i).join(""), chars.slice(i).join("")];
+      }
+    }
+  }
+  const size = Math.min(82,Math.floor(810/Math.max(...lines.map(s=>s.length))));
+  lines.forEach((line,i)=>type(line,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
+}
+function exhibit(x,y,width,height,scale,cap=Infinity) {
+  const ratio = Math.min(width/photo.width,height/photo.height,cap)*scale;
+  const w = photo.width*ratio, h = photo.height*ratio;
+  check(x-w/2,y-h/2,w,h);
+  c.imageSmoothingQuality = "high";
+  c.drawImage(photo,x-w/2,y-h/2,w,h);
+}
+function encode(frame) {
+  draw(frame);
+  return canvas.toDataURL("image/jpeg",0.96).split(",")[1];
+}
+const ink="#172f2c", paper="#f6f1e5", gold="#eacd91", rust="#974128";
+function draw(frame) {
+  boxes = [];
+  const i = Math.floor(frame/120), s = row.screens[i];
+  const years = row.birth_year+" — "+(row.death_year ?? "至今");
+  rect(0,0,1080,1920,paper);
+  rect(0,0,22,1920,rust);
+  rect(0,1028,1080,892,ink);
+  type("人 类 群 星 录",72,122,345,40,ink,serif,700);
+  type("PORTRAITS    /    "+row.id.slice(-3),495,122,390,30,rust,roman,700,"right");
+  rect(72,169,813,2,ink);
+  type(row.name_zh,70,249,815,88,ink,serif,700,"left",39);
+  type(row.name_original,73,340,478,36,rust,roman);
+  type(years,567,340,315,44,ink,roman,400,"right");
+  const scale = .94+.06*Math.sin(Math.PI*frame/479);
+  c.shadowColor = "#0d151840"; c.shadowBlur = 26; c.shadowOffsetY = 10;
+  exhibit(478,761,776,744,scale,1);
+  c.shadowColor = "transparent";
+  type(["缘起","身份","贡献","影响"][i],72,1198,110,40,gold,serif,700);
+  rect(192,1179,2,38,gold);
+  const detail = i<2 ? row.region_context+"  ·  "+row.field : s.visual.short_label;
+  type(detail,219,1198,530,36,paper);
+  type("0"+(i+1)+" / 04",762,1198,124,32,gold,roman,400,"right");
+  headline(s.text,1356,paper);
+  for(let j=0;j<4;j++) rect(72+j*205,1487,197,5,j<=i?gold:"#50625a");
+  type(row.portrait.artist+"   /   "+row.portrait.license,72,1542,815,27,"#d4dcd1",sans);
+}
+</script>
+</html>
