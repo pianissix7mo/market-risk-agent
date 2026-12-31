@@ -1,0 +1,53 @@
+{
+  "channel": "market-risk",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "etf_pes": {
+          "MAGS": 21.8842,
+          "OEF": 16.3514,
+          "QQQ": 16.8816,
+          "SOXX": 11.3079,
+          "SPMO": 12.3944,
+          "XLK": 14.1946
+        },
+        "fear_greed": 44.43,
+        "forward_pe": 16.8816,
+        "highlight": {
+          "detail": "比过去3年96%的日子都高",
+          "kind": "extreme",
+          "title": "10年美债 5.06%"
+        },
+        "indicator_values": {
+          "aaii_sentiment": 8.3,
+          "equity_put_call": 0.6,
+          "fear_greed": 44.43,
+          "forward_pe": 16.8816,
+          "gold_copper_ratio": 641.137,
+          "treasury_10y": 5.056,
+          "vix": 16.82,
+          "vxn": 23.05
+        },
+        "market_date": "2026-12-30",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "opportunity_level": "中",
+        "opportunity_score": -1,
+        "qqq_below_200d": true,
+        "qqq_close": 669.63,
+        "qqq_gap_pct": -2.91,
+        "risk_level": "中",
+        "risk_score": 57,
+        "vix": 16.82,
+        "vix_p3y": 52.39,
+        "vxn": 23.05
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:52:22+00:00",
+      "video_id": "nUVR0dM9rOo"
+    }
+  },
+  "updated_at": "2026-12-31T00:52:22+00:00",
+  "version": 1
+}
