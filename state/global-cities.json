@@ -1,0 +1,27 @@
+{
+  "uploads": {
+    "global-cities:2026-12-30": {
+      "channel": "global-cities",
+      "claim_id": "f7cfcfe08bbc493a94c78efd6ea36f9d",
+      "market_date": "2026-12-30",
+      "pending_sha256": {
+        "history": "6c6ddff46613d5c67b4da4a5766a4198cbedd7176bfa65b8b05616f466491566",
+        "snapshot": "77026acd337145cd3b4bb9cf7f4d40a37a18b495a99934805402203db25babd0"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "52874502076",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "global-cities",
+      "status": "pending",
+      "title": "亚洲与大洋洲 · 极温与空气｜最热胡志明市+35.1°C·最冷雅库茨克-45.5°C·最差AQI 吉达382｜12月30日 #Shorts",
+      "updated_at": "2026-12-31T00:57:23+00:00",
+      "video_id": null
+    }
+  },
+  "version": 1
+}
