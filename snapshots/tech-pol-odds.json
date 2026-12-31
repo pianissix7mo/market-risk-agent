@@ -1,0 +1,71 @@
+{
+  "channel": "tech-pol-odds",
+  "retention_days": 14,
+  "snapshots": {
+    "2026-12-30": {
+      "data": {
+        "events": [
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": -24.5,
+            "id": "1525658",
+            "market_id": "8113831",
+            "probability": 0.665,
+            "rank": 1,
+            "title_zh": "以伊停火维持至1月5日",
+            "volume_24hr": 520667.3
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": -23.0,
+            "id": "1064297",
+            "market_id": "8123948",
+            "probability": 0.265,
+            "rank": 2,
+            "title_zh": "Next Grok Model (4.8+)… · 1月4日",
+            "volume_24hr": 46025.92
+          },
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": 17.5,
+            "id": "1373238",
+            "market_id": "7703285",
+            "probability": 0.73,
+            "rank": 3,
+            "title_zh": "Next 俄罗斯-乌克兰 sen… · 1月31日",
+            "volume_24hr": 76292.15
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": 10.95,
+            "id": "1492177",
+            "market_id": "7518574",
+            "probability": 0.905,
+            "rank": 4,
+            "title_zh": "Next Gro… · No release by Dece…",
+            "volume_24hr": 64205.63
+          },
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": 10.5,
+            "id": "1427758",
+            "market_id": "7183273",
+            "probability": 0.325,
+            "rank": 5,
+            "title_zh": "EU country blames 俄… · 2026年底",
+            "volume_24hr": 76454.06
+          }
+        ],
+        "market_date": "2026-12-30",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "total_volume_24hr": 783645.06
+      },
+      "date_toronto": "2026-12-30",
+      "recorded_at": "2026-12-31T00:53:43+00:00",
+      "video_id": "XBerKJJwhbM"
+    }
+  },
+  "updated_at": "2026-12-31T00:53:43+00:00",
+  "version": 1
+}
