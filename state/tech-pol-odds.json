@@ -3,6 +3,7 @@
     "tech-pol-odds:2026-12-30": {
       "channel": "tech-pol-odds",
       "claim_id": "a25c83ed1a90499a81f90b7ccca08ebb",
+      "date_toronto": "2026-12-30",
       "market_date": "2026-12-30",
       "pending_sha256": {
         "history": "6dcc598979a5dec74df65d7962651853d45d7b8e974f91148aae00bcb907fce6",
@@ -17,10 +18,11 @@
         "risk": null
       },
       "state_channel": "tech-pol-odds",
-      "status": "pending",
+      "status": "confirmed",
       "title": "以伊停火维持至1月5日 67%(-24%)｜每日政经科技概率榜｜12月30日 #Shorts",
-      "updated_at": "2026-12-31T00:53:37+00:00",
-      "video_id": null
+      "updated_at": "2026-12-31T00:53:41+00:00",
+      "uploaded_at": "2026-12-31T00:53:41+00:00",
+      "video_id": "XBerKJJwhbM"
     }
   },
   "version": 1
