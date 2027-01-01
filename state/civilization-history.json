@@ -1,4 +1,11 @@
 {
-  "uploads": {},
+  "uploads": {
+    "civilization-history:2026-12-31": {
+      "claim_id": "a5353947931f4a479dd7d0d015a31846",
+      "episode_id": "HIS2027-001",
+      "status": "pending",
+      "subject_id": "4df8e42cb130f6e11b3df3ad9496f1ecbd852bec3215c095f3573b6db9a6d6d0"
+    }
+  },
   "version": 1
 }
