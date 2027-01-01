@@ -23,6 +23,28 @@
       "updated_at": "2026-12-31T00:53:41+00:00",
       "uploaded_at": "2026-12-31T00:53:41+00:00",
       "video_id": "XBerKJJwhbM"
+    },
+    "tech-pol-odds:2026-12-31": {
+      "channel": "tech-pol-odds",
+      "claim_id": "862a88ca738943fa872a0b0da1b7c665",
+      "market_date": "2026-12-31",
+      "pending_sha256": {
+        "history": "9b55d9b10b0f59485fb2cb5a578270e468544f492eeee589b3139376c4d06ff1",
+        "snapshot": "9227cb74ae7e5b7b7a35d41a54c1943deb7608274b6ad54478a2c37b22bc3593"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53059773675",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "tech-pol-odds",
+      "status": "pending",
+      "title": "截至2026年12月31日，Grok 5会发布吗？ 70%(+69%)｜每日政经科技概率榜｜12月31日 #Shorts",
+      "updated_at": "2027-01-01T00:08:45+00:00",
+      "video_id": null
     }
   },
   "version": 1
