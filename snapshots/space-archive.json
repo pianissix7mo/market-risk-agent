@@ -26,8 +26,33 @@
       "date_toronto": "2026-12-30",
       "recorded_at": "2026-12-31T00:56:11+00:00",
       "video_id": "0PM6DOCFMDQ"
+    },
+    "2026-12-31": {
+      "data": {
+        "headline_asteroid": {
+          "designation": "2026 YM3",
+          "distance_ld": 1.6,
+          "velocity_km_s": 7.34
+        },
+        "kp": 2.33,
+        "market_date": "2026-12-31",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "next_launch": {
+          "agency": "SpaceX",
+          "name": "Falcon 9 Block 5 | Amazon Leo (LF-05)",
+          "net_utc": "2027-01-07T23:59:00Z"
+        },
+        "peak_24h_kp": 3.67,
+        "solar_wind_km_s": 688.8,
+        "storm_level": "G0",
+        "xray_flare_class": "C4.1"
+      },
+      "date_toronto": "2026-12-31",
+      "recorded_at": "2027-01-01T00:10:00+00:00",
+      "video_id": "CNG4PFd0UVg"
     }
   },
-  "updated_at": "2026-12-31T00:56:11+00:00",
+  "updated_at": "2027-01-01T00:10:00+00:00",
   "version": 1
 }
