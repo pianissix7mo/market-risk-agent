@@ -212,6 +212,10 @@ def verify_expected_channel(
     return expected
 
 
+class UploadResponseVerificationError(RuntimeError):
+    """An upload may exist, but the returned response cannot verify delivery."""
+
+
 def upload_video(
     youtube,
     video_path: Path,
@@ -253,8 +257,11 @@ def upload_video(
         if status is not None:
             print(f"Upload progress: {int(status.progress() * 100)}%")
 
-    actual_channel = (response.get("snippet") or {}).get("channelId")
-    actual_privacy = (response.get("status") or {}).get("privacyStatus")
+    try:
+        actual_channel = (response.get("snippet") or {}).get("channelId")
+        actual_privacy = (response.get("status") or {}).get("privacyStatus")
+    except (AttributeError, TypeError) as exc:
+        raise UploadResponseVerificationError("Malformed upload response") from exc
     if actual_channel != expected_channel_id or actual_privacy != privacy:
         # The video may already exist. Keep pending until reconciled in Studio.
         message = (
@@ -263,7 +270,9 @@ def upload_video(
             f"privacyStatus={actual_privacy!r} (expected {privacy!r})"
         )
         print(f"ERROR: {message}", file=sys.stderr)
-        raise RuntimeError(message)
+        raise UploadResponseVerificationError(message)
+    if "id" not in response:
+        raise UploadResponseVerificationError("Upload response missing video ID")
     video_id = response["id"]
     print(f"YouTube upload successful: {video_id}")
     print(f"Standard URL: https://youtu.be/{video_id}")
