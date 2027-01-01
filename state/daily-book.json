@@ -23,6 +23,28 @@
       "updated_at": "2026-12-31T00:58:34+00:00",
       "uploaded_at": "2026-12-31T00:58:34+00:00",
       "video_id": "4sCrAD0d4qQ"
+    },
+    "daily-book:2026-12-31": {
+      "channel": "daily-book",
+      "claim_id": "c72b0fc7b8874b06a66fb5948b677cef",
+      "market_date": "2026-12-31",
+      "pending_sha256": {
+        "history": "54ed317d6b4013006dd7caea23dfa1e715c775ece56c38f6e35e2ee3e7e18804",
+        "snapshot": "8360f9ad19030e4f419a71b87cdb4cb60cb9eadce322e609d854b2ad3fc7528f"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53060280884",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "daily-book",
+      "status": "pending",
+      "title": "一日一书｜《古文观止》台湾热读榜 #17 · ▲ +77（12月31日）#Shorts",
+      "updated_at": "2027-01-01T00:13:17+00:00",
+      "video_id": null
     }
   },
   "version": 1
