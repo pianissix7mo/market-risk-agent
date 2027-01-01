@@ -290,6 +290,46 @@ def _sample_polymarket_batch() -> list[dict]:
 
 
 class PolymarketParsingAndFilteringTests(unittest.TestCase):
+    def test_dec31_grok_board_and_fed_meeting_offline_payload(self):
+        # Actual 12/31 contracts (three separate event IDs); two lower-ranked
+        # distinct replacements model the upstream candidate pool, not new odds.
+        specs = [
+            ("689437", "Grok 5 released by...?", "Will Grok 5 be released by December 31, 2026?", "December 31", .697, .6945, 160890.34),
+            ("1064297", "Next Grok Model (4.8+) released by...?", "Next Grok Model (4.8+) released by December 31, 2026?", "December 31", .679, .594, 117025.76),
+            ("1492177", "Next Grok Model (4.8+) released on...?", "Will there be no next Grok model (4.8+) release by December 31, 2026?", "No release by December 31", .3045, -.5915, 103621.83),
+            ("1535491", "Fed Decision in June?", "Will the Fed increase interest rates by 25 bps after the June 2027 meeting?", "25 bps increase", .455, .16, 68308.31),
+        ]
+        batch = []
+        for eid, title, q, opt, prob, delta, volume in specs:
+            ev = _make_event(event_id=eid, slug="slug-" + eid, title=title,
+                             group_item_title=opt, tags=["tech" if "Grok" in title else "fed"],
+                             outcome_prices=json.dumps([str(prob), str(1-prob)]),
+                             one_day_change=delta, volume24hr=volume)
+            ev["markets"][0]["question"] = q
+            batch.append(ev)
+        for i, title in enumerate(["Will Grok lead the benchmark?", "Will Claude 5 be released by December 31, 2026?",
+                                   "Will Grok 5 be released by January 31, 2027?"]):
+            batch.append(_make_event(event_id=str(i), slug="unique-"+str(i), title=title,
+                                     tags=["tech"], volume24hr=5000, one_day_change=.04))
+        for model_answer in ({}, {"1535491": "美联储会在2027年6月会议前加息25基点吗？"}):
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                    fetch_data.gemini_copy, "request_copy", return_value=model_answer) as call:
+                payload = fetch_data.build_daily_payload(batch)
+            generate_short.validate_input_data(payload)
+            by_id = {item["id"]: item for item in payload["events"]}
+            self.assertEqual(set(by_id), {"689437", "1535491", "0", "1", "2"})
+            self.assertEqual(by_id["689437"]["probability_label"], "70%")
+            self.assertEqual(by_id["1535491"]["probability_label"], "46%")
+            self.assertEqual(by_id["1535491"]["title_zh"], "美联储会在2027年6月会议后加息25基点吗？")
+            call.assert_called_once()
+        # Even overflow and previously seen candidates may not refill the board
+        # with a second version of the same story just to satisfy a quota.
+        records = [fetch_data.build_event_record(ev, "AI科技") for ev in batch[:3]]
+        for r in records:
+            r["delta_24h_pp"] = 0
+        recent = {r["id"]: {"meta": {"probability": r["probability"]}} for r in records[1:]}
+        self.assertEqual(len(fetch_data.select_top_events(records, recent=recent)), 1)
+
     def test_gemini_real_board_preserves_yes_leg_date_and_percentages(self):
         board = json.loads((CHANNEL_DIR / "tests/fixtures/board_2026-12-30.json").read_text())
         events = board["events"]

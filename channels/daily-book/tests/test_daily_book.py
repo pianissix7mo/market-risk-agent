@@ -479,6 +479,40 @@ class ThreeTierFetchAndParsingTests(unittest.TestCase):
 
 
 class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
+    def test_excerpts_are_not_sent_or_presented_as_whole_book_descriptions(self):
+        excerpt = "初,郑武公娶于申,曰武姜,生庄公及共叔段。庄公寤生,惊姜氏,故名曰寤生。"
+        for bid, title, desc, expected in [
+            ("894590128", "古文观止", excerpt, "verified_synopsis"),
+            ("197", "另一部文集", excerpt, "fallback_zh"),
+            ("198", "现代小说", "第一章 河边。我捡起了一块亮晶晶的石头。", "fallback_zh"),
+            ("199", "小说", "立即购买，限时优惠，错过不再有！", "fallback_zh"),
+        ]:
+            with self.subTest(title=title), mock.patch.object(fetch_data.gemini_copy, "request_copy") as api:
+                payload = fetch_data.build_daily_payload(
+                    apple_feeds_data={"apple_tw_free": [_make_apple_rss_item(bid, title, "作者")]},
+                    open_library_works=[], now=datetime(2026, 12, 31, 19, tzinfo=TORONTO_TZ),
+                    cover_checker=lambda url: (True, "400x600"),
+                    lookup_fn=lambda *_: _make_itunes_lookup_item(bid, title, "作者", description=desc))
+                book = payload["featured_book"]
+                self.assertEqual(book["summary_source"], expected)
+                self.assertEqual(book["raw_description"], "")
+                self.assertNotIn(desc[:3], book["summary"])
+                vm = generate_short._normalize_book_for_view(book, default_rank=1, prefetch_covers=False)
+                self.assertEqual(vm["has_synopsis"], expected == "verified_synopsis")
+                if expected == "verified_synopsis":
+                    self.assertIn("先秦到明代", book["summary"])
+                else:
+                    self.assertIn("第 1 名", book["summary"])
+                api.assert_not_called()
+
+    def test_intro_before_sample_is_kept_without_sample_or_new_calls(self):
+        intro = "本书讲述一位博物馆馆员追查藏品来源的经历。"
+        book = {"raw_description": intro + "【试读章节】第一章 我看着天空。", "summary_source": "upstream_zh"}
+        fetch_data._prepare_editorial_copy(book)
+        self.assertEqual(book["raw_description"], intro)
+        self.assertEqual(book["summary"], intro)
+        self.assertEqual(fetch_data._usable_book_copy("本书收录《左传》中的多篇名文，讨论古人如何叙事。"), "本书收录《左传》中的多篇名文，讨论古人如何叙事。")
+
     def test_title_alone_is_never_used_to_invent_plot(self):
         with mock.patch.dict(os.environ, {"LLM_API_KEY":"fake", "LLM_MODEL":"gemini-helium",
                               "LLM_BASE_URL":fetch_data.gemini_copy.BASE},clear=True), mock.patch.object(fetch_data.http_utils,'post_json') as post:

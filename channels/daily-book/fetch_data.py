@@ -683,6 +683,74 @@ def clean_summary_text(raw: Any, *, max_cjk_chars: int = 68, max_en_chars: int =
     return f"{cut}…"
 
 
+# Catalog description fields sometimes contain the book itself, a table of
+# contents, or an advertisement. Check the source BEFORE the optional model
+# and deterministic card copy diverge, including zero-key/offline runs.
+_SAMPLE_MARKER = re.compile(
+    r"(?:正文[节節][选選]|[样樣]章|[试試][读讀](?:章[节節]|片段|[内內]容)?|原文摘[录錄]|"
+    r"(?<![a-z])(?:sample chapter|read an excerpt|book excerpt)\b)", re.I)
+_NOT_BLURB = re.compile(
+    r"^(?:[【〔（(「]?\s*(?:目[录錄]|第[一二三四五六七八九十百零〇0-9]+[章回節节]|"
+    r"卷[一二三四五六七八九十]+|chapter\s+(?:one|[0-9ivx]+)\b|table of contents\b)|"
+    r"限[时時][优優]惠|立即[购購][买買]|[畅暢][销銷]榜第一|buy now\b|limited.time offer\b)", re.I)
+_WHOLE_BOOK = re.compile(
+    r"本[书書集]|全[书書集]|[这這]本[书書]|[选選]集|[收選选輯辑][錄录編编]|"
+    r"[讲講][述解]|探[讨討]|[围圍][绕繞]|描[写寫]|以.{1,20}[为為]主[线線角]|"
+    r"this (?:book|anthology|collection)|the (?:book|volume) (?:collects|explores)", re.I)
+
+
+def _usable_book_copy(raw: str) -> str:
+    text = raw.strip()
+    marker = _SAMPLE_MARKER.search(text)
+    if marker:
+        # Keep a separately identified introduction before the sample; never
+        # summarize the sample itself, even if it mentions a historical person.
+        text = text[:marker.start()].strip(" \n：:【〔-—")
+    if not text or _NOT_BLURB.search(text):
+        return ""
+    head = text[:180]
+    if re.match(r"^(?:畅销百万|全球狂销|震撼上市|年度必读|[全网读者一致]{2,}力荐|"
+                r"new york times bestseller|the #1 bestsell)", head, re.I) and not _WHOLE_BOOK.search(head):
+        return ""
+    if not _WHOLE_BOOK.search(head):
+        # Repeated classical narration/dialogue cues distinguish a primary text
+        # from a modern synopsis. A single mention of e.g. Confucius isn't one.
+        if len(re.findall(r"曰|寤生|[弗焉]|是以|何[以其]|子[谓謂]|之[乎也矣]", head)) >= 2:
+            return ""
+        if re.match(r"^[“‘「『\"]", head):
+            return ""
+        if re.search(r"立即[购購][买買]|立即下[单單]|限[时時][优優]惠|buy now\b", head, re.I):
+            return ""
+    return text
+
+
+def _prepare_editorial_copy(book: dict[str, Any]) -> None:
+    raw = _clean_text(book.get("raw_description"))
+    usable = _usable_book_copy(raw)
+    if usable:
+        book["raw_description"] = usable
+        if has_cjk(usable):
+            # Never expose the half-sentence produced by a character clamp on
+            # the no-model path. A complete clause or chart fact reads better.
+            short = clean_summary_text(usable, max_cjk_chars=35)
+            if short.endswith("…"):
+                parts = re.split(r"[，,；;：:]", usable, maxsplit=1)
+                short = parts[0].strip() + "。" if len(parts) > 1 and 12 <= len(parts[0]) <= 34 else ""
+            book.update(summary=short or synthesize_fallback_summary(book),
+                        summary_source="upstream_zh" if short else "fallback_zh")
+        return
+    # Only an exact known edition + title gets a vetted synopsis, not books
+    # that merely mention the title. Source: Hong Kong Education Bureau,
+    # https://www.edb.gov.hk/attachment/tc/curriculum-development/kla/chi-edu/resources/secondary-edu/lang/CDI020221305_PPT1.pdf#page=31
+    if (book.get("book_id") == "apple:894590128"
+            and to_simplified_zh(book.get("title")) == "古文观止"):
+        book.update(raw_description="", summary="从先秦到明代，这部古文选集既收记人叙事的散文，也收议论时政的文章。",
+                    summary_source="verified_synopsis", needs_zh_localization=False)
+    elif raw or book.get("summary_source") == "upstream_zh":
+        book.update(raw_description="", summary=synthesize_fallback_summary(book),
+                    summary_source="fallback_zh", needs_zh_localization=False)
+
+
 def synthesize_fallback_summary(book: dict[str, Any]) -> str:
     """Build a natural Chinese one-sentence summary when upstream description is absent."""
     source_label = _clean_text(book.get("source_label")) or "热门书榜"
@@ -777,6 +845,8 @@ def maybe_localize_summaries_with_llm(
     targets = [b for b in books if len(_clean_text(b.get("raw_description"))) >= 24]
     items = [{"id": str(b["book_id"]), "title": _clean_text(b.get("title"))[:180],
               "description": _clean_text(b["raw_description"])[:1200]} for b in targets]
+    if not targets:
+        return books, False
     summaries = gemini_copy.request_copy(
         "根据随附的出版方或目录简介，用一句自然大白话说这本书讲什么，目标25–35个中文字，不写推荐语、套话或读后感。"
         "不得仅复述书名、作者、排名、评分，不引述原文，不添加任何简介没有的人物、情节或结论。"
@@ -784,7 +854,7 @@ def maybe_localize_summaries_with_llm(
     applied = False
     for book in targets:
         candidate = summaries.get(str(book["book_id"]), "").strip()
-        if gemini_copy.plain_zh(candidate, low=10, high=48):
+        if gemini_copy.plain_zh(candidate, low=10, high=48) and _usable_book_copy(candidate) == candidate:
             book.update(summary=candidate, summary_source="llm_zh", needs_zh_localization=False)
             applied = True
     return books, applied
@@ -1184,7 +1254,7 @@ def parse_open_library_work(
         genre_label = "全球热读"
 
     is_cjk = has_cjk(title)
-    summary_zh = clean_summary_text(raw_desc, max_cjk_chars=68) if raw_desc and has_cjk(raw_desc) else ""
+    summary_zh = clean_summary_text(raw_desc, max_cjk_chars=35) if raw_desc and has_cjk(raw_desc) else ""
     needs_zh_localization = not summary_zh and not is_cjk
 
     return {
@@ -1313,7 +1383,7 @@ def enrich_apple_candidate(
         if raw_desc:
             enriched["raw_description"] = raw_desc
             if has_cjk(raw_desc):
-                enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=68)
+                enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=35)
                 enriched["summary_source"] = "upstream_zh"
                 enriched["needs_zh_localization"] = False
             else:
@@ -1354,7 +1424,7 @@ def enrich_open_library_candidate(
             if raw_desc:
                 enriched["raw_description"] = raw_desc
                 if has_cjk(raw_desc):
-                    enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=68)
+                    enriched["summary"] = clean_summary_text(raw_desc, max_cjk_chars=35)
                     enriched["summary_source"] = "upstream_zh"
                     enriched["needs_zh_localization"] = False
             work_genres, work_genre_label = normalize_genres(work_info.get("subjects"))
@@ -2292,6 +2362,8 @@ def build_daily_payload(
     # Optional LLM Chinese localization runs ONLY on final cover-verified books.
     llm_localized = False
     if selected_books:
+        for book in selected_books:
+            _prepare_editorial_copy(book)
         if llm_localizer is not None:
             selected_books, llm_localized = llm_localizer(selected_books)
         elif source_mode != "demo":
