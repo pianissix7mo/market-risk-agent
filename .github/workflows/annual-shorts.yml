@@ -1,6 +1,18 @@
 name: Annual Shorts
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "Annual channel to deliver (all preserves the daily schedule)"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - careers-future
+          - hard-math-decoded
+          - human-stars
+          - civilization-history
 
 permissions: {}
 
@@ -15,21 +27,20 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 1
-      matrix:
-        include:
-          - channel: careers-future
-            prefix: CAREERS_FUTURE
-          - channel: hard-math-decoded
-            prefix: HARD_MATH_DECODED
-          - channel: human-stars
-            prefix: HUMAN_STARS
-          - channel: civilization-history
-            prefix: CIVILIZATION_HISTORY
+      # Select only requested matrix jobs; an omitted input keeps the daily dispatch unchanged.
+      matrix: >-
+        ${{ fromJSON('{
+          "all":{"include":[{"channel":"careers-future","prefix":"CAREERS_FUTURE"},{"channel":"hard-math-decoded","prefix":"HARD_MATH_DECODED"},{"channel":"human-stars","prefix":"HUMAN_STARS"},{"channel":"civilization-history","prefix":"CIVILIZATION_HISTORY"}]},
+          "careers-future":{"include":[{"channel":"careers-future","prefix":"CAREERS_FUTURE"}]},
+          "hard-math-decoded":{"include":[{"channel":"hard-math-decoded","prefix":"HARD_MATH_DECODED"}]},
+          "human-stars":{"include":[{"channel":"human-stars","prefix":"HUMAN_STARS"}]},
+          "civilization-history":{"include":[{"channel":"civilization-history","prefix":"CIVILIZATION_HISTORY"}]}
+        }')[inputs.channel || 'all'] }}
     concurrency:
       group: annual-${{ matrix.channel }}
       cancel-in-progress: false
     env:
-      ENABLED: ${{ vars[format('{0}_ENABLED', matrix.prefix)] }}
+      ENABLED: ${{ (inputs.channel == '' || inputs.channel == 'all' || inputs.channel == matrix.channel) && vars[format('{0}_ENABLED', matrix.prefix)] || 'no' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         if: env.ENABLED == 'yes'
