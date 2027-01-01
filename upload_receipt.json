@@ -1,0 +1,25 @@
+{
+  "claim_id": "209e01cb3491419b85988dd66c766b78",
+  "pending_sha256": {
+    "snapshot": "90ad8f2188578d82bf2b5248fee069493ac8999bcd36299992871f5deacba704"
+  },
+  "channel": "market-risk",
+  "state_channel": "market-risk",
+  "market_date": "2026-12-31",
+  "status": "confirmed",
+  "video_id": "Km1n2N09gfY",
+  "privacy": "public",
+  "title": "10年美债 5.20%，比过去3年98%的日子都高｜美股风险中、机会低｜12月31日 #Shorts",
+  "signals": {
+    "risk": "中",
+    "opportunity": "低",
+    "qqq_close": 662.52
+  },
+  "run_id": "53059576178",
+  "run_attempt": "1",
+  "updated_at": "2027-01-01T00:07:01+00:00",
+  "date_toronto": "2026-12-31",
+  "uploaded_at": "2027-01-01T00:07:01+00:00",
+  "delivery_outcome": "newly_uploaded",
+  "channel_key": "finance"
+}
