@@ -27,6 +27,7 @@
     "anime-atlas:2026-12-31": {
       "channel": "anime-atlas",
       "claim_id": "06943fca990d45c8854cca3ba09516c4",
+      "date_toronto": "2026-12-31",
       "market_date": "2026-12-31",
       "pending_sha256": {
         "history": "1b1f05e220e2ee0a00959b73e5c3806d9f9c0028d75139f1817c927125c3d8b9",
@@ -41,10 +42,11 @@
         "risk": null
       },
       "state_channel": "anime-atlas",
-      "status": "pending",
+      "status": "confirmed",
       "title": "Dropping in the Next 24 Hours: Devils' Crest (Dec 31) #Shorts",
-      "updated_at": "2027-01-01T00:09:09+00:00",
-      "video_id": null
+      "updated_at": "2027-01-01T00:09:13+00:00",
+      "uploaded_at": "2027-01-01T00:09:13+00:00",
+      "video_id": "28wJ5B9Towo"
     }
   },
   "version": 1
