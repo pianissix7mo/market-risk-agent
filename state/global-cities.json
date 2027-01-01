@@ -27,6 +27,7 @@
     "global-cities:2026-12-31": {
       "channel": "global-cities",
       "claim_id": "dc97fcda47214f5eb3da6f0349c25526",
+      "date_toronto": "2026-12-31",
       "market_date": "2026-12-31",
       "pending_sha256": {
         "history": "1d1983a96ef7ecd19fb0e9c53d6249337558337b8210135c1e6e2d0dbb5f4015",
@@ -41,10 +42,11 @@
         "risk": null
       },
       "state_channel": "global-cities",
-      "status": "pending",
+      "status": "confirmed",
       "title": "全球昼夜温差之王｜昼夜温差圣地亚哥18.0°C｜12月31日 #Shorts",
-      "updated_at": "2027-01-01T00:11:37+00:00",
-      "video_id": null
+      "updated_at": "2027-01-01T00:11:41+00:00",
+      "uploaded_at": "2027-01-01T00:11:41+00:00",
+      "video_id": "R4KbAtZX20c"
     }
   },
   "version": 1
