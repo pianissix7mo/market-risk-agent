@@ -1286,9 +1286,11 @@ def _source_fallback_title(event_title: str, question: str, option: str) -> str:
     if model and len(dates) == 1 and _RELEASE.search(source):
         date_match = dates[0]
         date_zh = _format_date_zh(date_match[0])
-        if re.search(r"\b(?:by|before)\s*$", source[:date_match.start()], re.I):
-            prefix = f"Grok {model[1]}"
-            rendered = f"截至{date_zh}{prefix}仍未发布？" if _NEG_RELEASE.search(source) else f"{prefix}能在{date_zh}前发布吗？"
+        relation = re.search(r"\b(by|before)\s*$", source[:date_match.start()], re.I)
+        if relation:
+            prefix = f"截至{date_zh}" if relation[1].lower() == "by" else f"在{date_zh}之前"
+            verb = "仍未发布" if _NEG_RELEASE.search(source) else "会发布吗"
+            rendered = f"{prefix}，Grok {model[1]}{verb}？"
             if _preserves_conditions(rendered, source, label):
                 return rendered
     # Keep the original complete question and, if it does not already include
@@ -1522,13 +1524,16 @@ def select_top_events(
             scored.append(copy)
 
     scored.sort(
-        key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"]), x["slug"]),
+        # A reliable Chinese rule headline wins a score tie; never replace the
+        # actual contract or fabricate copy just to avoid English.
+        key=lambda x: (x["rank_score"], bool(re.search(r"[\u3400-\u9fff]", x.get("title_zh", ""))),
+                       x["volume_24hr"], abs(x["delta_24h_pp"]), x["slug"]),
         reverse=True,
     )
 
     selected: list[dict[str, Any]] = []
     overflow: list[dict[str, Any]] = []
-    cluster_counts: dict[str, int] = {}
+    cluster_counts: dict[str | tuple, int] = {}
 
     used_topics: set[tuple] = set()
 
@@ -1541,7 +1546,10 @@ def select_top_events(
         return True
 
     for item in scored:
-        cluster = item["cluster_key"]
+        # Different deadlines are distinct contracts but, if fresh alternatives
+        # exist, the same product's launches still only get one editorial slot.
+        cluster = next((key[:2] for key in _editorial_keys(item) if key[0] == "model-launch"),
+                       item["cluster_key"])
         if cluster_counts.get(cluster, 0) < max_per_cluster:
             if admit(item):
                 cluster_counts[cluster] = cluster_counts.get(cluster, 0) + 1
