@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -96,7 +98,105 @@ def claim(state, key, pending):
     return state
 
 
-# Only these numeric stage codes cross the private subprocess boundary.
+# Only fixed numeric codes cross the private subprocess boundary. The shell
+# maps these to constant diagnostic strings; never emit exception text or data.
+UPLOAD_NETWORK = 28
+UPLOAD_VERIFICATION = 29
+UPLOAD_AUTH_REFRESH = 30
+UPLOAD_HTTP_OTHER = 31
+UPLOAD_HTTP_CODES = {
+    (400, None): 40,
+    (401, None): 41,
+    (403, None): 42,
+    (404, None): 43,
+    (408, None): 44,
+    (409, None): 45,
+    (410, None): 46,
+    (412, None): 47,
+    (413, None): 48,
+    (429, None): 49,
+    (500, None): 50,
+    (501, None): 51,
+    (502, None): 52,
+    (503, None): 53,
+    (504, None): 54,
+    (400, "uploadLimitExceeded"): 60,
+    (400, "invalidTitle"): 61,
+    (400, "invalidDescription"): 62,
+    (400, "invalidCategoryId"): 63,
+    (400, "invalidTags"): 64,
+    (400, "invalidVideoMetadata"): 65,
+    (400, "badRequest"): 66,
+    (400, "invalidPublishAt"): 67,
+    (400, "defaultLanguageNotSet"): 68,
+    (400, "invalidRecordingDetails"): 69,
+    (401, "authError"): 70,
+    (401, "expired"): 71,
+    (403, "quotaExceeded"): 72,
+    (403, "uploadLimitExceeded"): 73,
+    (403, "dailyLimitExceeded"): 74,
+    (403, "rateLimitExceeded"): 75,
+    (403, "userRateLimitExceeded"): 76,
+    (403, "forbidden"): 77,
+    (403, "insufficientPermissions"): 78,
+    (403, "youtubeSignupRequired"): 79,
+    (403, "accessNotConfigured"): 80,
+    (403, "channelNotFound"): 81,
+    (403, "authenticatedUserAccountClosed"): 82,
+    (403, "authenticatedUserAccountSuspended"): 83,
+    (403, "authenticatedUserNotChannel"): 84,
+    (403, "channelClosed"): 85,
+    (403, "channelSuspended"): 86,
+    (403, "unsupportedSupervisedAccount"): 87,
+    (403, "forbiddenPrivacySetting"): 88,
+    (403, "forbiddenLicenseSetting"): 89,
+    (413, "uploadTooLarge"): 90,
+    (503, "backendError"): 91,
+}
+
+
+def upload_failure_code(exc):
+    from google.auth.exceptions import RefreshError, TransportError
+    from googleapiclient.errors import HttpError
+    from httplib2 import HttpLib2Error
+    from shared.youtube_upload import UploadResponseVerificationError
+
+    if isinstance(exc, UploadResponseVerificationError):
+        return UPLOAD_VERIFICATION
+    if isinstance(exc, RefreshError):
+        return UPLOAD_AUTH_REFRESH
+    if isinstance(exc, (TimeoutError, ConnectionError, socket.gaierror, ssl.SSLError,
+                        TransportError, HttpLib2Error)):
+        return UPLOAD_NETWORK
+    if not isinstance(exc, HttpError):
+        return 26  # Unknown upload failure; preserve uncertainty.
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if type(status) is not int:
+        return UPLOAD_HTTP_OTHER
+    fallback = UPLOAD_HTTP_CODES.get((status, None), UPLOAD_HTTP_OTHER)
+    content = getattr(exc, "content", None)
+    if not isinstance(content, (str, bytes)) or len(content) > 131072:
+        return fallback
+    try:
+        parsed = json.loads(content)
+        errors = parsed["error"]["errors"]
+        if not isinstance(errors, list) or not errors:
+            return fallback
+        reasons = {item["reason"] for item in errors}
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return fallback
+    # Multiple reasons, malformed responses, and unknown strings must not be
+    # reported as a definitive error, even if one reason appears on the list.
+    if len(reasons) != 1:
+        return fallback
+    reason = next(iter(reasons))
+    if not isinstance(reason, str):
+        return fallback
+    return UPLOAD_HTTP_CODES.get((status, reason), fallback)
+
+
+# Diagnostic codes describe the observed failure only, not proof of rejection.
+# Do not use them to decide whether it is safe to release the claim.
 def deliver(api, channel, day, row, video, credit, *, stage=lambda code: None):
     stage(24)  # account/metadata preflight
     youtube = api.build_youtube_client()
@@ -126,11 +226,13 @@ def deliver(api, channel, day, row, video, credit, *, stage=lambda code: None):
         video_id = api.upload_video(youtube, video, title, description, "public",
                                     expected_channel_id=verified, tags=["Shorts"])
     except Exception as exc:
+        stage(upload_failure_code(exc))
         if api._is_definitive_pre_upload_rejection(exc):
             api.delete_upload_state_entry(key, f"Release rejected {channel} {day}",
                                           channel=channel, claim_id=pending["claim_id"])
         raise
     if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        stage(UPLOAD_VERIFICATION)
         raise RuntimeError("Unknown result")
     stage(27)  # YouTube accepted the video; do not upload again
     now = datetime.now(timezone.utc)
