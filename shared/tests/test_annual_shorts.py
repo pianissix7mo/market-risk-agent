@@ -139,6 +139,114 @@ class Annual(unittest.TestCase):
             self.assertEqual(daily.cli(), 22)
         self.assertEqual(out.getvalue(), "")
 
+    def test_upload_diagnostic_codes_are_only_fixed_shell_messages(self):
+        import json
+        import subprocess
+        from pathlib import Path
+        from googleapiclient.errors import HttpError
+
+        workflow = (Path(daily.ROOT) / ".github/workflows/annual-shorts.yml").read_text()
+        shell = 'case "$status" in' + workflow.split('case "$status" in', 1)[1].split("          exit 1", 1)[0]
+        for (status, reason), code in daily.UPLOAD_HTTP_CODES.items():
+            with self.subTest(status=status, reason=reason):
+                fixture = {"error": {"message": "PRIVATE-FIXTURE",
+                                     "errors": [{"reason": reason or "PRIVATE-FIXTURE"}]}}
+                exc = HttpError(Mock(status=status, reason="PRIVATE-FIXTURE"), json.dumps(fixture).encode())
+                self.assertEqual(daily.upload_failure_code(exc), code)
+                result = subprocess.run(["bash", "-c", "status=$1\n" + shell, "_", str(code)],
+                                        check=True, text=True, capture_output=True)
+                self.assertIn(f"upload (HTTP {status}; reason={reason or 'unclassified'})", result.stdout)
+                self.assertNotIn("PRIVATE-FIXTURE", result.stdout + result.stderr)
+        for code, label in [(26, "unknown exception"), (28, "network/transport"),
+                            (29, "response verification"), (30, "OAuth refresh"),
+                            (31, "unclassified HTTP error")]:
+            result = subprocess.run(["bash", "-c", "status=$1\n" + shell, "_", str(code)],
+                                    check=True, text=True, capture_output=True)
+            self.assertIn(f"upload ({label})", result.stdout)
+
+    def test_untrusted_upload_diagnostics_do_not_promote_ambiguous_reasons(self):
+        from googleapiclient.errors import HttpError
+        for payload in (b"{}",
+                        b'{"error":{"errors":[{"reason":"quotaExceeded"},{"reason":"PRIVATE-FIXTURE"}]}}',
+                        b'{"error":{"errors":[{"reason":["quotaExceeded"]}]}}',
+                        b'{"error":{"errors":[{"reason":"quotaExceeded"},{}]}}',
+                        b'{"error":{"errors":[{"reason":"quotaExceeded\\nPRIVATE-FIXTURE"}]}}',
+                        b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}' + b" " * 131072,
+                        b"not-json"):
+            with self.subTest(payload=payload[:120]):
+                exc = HttpError(Mock(status=403, reason="PRIVATE-FIXTURE"), b"{}")
+                exc.content = payload
+                self.assertEqual(daily.upload_failure_code(exc), daily.UPLOAD_HTTP_CODES[(403, None)])
+
+    @patch.object(daily.history_store, "toronto_date_str", return_value=DAY)
+    @patch.object(daily.state_sync, "update_json_file")
+    def test_upload_diagnostic_preserves_claim_and_rollback_rules(self, reserve, clock):
+        import contextlib
+        from google.auth.exceptions import RefreshError, TransportError
+        from googleapiclient.errors import HttpError
+        from shared import youtube_upload
+
+        def http(status, body):
+            return HttpError(Mock(status=status, reason="PRIVATE-FIXTURE"), body)
+
+        cases = [
+            (http(400, b'{"error":{"errors":[{"reason":"uploadLimitExceeded"}]}}'),
+             daily.UPLOAD_HTTP_CODES[(400, "uploadLimitExceeded")], True),
+            (http(403, b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}'),
+             daily.UPLOAD_HTTP_CODES[(403, "quotaExceeded")], True),
+            (http(403, b'{"error":{"errors":[{"reason":"PRIVATE-FIXTURE"}]}}'),
+             daily.UPLOAD_HTTP_CODES[(403, None)], False),
+            (http(403, b'{"error":{"errors":[{"reason":"channelSuspended"}]}}'),
+             daily.UPLOAD_HTTP_CODES[(403, "channelSuspended")], False),
+            (http(503, b"{}"), daily.UPLOAD_HTTP_CODES[(503, None)], False),
+            (TimeoutError("PRIVATE-FIXTURE"), daily.UPLOAD_NETWORK, False),
+            (TransportError("PRIVATE-FIXTURE"), daily.UPLOAD_NETWORK, False),
+            (RefreshError("PRIVATE-FIXTURE"), daily.UPLOAD_AUTH_REFRESH, False),
+            (youtube_upload.UploadResponseVerificationError("PRIVATE-FIXTURE"), daily.UPLOAD_VERIFICATION, False),
+            (RuntimeError("PRIVATE-FIXTURE"), 26, False),
+            (None, daily.UPLOAD_VERIFICATION, False),  # Empty returned video ID.
+        ]
+        for exc, code, rollback in cases:
+            with self.subTest(code=code, rollback=rollback):
+                api = Mock()
+                api.upload_video.side_effect = exc
+                api.upload_video.return_value = ""
+                api._is_definitive_pre_upload_rejection.side_effect = youtube_upload._is_definitive_pre_upload_rejection
+                out = io.StringIO()
+                def deliver(stage):
+                    daily.deliver(api, MATH, DAY, ROW, "video", "", stage=stage)
+                with patch.object(daily, "main", side_effect=deliver), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    self.assertEqual(daily.cli(), code)
+                self.assertEqual(out.getvalue(), "")
+                api.upload_video.assert_called_once()
+                self.assertEqual(api.delete_upload_state_entry.call_count, int(rollback))
+                api.update_upload_state_entry.assert_not_called()
+
+        # A failed rollback must not erase the original, sanitized diagnostic.
+        api = Mock()
+        api.upload_video.side_effect = cases[0][0]
+        api._is_definitive_pre_upload_rejection.return_value = True
+        api.delete_upload_state_entry.side_effect = RuntimeError("PRIVATE-FIXTURE")
+        with patch.object(daily, "main", side_effect=lambda stage: daily.deliver(
+                api, MATH, DAY, ROW, "video", "", stage=stage)):
+            self.assertEqual(daily.cli(), cases[0][1])
+        api.update_upload_state_entry.assert_not_called()
+
+    @patch("shared.youtube_upload.MediaFileUpload")
+    def test_shared_uploader_flags_unverified_response(self, media):
+        from pathlib import Path
+        from shared import youtube_upload
+
+        youtube = Mock()
+        request = youtube.videos.return_value.insert.return_value
+        for response in ([], {"snippet": "bad"}, {"snippet": {"channelId": "right"},
+                          "status": {"privacyStatus": "public"}}):
+            with self.subTest(response=response):
+                request.next_chunk.return_value = (None, response)
+                with self.assertRaises(youtube_upload.UploadResponseVerificationError):
+                    youtube_upload.upload_video(youtube, Path("test.mp4"), "title", "description",
+                                                "public", expected_channel_id="right")
+
     def test_racing_claims(self):
         pending = dict(daily.identifiers(MATH, ROW), claim_id="one", status="pending")
         state = daily.claim({"uploads": {}}, "test:" + DAY, pending)
