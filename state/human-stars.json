@@ -2,9 +2,13 @@
   "uploads": {
     "human-stars:2026-12-31": {
       "claim_id": "4441f9b61a444caaadf8247dd34380d1",
+      "date_toronto": "2026-12-31",
       "episode_id": "PH2027-365",
-      "status": "pending",
-      "subject_id": "622f57b6df876a42e925e90d25b85dc535f7dd5d567833a07b029ead05e107f6"
+      "scheduled_date_toronto": "2026-12-31",
+      "status": "confirmed",
+      "subject_id": "622f57b6df876a42e925e90d25b85dc535f7dd5d567833a07b029ead05e107f6",
+      "uploaded_at": "2027-01-01T00:15:45.575568+00:00",
+      "video_id": "GuuTp_YtK5Q"
     }
   },
   "version": 1
