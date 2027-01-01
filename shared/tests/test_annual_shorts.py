@@ -12,6 +12,27 @@ DAY = "2027-01-01"
 
 
 class Annual(unittest.TestCase):
+    def test_workflow_single_channel_dispatch_matrix(self):
+        import json
+        import re
+        workflow = (daily.ROOT / ".github/workflows/annual-shorts.yml").read_text()
+        match = re.search(r"matrix: >-\s+\$\{\{ fromJSON\('(.*?)'\)\[inputs\.channel \|\| 'all'\]\s*\}\}", workflow, re.S)
+        self.assertIsNotNone(match)
+        matrix = json.loads(match.group(1))
+        expected = {"careers-future": "CAREERS_FUTURE", "hard-math-decoded": "HARD_MATH_DECODED",
+                    "human-stars": "HUMAN_STARS", "civilization-history": "CIVILIZATION_HISTORY"}
+        self.assertEqual(set(matrix), {"all", *expected})
+        self.assertEqual(matrix["all"]["include"],
+                         [{"channel": channel, "prefix": prefix} for channel, prefix in expected.items()])
+        for channel, prefix in expected.items():
+            self.assertEqual(matrix[channel]["include"], [{"channel": channel, "prefix": prefix}])
+        self.assertIn("default: all", workflow)
+        self.assertIn("required: false", workflow)
+        self.assertIn("inputs.channel == matrix.channel", workflow)
+        self.assertEqual(workflow.count("if: env.ENABLED == 'yes'"), 5)
+        publish_all = (daily.ROOT / ".github/workflows/publish-all.yml").read_text()
+        self.assertIn('dispatch_workflow "annual-shorts.yml"', publish_all)
+
     def test_toronto_and_order(self):
         utc = datetime.fromisoformat("2027-01-02T00:00:00+00:00")
         self.assertEqual(daily.history_store.toronto_date_str(utc), DAY)
