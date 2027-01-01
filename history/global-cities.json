@@ -23,8 +23,31 @@
         }
       },
       "recorded_at": "2026-12-31T00:57:28+00:00"
+    },
+    "2026-12-31": {
+      "date_toronto": "2026-12-31",
+      "meta": {
+        "bad": {
+          "days": 1,
+          "id": "riyadh"
+        },
+        "clean": {
+          "days": 2,
+          "id": "honiara"
+        },
+        "cold": {
+          "days": 2,
+          "id": "yakutsk"
+        },
+        "comfort": [],
+        "hot": {
+          "days": 1,
+          "id": "rio-de-janeiro"
+        }
+      },
+      "recorded_at": "2027-01-01T00:11:43+00:00"
     }
   },
-  "updated_at": "2026-12-31T00:57:28+00:00",
+  "updated_at": "2027-01-01T00:11:43+00:00",
   "version": 1
 }
