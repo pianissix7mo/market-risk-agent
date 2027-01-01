@@ -27,6 +27,7 @@
     "space-archive:2026-12-31": {
       "channel": "space-archive",
       "claim_id": "88b84d9563da4c9b88c2df39c08e578e",
+      "date_toronto": "2026-12-31",
       "market_date": "2026-12-31",
       "pending_sha256": {
         "history": "e80613fdc38e8cd09b89002883867641bc90e892aa3da0e30c217662b57b6c24",
@@ -41,10 +42,11 @@
         "risk": null
       },
       "state_channel": "space-archive",
-      "status": "pending",
+      "status": "confirmed",
       "title": "今日宇宙态势雷达｜地磁G0平静(Kp 2.33)·SpaceX发射T-6d 23h·小行星1.60 LD飞掠｜12月31日 #Shorts",
-      "updated_at": "2027-01-01T00:09:54+00:00",
-      "video_id": null
+      "updated_at": "2027-01-01T00:09:58+00:00",
+      "uploaded_at": "2027-01-01T00:09:58+00:00",
+      "video_id": "CNG4PFd0UVg"
     }
   },
   "version": 1
