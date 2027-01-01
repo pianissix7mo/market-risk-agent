@@ -23,6 +23,28 @@
       "updated_at": "2026-12-31T00:57:26+00:00",
       "uploaded_at": "2026-12-31T00:57:26+00:00",
       "video_id": "yU4okrGHfa8"
+    },
+    "global-cities:2026-12-31": {
+      "channel": "global-cities",
+      "claim_id": "dc97fcda47214f5eb3da6f0349c25526",
+      "market_date": "2026-12-31",
+      "pending_sha256": {
+        "history": "1d1983a96ef7ecd19fb0e9c53d6249337558337b8210135c1e6e2d0dbb5f4015",
+        "snapshot": "3037128c3245da49604e1ed1e59a76fdc786e89f5bea46e512a7f488581411b9"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53060177993",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "global-cities",
+      "status": "pending",
+      "title": "全球昼夜温差之王｜昼夜温差圣地亚哥18.0°C｜12月31日 #Shorts",
+      "updated_at": "2027-01-01T00:11:37+00:00",
+      "video_id": null
     }
   },
   "version": 1
