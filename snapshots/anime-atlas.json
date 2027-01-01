@@ -68,8 +68,69 @@
       "date_toronto": "2026-12-30",
       "recorded_at": "2026-12-31T00:54:46+00:00",
       "video_id": "ChwLiTOZkAw"
+    },
+    "2026-12-31": {
+      "data": {
+        "board_title": "Dropping in the Next 24 Hours",
+        "lead_anime_id": 203275,
+        "market_date": "2026-12-31",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "slot": "thu",
+        "snapshot_ranks": {},
+        "top5": [
+          {
+            "average_score": 51,
+            "delta_label": "IN 12H",
+            "id": 203275,
+            "popularity": 16734,
+            "rank": 1,
+            "title": "Devils' Crest",
+            "trending": 7
+          },
+          {
+            "average_score": null,
+            "delta_label": "IN 13H",
+            "id": 207782,
+            "popularity": 6293,
+            "rank": 2,
+            "title": "The Final-Boss Prince is Somehow Obsessed with the Chubby Villainess: Reincarnated Me",
+            "trending": 3
+          },
+          {
+            "average_score": null,
+            "delta_label": "IN 16H",
+            "id": 174427,
+            "popularity": 5458,
+            "rank": 3,
+            "title": "Zombie no Afureta Sekai de Ore dake ga Osowarenai",
+            "trending": 3
+          },
+          {
+            "average_score": null,
+            "delta_label": "IN 17H",
+            "id": 217008,
+            "popularity": 674,
+            "rank": 4,
+            "title": "Shin Oishinbo",
+            "trending": 0
+          },
+          {
+            "average_score": null,
+            "delta_label": "IN 3H",
+            "id": 202846,
+            "popularity": 441,
+            "rank": 5,
+            "title": "RAKSHASA STREET 5",
+            "trending": 0
+          }
+        ]
+      },
+      "date_toronto": "2026-12-31",
+      "recorded_at": "2027-01-01T00:09:15+00:00",
+      "video_id": "28wJ5B9Towo"
     }
   },
-  "updated_at": "2026-12-31T00:54:46+00:00",
+  "updated_at": "2027-01-01T00:09:15+00:00",
   "version": 1
 }
