@@ -64,8 +64,71 @@
       "date_toronto": "2026-12-30",
       "recorded_at": "2026-12-31T00:53:43+00:00",
       "video_id": "XBerKJJwhbM"
+    },
+    "2026-12-31": {
+      "data": {
+        "events": [
+          {
+            "category": "AI科技",
+            "delta_24h_pp": 69.45,
+            "id": "689437",
+            "market_id": "2874991",
+            "probability": 0.697,
+            "rank": 1,
+            "title_zh": "截至2026年12月31日，Grok 5会发布吗？",
+            "volume_24hr": 160890.34
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": 59.4,
+            "id": "1064297",
+            "market_id": "7504242",
+            "probability": 0.679,
+            "rank": 2,
+            "title_zh": "截至2026年12月31日，下一款Grok模型（4.8+）会发布吗？",
+            "volume_24hr": 117025.76
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": -59.150000000000006,
+            "id": "1492177",
+            "market_id": "7518574",
+            "probability": 0.3045,
+            "rank": 3,
+            "title_zh": "截至2026年12月31日，下一款Grok模型（4.8+）是否未发布？",
+            "volume_24hr": 103621.83
+          },
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": -21.5,
+            "id": "1427758",
+            "market_id": "7183274",
+            "probability": 0.45,
+            "rank": 4,
+            "title_zh": "截至2027年1月31日，会有欧盟国家因新破坏袭击指责俄罗斯吗？",
+            "volume_24hr": 110699.43
+          },
+          {
+            "category": "宏观利率",
+            "delta_24h_pp": 16.0,
+            "id": "1535491",
+            "market_id": "7707955",
+            "probability": 0.455,
+            "rank": 5,
+            "title_zh": "Will the Fed increase interest rates by 25 bps after the June 2027 meeting? · 25 bps increase",
+            "volume_24hr": 68308.31
+          }
+        ],
+        "market_date": "2026-12-31",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "total_volume_24hr": 560545.67
+      },
+      "date_toronto": "2026-12-31",
+      "recorded_at": "2027-01-01T00:08:50+00:00",
+      "video_id": "yklXQIRXNqc"
     }
   },
-  "updated_at": "2026-12-31T00:53:43+00:00",
+  "updated_at": "2027-01-01T00:08:50+00:00",
   "version": 1
 }
