@@ -23,6 +23,28 @@
       "updated_at": "2026-12-31T00:56:38+00:00",
       "uploaded_at": "2026-12-31T00:56:38+00:00",
       "video_id": "EIKBsKBCsIY"
+    },
+    "world-anomalies:2026-12-31": {
+      "channel": "world-anomalies",
+      "claim_id": "7aaa9beec30a4e85abb050cee85fec22",
+      "market_date": "2026-12-31",
+      "pending_sha256": {
+        "history": "da09cd9505a3118abc339e6fa3f68e25196a248932406de5058a1924149cb586",
+        "snapshot": "74f0576894e41453eae619e0e111291460da9d149f1c20cfadc70d5d3bcd43cd"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53060073947",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "world-anomalies",
+      "status": "pending",
+      "title": "24小时地球异常监控雷达｜最强M6.0(活跃)·M4.5+共8次·火山1·野火1·风暴0｜12月31日 #Shorts",
+      "updated_at": "2027-01-01T00:10:48+00:00",
+      "video_id": null
     }
   },
   "version": 1
