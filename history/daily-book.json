@@ -12,8 +12,20 @@
         "title": "Pride and Prejudice"
       },
       "recorded_at": "2026-12-31T00:58:36+00:00"
+    },
+    "apple:894590128": {
+      "date_toronto": "2026-12-31",
+      "meta": {
+        "author": "吴乘权",
+        "kind": "recommended",
+        "market_date": "2026-12-31",
+        "source_chart": "apple_tw_free",
+        "tier": 1,
+        "title": "古文观止"
+      },
+      "recorded_at": "2027-01-01T00:13:28+00:00"
     }
   },
-  "updated_at": "2026-12-31T00:58:36+00:00",
+  "updated_at": "2027-01-01T00:13:28+00:00",
   "version": 1
 }
