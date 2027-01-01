@@ -1206,6 +1206,10 @@ def _preserves_conditions(candidate: str, question: str, option: str) -> bool:
     for m in re.finditer(r"\b(" + "|".join(MONTH_MAP) + r")\b", source_without_dates, re.I):
         if not re.search(rf"(?<!\d)0?{MONTH_MAP[m[1].lower()]}月", candidate):
             return False
+    # "After the June 2027 meeting" is not "before/during the meeting".
+    if re.search(r"\bafter (?:the )?(?:" + "|".join(MONTH_MAP) + r") 20\d{2} (?:FOMC )?meeting\b", question, re.I):
+        if not re.search(r"(?:会议|议息|会)(?:结束)?(?:之|以)?后", candidate):
+            return False
     if _RELEASE.search(source):
         if not re.search(r"发布|推出|上线|问世", candidate):
             return False
@@ -1250,7 +1254,7 @@ def _preserves_conditions(candidate: str, question: str, option: str) -> bool:
     # Keep known named products/actors where they are explicitly part of
     # the source question. Unknown translations still use the source fallback.
     for brand, zh in {
-        "Grok": "", "OpenAI": "", "ChatGPT": "", "Anthropic": "", "Claude": "",
+        "Fed": "美联储", "Grok": "", "OpenAI": "", "ChatGPT": "", "Anthropic": "", "Claude": "",
         "Gemini": "", "DeepSeek": "深度求索", "Google": "谷歌", "Nvidia": "英伟达",
     }.items():
         pattern = r"(?<![A-Za-z0-9])" + brand + r"(?![A-Za-z0-9])"
@@ -1263,8 +1267,20 @@ def _source_fallback_title(event_title: str, question: str, option: str) -> str:
     """Prefer complete selected-leg wording when a compact rule loses meaning."""
     source = question.strip() or event_title.strip()
     label = option.strip()
-    # Common Grok boards have two distinct release questions, one of them
-    # negative. Keep both short even without the provider.
+    # Translate the selected leg, not the generic parent "Fed Decision in June?".
+    # Full matching avoids dropping qualifiers (e.g. "at least" or multiple meetings).
+    fed = re.fullmatch(
+        r"Will (?:the )?(?:Fed|Federal Reserve) (increase|decrease|cut|raise|lower|hike) "
+        r"(?:interest )?rates? by (\d+(?:\.\d+)?) (?:bps?|basis points?) "
+        r"after (?:the )?(" + "|".join(MONTH_MAP) + r") (20\d{2}) (?:FOMC )?meeting\??",
+        source, re.I,
+    )
+    if fed:
+        verb = "加息" if fed[1].lower() in {"increase", "raise", "hike"} else "降息"
+        rendered = f"美联储会在{fed[4]}年{MONTH_MAP[fed[3].lower()]}月会议后{verb}{fed[2]}基点吗？"
+        if _preserves_conditions(rendered, source, label):
+            return rendered
+    # Preserve the polarity of the representative release question without the provider.
     dates = list(_EN_DATE.finditer(source))
     model = re.search(r"\bGrok\s+(?:model\s+)?\(?(\d+(?:\.\d+)?\+?)\)?", source, re.I)
     if model and len(dates) == 1 and _RELEASE.search(source):
@@ -1324,7 +1340,8 @@ def maybe_polish_titles_with_llm(
     for item in items:
         candidate = titles.get(item["id"], "").strip()
         if (gemini_copy.plain_zh(candidate, low=4, high=56) and _visual_weight(candidate) <= 32
-                and not _GAMBLING.search(candidate)):
+                and not _GAMBLING.search(candidate)
+                and not re.search(r"\b(?:will the|be released by|interest rates by|after the meeting)\b", candidate, re.I)):
             # Preserve checkable numeric sub-options even when an otherwise fluent
             # response omits them. Leave the deterministic original if in doubt.
             row = source_by_id.get(item["id"])
@@ -1359,6 +1376,34 @@ def _topic_cluster_key(event: dict[str, Any]) -> str:
     if "ai-rankings" in tags or "best-ai-model" in slug:
         return "best-ai"
     return slug
+
+
+# Clusters above are diversity preferences. These keys are hard exclusions, even
+# in overflow/cooldown backfill. Never combine prices of separate contracts.
+def _editorial_keys(item: dict[str, Any]) -> set[tuple]:
+    q = " ".join(str(item.get("question_en") or item.get("title_en") or "").casefold().split()).strip(" ?")
+    label = " ".join(str(item.get("group_item_title") or item.get("outcome_label") or "").casefold().split())
+    keys = {("market", item["market_id"])} if item.get("market_id") else set()
+    if q:
+        # Normalize only an explicit yes/no question's auxiliary negation.
+        # Keep the complete predicate, dates and named outcome: no fuzzy
+        # keyword matching of different candidates, countries or policies.
+        predicate = re.sub(r"^won['’]t ", "will ", q)
+        predicate = re.sub(r"^(will [^?!;]{1,80}?) not (?=\w)", r"\1 ", predicate)
+        keys.add(("question", predicate, "" if label in {"", "yes", "no"} else label))
+    # A dated launch/no-launch of adjacent versions of the same model family
+    # is one editorial story. Don't group benchmarks, valuations, platforms,
+    # geographies, other products, or different release windows.
+    release = re.fullmatch(
+        r"(?:will (?:there be )?)?(?:no |not |next )*(grok|gpt|gemini|claude)"
+        r"[ -]*(?:model\s*)?\(?\d+(?:\.\d+)*\+?\)?\s+"
+        r"(?:be |not be )?(?:released?|launched?)\s+(by|before|on) (.+)", q)
+    if release:
+        when = _EN_DATE.fullmatch(release[3])
+        if when:
+            keys.add(("model-launch", release[1], release[2], MONTH_MAP[when[1].lower()],
+                      int(when[2]), when[3] or item.get("end_date") or ""))
+    return keys
 
 
 def compute_rank_score(
@@ -1485,11 +1530,21 @@ def select_top_events(
     overflow: list[dict[str, Any]] = []
     cluster_counts: dict[str, int] = {}
 
+    used_topics: set[tuple] = set()
+
+    def admit(item: dict[str, Any]) -> bool:
+        keys = _editorial_keys(item)
+        if used_topics.intersection(keys):
+            return False
+        used_topics.update(keys)
+        selected.append(item)
+        return True
+
     for item in scored:
         cluster = item["cluster_key"]
         if cluster_counts.get(cluster, 0) < max_per_cluster:
-            selected.append(item)
-            cluster_counts[cluster] = cluster_counts.get(cluster, 0) + 1
+            if admit(item):
+                cluster_counts[cluster] = cluster_counts.get(cluster, 0) + 1
         else:
             overflow.append(item)
         if len(selected) >= top_n:
@@ -1499,7 +1554,7 @@ def select_top_events(
     for item in overflow:
         if len(selected) >= top_n:
             break
-        selected.append(item)
+        admit(item)
 
     selected.sort(
         key=lambda x: (x["rank_score"], x["volume_24hr"], abs(x["delta_24h_pp"])),
@@ -1508,7 +1563,11 @@ def select_top_events(
     missing = min(top_n, MIN_VALID_EVENTS) - len(selected)
     if missing > 0:
         cooled.sort(key=lambda x: x["volume_24hr"], reverse=True)
-        selected.extend(cooled[:missing])
+        for item in cooled:
+            if admit(item):
+                missing -= 1
+                if not missing:
+                    break
     for rank, item in enumerate(selected, start=1):
         item["rank"] = rank
     return selected
