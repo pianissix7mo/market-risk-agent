@@ -12,9 +12,13 @@
     },
     "hard-math-decoded:2027-01-01": {
       "claim_id": "80d751593772492e99d8bbb959cfbafb",
+      "date_toronto": "2027-01-01",
       "episode_id": "MATH2027-002",
-      "status": "pending",
-      "subject_id": "1dbf2d1a4d650e3bd87f1fb2e33b04aa0e387583e073527c97682ba4dce3498e"
+      "scheduled_date_toronto": "2027-01-01",
+      "status": "confirmed",
+      "subject_id": "1dbf2d1a4d650e3bd87f1fb2e33b04aa0e387583e073527c97682ba4dce3498e",
+      "uploaded_at": "2027-01-02T00:14:40.691709+00:00",
+      "video_id": "dfsYjd3CsuQ"
     }
   },
   "version": 1
