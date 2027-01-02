@@ -9,6 +9,12 @@
       "subject_id": "622f57b6df876a42e925e90d25b85dc535f7dd5d567833a07b029ead05e107f6",
       "uploaded_at": "2027-01-01T00:15:45.575568+00:00",
       "video_id": "GuuTp_YtK5Q"
+    },
+    "human-stars:2027-01-01": {
+      "claim_id": "e29a4a3691f342fda44deac4e04decba",
+      "episode_id": "PH2027-001",
+      "status": "pending",
+      "subject_id": "beee4aded9e7f330dada53806fca4dca2f8b839d146fcf9aa8b99bf125ce3080"
     }
   },
   "version": 1
