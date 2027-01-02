@@ -631,6 +631,7 @@ class YouTubeChannelLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
             bad_entries = [
+                None,
                 {"status": "confirmed", "video_id": ""},
                 {"status": "confirmed", "video_id": "   "},
                 {"status": "confirmed"},
@@ -660,6 +661,34 @@ class YouTubeChannelLockTests(unittest.TestCase):
                         )
                     auth.assert_not_called()
                     upload.assert_not_called()
+
+    def test_upload_ledger_distinguishes_absent_null_and_pending_keys(self) -> None:
+        key = "daily-book:2026-12-30"
+        pending = {"status": "pending", "claim_id": "old-claim", "run_id": "old-run"}
+        claim = {"status": "pending", "claim_id": "new-claim"}
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path, _ = self._prepare_upload_fixture(Path(tmp))
+            with mock.patch.object(youtube_upload, "load_upload_state", return_value=({"uploads": {}}, "sha")):
+                self.assertEqual(
+                    youtube_upload.check_upload_ledger(data_path, channel="daily-book")["status"], "new"
+                )
+            with mock.patch.object(youtube_upload, "load_upload_state", return_value=({"uploads": {key: pending}}, "sha")):
+                with self.assertRaisesRegex(RuntimeError, "pending"):
+                    youtube_upload.check_upload_ledger(data_path, channel="daily-book")
+
+        # A corrupt null may also appear during the atomic claim, after a
+        # successful preflight read. It and a competing pending must survive.
+        for value in (None, pending):
+            state = {"uploads": {key: value}}
+            def fake_update(path, updater, message, **kwargs):
+                return updater(state), "sha"
+            with mock.patch.object(state_sync, "update_json_file", side_effect=fake_update):
+                with self.assertRaises(RuntimeError):
+                    youtube_upload.update_upload_state_entry(
+                        key, claim, "claim", channel="daily-book"
+                    )
+            self.assertIn(key, state["uploads"])
+            self.assertEqual(state["uploads"][key], value)
 
     def test_delete_upload_state_entry_requires_nonempty_matching_claim_id_for_pending(self) -> None:
         key = "daily-book:2026-12-30"
