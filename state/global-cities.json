@@ -51,6 +51,7 @@
     "global-cities:2027-01-01": {
       "channel": "global-cities",
       "claim_id": "84522a25411a4f799194a4a97332fd1a",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "65ecb15cd47554699b08a096da952f3debed89bf34de64f32544b26a929502d6",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "global-cities",
-      "status": "pending",
+      "status": "confirmed",
       "title": "欧洲与美洲 · 极温与空气｜最热马拉开波+34.0°C·最冷费尔班克斯-25.5°C·最差AQI 圣地亚哥161｜1月1日 #Shorts",
-      "updated_at": "2027-01-02T00:12:06+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:12:09+00:00",
+      "uploaded_at": "2027-01-02T00:12:09+00:00",
+      "video_id": "kYxmXctpRaQ"
     }
   },
   "version": 1
