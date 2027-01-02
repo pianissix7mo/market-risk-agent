@@ -27,6 +27,7 @@
     "health-planet:2027-01-01": {
       "channel": "health-planet",
       "claim_id": "56df05753f914a4ebbadebb6264f643d",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "3621a4b15d6d264ebe54e2fc3d808820c00bdd0cae08d83f28df79f0ef4ad074",
@@ -41,10 +42,11 @@
         "risk": null
       },
       "state_channel": "health-planet",
-      "status": "pending",
+      "status": "confirmed",
       "title": "健康星球｜The Lancet 最新循证健康临床试验（1月1日）#Shorts",
-      "updated_at": "2027-01-02T00:13:13+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:13:18+00:00",
+      "uploaded_at": "2027-01-02T00:13:18+00:00",
+      "video_id": "bmD3moZRESA"
     }
   },
   "version": 1
