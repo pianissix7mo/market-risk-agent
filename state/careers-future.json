@@ -12,9 +12,13 @@
     },
     "careers-future:2027-01-01": {
       "claim_id": "b75eced82dd74944ab0fcb59e83655d2",
+      "date_toronto": "2027-01-01",
       "episode_id": "PF2027-002",
-      "status": "pending",
-      "subject_id": "391ac3b88871f0074f4384f762590d8891024cc3c7c22bbdc703f76b77cf9c64"
+      "scheduled_date_toronto": "2027-01-01",
+      "status": "confirmed",
+      "subject_id": "391ac3b88871f0074f4384f762590d8891024cc3c7c22bbdc703f76b77cf9c64",
+      "uploaded_at": "2027-01-02T00:13:40.549237+00:00",
+      "video_id": "b_nc9gPHo7s"
     }
   },
   "version": 1
