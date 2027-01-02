@@ -9,6 +9,12 @@
       "subject_id": "c9f396827afa4e1fde93beb78a2cbf480913af9be17aee09c04c90002951b08e",
       "uploaded_at": "2027-01-01T00:13:33.676367+00:00",
       "video_id": "Jc7zx7dJVfQ"
+    },
+    "careers-future:2027-01-01": {
+      "claim_id": "b75eced82dd74944ab0fcb59e83655d2",
+      "episode_id": "PF2027-002",
+      "status": "pending",
+      "subject_id": "391ac3b88871f0074f4384f762590d8891024cc3c7c22bbdc703f76b77cf9c64"
     }
   },
   "version": 1
