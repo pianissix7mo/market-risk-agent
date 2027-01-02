@@ -3201,8 +3201,8 @@ def _normalize_structured_abstract(abstract_text: str) -> str:
     return _clean_text(marked)
 
 
-def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
-    """Extract concise bilingual sample size, duration, and effect metrics from an English abstract."""
+def _extract_quantitative_cues(abstract_text: str, *, findings_text: str = "") -> dict[str, str]:
+    """Extract study scope from the supplied study text and effects only from its results."""
     cleaned = _clean_text(abstract_text)
     cues: dict[str, str] = {}
     sample_re = re.compile(
@@ -3251,7 +3251,7 @@ def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
     effect_m = re.search(
         r"(\d+(?:\.\d+)?%\s+(?:lower|higher|reduced|decreased|increased)\s+[a-z][a-z\s-]{3,36}|"
         r"(?:HR|OR|RR)\s*[=:,]?\s*0?\.\d+(?:\s*\(95%\s*CI[^)]{1,24}\))?)",
-        cleaned,
+        _clean_text(findings_text),
         re.IGNORECASE,
     )
     if effect_m:
@@ -3286,7 +3286,6 @@ def _extract_abstract_sections(abstract_text: str) -> dict[str, str]:
                 if sec_body:
                     sections[sec_name] = sec_body
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 25]
-    non_funding_sentences = [s for s in sentences if not re.match(r"^Funding\b", s, re.IGNORECASE)]
     return {
         "context": (
             sections.get("OBJECTIVE")
@@ -3295,16 +3294,20 @@ def _extract_abstract_sections(abstract_text: str) -> dict[str, str]:
             or sections.get("METHODS")
             or (sentences[0] if sentences else cleaned)
         ),
+        "scope": " ".join(text for key, text in sections.items()
+                          if key in {"METHOD", "METHODS", "DESIGN", "PARTICIPANTS", "RESULTS", "FINDINGS"}),
         "findings": (
             sections.get("FINDINGS")
             or sections.get("RESULTS")
-            or (sentences[1] if len(sentences) >= 2 else cleaned)
+            or ""  # An arbitrary sentence is not verified current-study results.
         ),
         "conclusion": (
             sections.get("CONCLUSIONS")
             or sections.get("CONCLUSION")
             or sections.get("INTERPRETATION")
-            or (non_funding_sentences[-1] if non_funding_sentences else (sentences[-1] if sentences else cleaned))
+            or sections.get("FINDINGS")
+            or sections.get("RESULTS")
+            or ""
         ),
     }
 
@@ -3339,13 +3342,17 @@ def _build_epmc_structured_zh_fallback(
 ) -> dict[str, Any]:
     """Zero-LLM-key structured Chinese framing + concise bilingual data highlights (no English wall)."""
     study_design_zh, study_short_zh = _detect_study_design_zh(pub_types, f"{paper_title} {abstract_text}")
-    cues = _extract_quantitative_cues(abstract_text)
     sections = _extract_abstract_sections(abstract_text)
+    cues = _extract_quantitative_cues(sections["scope"], findings_text=sections["findings"])
 
     scope_bits = [bit for bit in (cues.get("sample_zh"), cues.get("duration_zh")) if bit]
     scope_zh = "，".join(scope_bits) if scope_bits else "同行评审原始临床/人群证据"
     short_title_en = _truncate(paper_title, 66)
     finding_snippet = cues.get("metric_en") or _truncate(_select_finding_highlight(sections["findings"]), 84)
+    finding_line = (
+        f"关键实证数据（双语核对）：{finding_snippet}" if finding_snippet
+        else "研究结果详见原论文。"
+    )
     conclusion_snippet = _truncate(sections["conclusion"], 76)
 
     title_zh = f"{journal} 最新{theme_zh}{study_short_zh}"
@@ -3358,7 +3365,7 @@ def _build_epmc_structured_zh_fallback(
     else:
         summary_zh = (
             f"【{journal} {pub_year} · {study_design_zh}】聚焦{theme_zh}（{scope_zh}），"
-            f"核心要点：{_truncate(sections['conclusion'], 68)}"
+            + (f"核心要点：{_truncate(sections['conclusion'], 68)}" if conclusion_snippet else "结果详见原论文。")
         )
 
     key_points = [
@@ -3368,11 +3375,12 @@ def _build_epmc_structured_zh_fallback(
         },
         {
             "tag": "核心数据",
-            "text": f"关键实证数据（双语核对）：{finding_snippet}",
+            "text": finding_line,
         },
         {
             "tag": "循证启示",
-            "text": f"{domain_guidance_zh}（原文结论：{conclusion_snippet}）",
+            "text": (f"{domain_guidance_zh}（原文结论：{conclusion_snippet}）"
+                     if conclusion_snippet else domain_guidance_zh),
         },
     ]
     return {
