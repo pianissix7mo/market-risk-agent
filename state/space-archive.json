@@ -51,6 +51,7 @@
     "space-archive:2027-01-01": {
       "channel": "space-archive",
       "claim_id": "b9735aae941a417fb46a90d8a507eb82",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "b202e822751283bfcede36f6facdbf0c2163c12265148bf81ceb332635448cfd",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "space-archive",
-      "status": "pending",
+      "status": "confirmed",
       "title": "今日宇宙态势雷达｜地磁G0平静(Kp 3.33)·SpaceX发射T-5d 23h·小行星7.27 LD飞掠｜1月1日 #Shorts",
-      "updated_at": "2027-01-02T00:09:34+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:09:37+00:00",
+      "uploaded_at": "2027-01-02T00:09:37+00:00",
+      "video_id": "xo9Bkt97e2A"
     }
   },
   "version": 1
