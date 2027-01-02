@@ -51,6 +51,7 @@
     "anime-atlas:2027-01-01": {
       "channel": "anime-atlas",
       "claim_id": "3d54a1ed6d56468d83008cbba001a65c",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "a11b2d9267bd41a8d8c4aa0757e1da2a6af7782ebf95f0a2b66341f9aaee8f8f",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "anime-atlas",
-      "status": "pending",
+      "status": "confirmed",
       "title": "Sci-Fi · 2010s Top 5: Gintama Season 3 #1 (Jan 1) #Shorts",
-      "updated_at": "2027-01-02T00:09:02+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:09:06+00:00",
+      "uploaded_at": "2027-01-02T00:09:06+00:00",
+      "video_id": "w06gvpk-Pvo"
     }
   },
   "version": 1
