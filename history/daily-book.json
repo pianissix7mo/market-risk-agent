@@ -13,6 +13,18 @@
       },
       "recorded_at": "2026-12-31T00:58:36+00:00"
     },
+    "apple:880959145": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "author": "刘鶚",
+        "kind": "recommended",
+        "market_date": "2027-01-01",
+        "source_chart": "apple_tw_free",
+        "tier": 1,
+        "title": "老残游记"
+      },
+      "recorded_at": "2027-01-02T00:12:49+00:00"
+    },
     "apple:894590128": {
       "date_toronto": "2026-12-31",
       "meta": {
@@ -26,6 +38,6 @@
       "recorded_at": "2027-01-01T00:13:28+00:00"
     }
   },
-  "updated_at": "2027-01-01T00:13:28+00:00",
+  "updated_at": "2027-01-02T00:12:49+00:00",
   "version": 1
 }
