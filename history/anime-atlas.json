@@ -1,6 +1,33 @@
 {
   "channel": "anime-atlas",
   "entries": {
+    "fri:genre:sci-fi:2010s": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "board_title": "Sci-Fi · 2010s Top 5",
+        "lead_anime_id": "20996",
+        "market_date": "2027-01-01",
+        "slot": "fri",
+        "theme_key": "fri:genre:sci-fi:2010s",
+        "theme_label": "Sci-Fi · 2010s",
+        "top5_ids": [
+          "20996",
+          "9253",
+          "9969",
+          "15417",
+          "97889"
+        ],
+        "top5_titles": {
+          "15417": "Gintama Season 2 Part 2",
+          "20996": "Gintama Season 3",
+          "9253": "Steins;Gate",
+          "97889": "Gintama Season 4",
+          "9969": "Gintama Season 2"
+        }
+      },
+      "permanent": true,
+      "recorded_at": "2027-01-02T00:09:07+00:00"
+    },
     "wed:gem:129963": {
       "date_toronto": "2026-12-30",
       "meta": {
@@ -137,6 +164,6 @@
       "recorded_at": "2026-12-31T00:54:46+00:00"
     }
   },
-  "updated_at": "2026-12-31T00:54:46+00:00",
+  "updated_at": "2027-01-02T00:09:07+00:00",
   "version": 1
 }
