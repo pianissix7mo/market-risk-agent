@@ -629,6 +629,54 @@ class StructuredResearchDesignTests(unittest.TestCase):
         design, _ = fetch_data._detect_study_design_zh(["randomized controlled trial"], "Population-based sample")
         self.assertIn("随机对照", design)
 
+    def test_html_structured_abstract_extracts_findings_conclusion_and_enrolled_sample(self):
+        lancet_abstract = (
+            "<h4>Background</h4>Gut microbiota composition might have a role in the pathogenesis of irritable bowel syndrome (IBS). "
+            "We aimed to investigate the efficacy and safety of faecal microbiota transplantation in patients with IBS."
+            "<h4>Methods</h4>In this parallel-group, randomised, double-blind, placebo-controlled, phase 3 trial, we enrolled men and women aged 18-65 years."
+            "<h4>Findings</h4>Between May 5, 2021, and July 14, 2022, we assessed 2304 individuals for eligibility, "
+            "and 450 participants were enrolled and randomly assigned to the intervention group (299) or placebo group (151). "
+            "119 (40%) participants in the donor group and 57 (38%) in the placebo group showed an improvement of at least 75 points on the IBS-SSS at 90 days. "
+            "The absolute difference was 1·9 percentage points (95% CI -8·1 to 12·0; p=0·76)."
+            "<h4>Interpretation</h4>The trial did not show a clinical benefit of faecal microbiota transplantation in patients with IBS. "
+            "These findings suggest that microbiota modulation alone might be insufficient for symptom improvement in IBS."
+            "<h4>Funding</h4>KLINBEFORSK National Research Grant Programme."
+        )
+        article = {
+            "pmid": "42785338",
+            "title": "Faecal microbiota transplantation in irritable bowel syndrome (REFIT2): a randomised, double-blind, placebo-controlled, phase 3 trial.",
+            "journalInfo": {"journal": {"title": "Lancet (London, England)", "medlineAbbreviation": "Lancet"}},
+            "pubYear": "2027",
+            "firstPublicationDate": "2026-09-24",
+            "authorString": "Johnsen PH, Juul FE, Hoff DAL.",
+            "doi": "10.1016/s0140-6736(26)01424-8",
+            "pubTypeList": {"pubType": ["Clinical Trial, Phase III", "Randomized Controlled Trial", "Journal Article"]},
+            "abstractText": lancet_abstract,
+        }
+        with mock.patch.dict(os.environ, CLEAN_LLM_ENV, clear=False), \
+                mock.patch.object(fetch_data.http_utils, "post_json") as post_mock:
+            payload = fetch_data.build_friday_epmc_payload(
+                market_date="2027-01-01",
+                seen_ids=set(),
+                epmc_fetcher=lambda: [article],
+            )
+        post_mock.assert_not_called()
+        study = payload["study"]
+        # Must extract enrolled count (450), NOT eligibility screening count (2304).
+        self.assertIn("450 名受试者", study["summary_zh"])
+        self.assertNotIn("2304", study["summary_zh"])
+        self.assertNotIn("2304", study["key_points"][0]["text"])
+        # Core data point must extract Findings outcome rather than Background aim.
+        self.assertNotIn("We aimed to investigate", study["key_points"][1]["text"])
+        self.assertIn("95% CI", study["key_points"][1]["text"])
+        # Conclusion must extract Interpretation without leaking Funding section.
+        self.assertIn("did not show a clinical benefit", study["summary_zh"])
+        self.assertIn("did not show a clinical benefit", study["key_points"][2]["text"])
+        self.assertNotIn("KLINBEFORSK", study["summary_zh"])
+        self.assertNotIn("KLINBEFORSK", study["key_points"][2]["text"])
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(payload, Path(tmp)))
+
 
 class PermanentHistoryDedupTests(unittest.TestCase):
     def test_permanent_history_store_never_prunes_and_prevents_repeats_across_500_days(self) -> None:

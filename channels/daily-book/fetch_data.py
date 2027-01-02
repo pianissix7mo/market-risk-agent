@@ -449,7 +449,8 @@ _TRAD_TO_SIMP_PAIRS: tuple[str, ...] = (
     "擴扩", "續续", "訂订", "冊册", "釋释", "殘残", "涼凉", "壯壮", "銳锐", "徹彻",
     "衛卫", "實实", "眾众", "暢畅", "曉晓", "陽阳", "轟轰", "橫横", "聯联", "奪夺",
     "獲获", "獎奖", "圍围", "諾诺", "貝贝", "爾尔", "茲兹", "魯鲁", "銀银", "誠诚",
-    "來来", "當当", "紐纽", "約约", "國国",
+    "來来", "當当", "紐纽", "約约", "國国", "鶚鹗", "萊莱", "棟栋", "簾帘", "捲卷",
+    "煙烟", "崢峥", "嶸嵘", "攜携",
 )
 _TRAD_TO_SIMP_TABLE: dict[int, int] = str.maketrans(
     {pair[0]: pair[1] for pair in _TRAD_TO_SIMP_PAIRS if len(pair) == 2 and pair[0] != pair[1]}
@@ -690,13 +691,20 @@ _SAMPLE_MARKER = re.compile(
     r"(?:正文[节節][选選]|[样樣]章|[试試][读讀](?:章[节節]|片段|[内內]容)?|原文摘[录錄]|"
     r"(?<![a-z])(?:sample chapter|read an excerpt|book excerpt)\b)", re.I)
 _NOT_BLURB = re.compile(
-    r"^(?:[【〔（(「]?\s*(?:目[录錄]|第[一二三四五六七八九十百零〇0-9]+[章回節节]|"
+    r"^(?:[【〔（(「]?\s*(?:目[录錄]|第[一二三四五六七八九十百零〇0-9]+[章回節节卷篇]|"
     r"卷[一二三四五六七八九十]+|chapter\s+(?:one|[0-9ivx]+)\b|table of contents\b)|"
     r"限[时時][优優]惠|立即[购購][买買]|[畅暢][销銷]榜第一|buy now\b|limited.time offer\b)", re.I)
 _WHOLE_BOOK = re.compile(
-    r"本[书書集]|全[书書集]|[这這]本[书書]|[选選]集|[收選选輯辑][錄录編编]|"
-    r"[讲講][述解]|探[讨討]|[围圍][绕繞]|描[写寫]|以.{1,20}[为為]主[线線角]|"
-    r"this (?:book|anthology|collection)|the (?:book|volume) (?:collects|explores)", re.I)
+    r"本[书書集]|全[书書集]|[这這]本[书書]|此[书書]|[选選]集|[收選选輯辑][錄录編编]|"
+    r"[讲講][述解]|探[讨討]|[围圍][绕繞]|描[写寫]|以.{1,20}[为為]主[线線角]|作者[以用从從借]|代表作|"
+    r"this (?:book|novel|anthology|collection)|the (?:book|novel|volume) (?:collects|explores|tells|follows)", re.I)
+_EXCERPT_OPENING = re.compile(
+    r"^(?:(?:[【〔（(「]?\s*(?:楔子|引子|自序|序言|前言|正文)\b|"
+    r"[话話却卻且单單再只][说說表]|自古道|[诗詩词詞]曰|列位看官|看官|"
+    r"很久以前|[从從]前有|古[时時]候|[这這那]一天|那年|那日|有一座|有一个|有一個)"
+    r"|(?:prologue|once upon a time|long ago|it was a (?:dark|cold|warm|bright|quiet|rainy))\b)",
+    re.I,
+)
 
 
 def _usable_book_copy(raw: str) -> str:
@@ -713,6 +721,10 @@ def _usable_book_copy(raw: str) -> str:
                 r"new york times bestseller|the #1 bestsell)", head, re.I) and not _WHOLE_BOOK.search(head):
         return ""
     if not _WHOLE_BOOK.search(head):
+        # Reject vernacular chapter-novel / narrative openings (e.g. "话说……")
+        # and unframed prefaces/prologues that lack whole-book framing.
+        if _EXCERPT_OPENING.search(head):
+            return ""
         # Repeated classical narration/dialogue cues distinguish a primary text
         # from a modern synopsis. A single mention of e.g. Confucius isn't one.
         if len(re.findall(r"曰|寤生|[弗焉]|是以|何[以其]|子[谓謂]|之[乎也矣]", head)) >= 2:
@@ -747,18 +759,32 @@ def _prepare_editorial_copy(book: dict[str, Any]) -> None:
         book.update(raw_description="", summary="从先秦到明代，这部古文选集既收记人叙事的散文，也收议论时政的文章。",
                     summary_source="verified_synopsis", needs_zh_localization=False)
     elif raw or book.get("summary_source") == "upstream_zh":
-        book.update(raw_description="", summary=synthesize_fallback_summary(book),
-                    summary_source="fallback_zh", needs_zh_localization=False)
+        if book.get("summary_source") == "structured_zh" and not book.get("is_chinese"):
+            book.update(raw_description="", summary=format_english_book_summary_zh(book),
+                        summary_source="structured_zh", needs_zh_localization=False)
+        else:
+            book.update(raw_description="", summary=synthesize_fallback_summary(book),
+                        summary_source="fallback_zh", needs_zh_localization=False)
 
 
 def synthesize_fallback_summary(book: dict[str, Any]) -> str:
-    """Build a natural Chinese one-sentence summary when upstream description is absent."""
+    """Build a natural, fact-supported Chinese ranking reason when no reliable synopsis exists."""
     source_label = _clean_text(book.get("source_label")) or "热门书榜"
     rank = _parse_positive_int(book.get("chart_rank") or book.get("rank"))
+    rank_delta = book.get("rank_delta")
+    avg_rating = _parse_finite_float(book.get("average_rating"))
+    rating_count = _parse_positive_int(book.get("rating_count"))
     year = _parse_positive_int(book.get("publish_year"))
     editions = _parse_positive_int(book.get("edition_count"))
     rank_part = f"{source_label}第 {rank} 名" if rank else f"入选{source_label}"
     facts = [rank_part]
+    if isinstance(rank_delta, int) and rank_delta > 0:
+        facts.append(f"较昨日上升 {rank_delta} 位")
+    if avg_rating is not None and 0 < avg_rating <= 5.0:
+        if rating_count is not None:
+            facts.append(f"读者评分 {avg_rating:.1f}（{rating_count} 条评分）")
+        else:
+            facts.append(f"读者评分 {avg_rating:.1f}")
     if year:
         facts.append(f"目录所列出版年份为 {year} 年")
     if editions:
@@ -850,13 +876,29 @@ def maybe_localize_summaries_with_llm(
     summaries = gemini_copy.request_copy(
         "根据随附的出版方或目录简介，用一句自然大白话说这本书讲什么，目标25–35个中文字，不写推荐语、套话或读后感。"
         "不得仅复述书名、作者、排名、评分，不引述原文，不添加任何简介没有的人物、情节或结论。"
-        "资料仅为版本广告、开场引语或不足以提炼时，该条返回空字符串。", items, "summaries")
+        "资料仅为版本广告、开场引语、正文摘录或不足以提炼时，该条返回空字符串。", items, "summaries")
     applied = False
     for book in targets:
-        candidate = summaries.get(str(book["book_id"]), "").strip()
+        book_id = str(book["book_id"])
+        if book_id not in summaries:
+            continue
+        candidate = summaries.get(book_id, "").strip()
         if gemini_copy.plain_zh(candidate, low=10, high=48) and _usable_book_copy(candidate) == candidate:
             book.update(summary=candidate, summary_source="llm_zh", needs_zh_localization=False)
             applied = True
+        elif candidate == "":
+            # The model explicitly rejected the catalog text as non-synopsis
+            # (e.g., an unrecognized body excerpt or ad copy). Never leave the
+            # rejected upstream excerpt displayed as a whole-book synopsis.
+            if book.get("summary_source") == "upstream_zh":
+                book.update(
+                    raw_description="",
+                    summary=synthesize_fallback_summary(book),
+                    summary_source="fallback_zh",
+                    needs_zh_localization=False,
+                )
+            elif book.get("summary_source") == "structured_zh":
+                book.update(raw_description="", needs_zh_localization=False)
     return books, applied
 
 

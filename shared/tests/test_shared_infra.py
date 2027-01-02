@@ -587,6 +587,106 @@ class YouTubeChannelLockTests(unittest.TestCase):
         self.assertIsNone(creds_cls.call_args.kwargs["scopes"])
         fake_creds.refresh.assert_called_once_with("req-obj")
 
+    @mock.patch.object(youtube_upload, "MediaFileUpload")
+    def test_upload_video_rejects_empty_or_non_string_video_id(self, _media) -> None:
+        yt = mock.Mock()
+        request = yt.videos.return_value.insert.return_value
+        for bad_id in ("", "   ", None, 12345):
+            request.next_chunk.return_value = (
+                None,
+                {"id": bad_id, "snippet": {"channelId": "UC_RIGHT"}, "status": {"privacyStatus": "public"}},
+            )
+            with self.assertRaisesRegex(youtube_upload.UploadResponseVerificationError, "valid video ID"):
+                youtube_upload.upload_video(yt, Path("test.mp4"), "title", "desc", "public", expected_channel_id="UC_RIGHT")
+
+    def test_definitive_pre_upload_rejection_fails_closed_on_malformed_403_payloads(self) -> None:
+        def make_http_err(status: int, body: bytes) -> youtube_upload.HttpError:
+            resp = mock.Mock()
+            resp.status = status
+            resp.reason = "Error"
+            return youtube_upload.HttpError(resp, body)
+
+        valid_403 = make_http_err(403, json.dumps({"error": {"errors": [{"reason": "quotaExceeded"}]}}).encode())
+        self.assertTrue(youtube_upload._is_definitive_pre_upload_rejection(valid_403))
+        self.assertTrue(youtube_upload._is_definitive_pre_upload_rejection(make_http_err(400, b"{}")))
+        self.assertTrue(youtube_upload._is_definitive_pre_upload_rejection(make_http_err(401, b"{}")))
+        self.assertFalse(youtube_upload._is_definitive_pre_upload_rejection(make_http_err(500, b"{}")))
+
+        for bad_body in (
+            b"",
+            b"<html>proxy 403</html>",
+            json.dumps({"error": {"errors": []}}).encode(),
+            json.dumps({"error": {"errors": "quotaExceeded"}}).encode(),
+            json.dumps({"error": {"errors": [{"reason": "quotaExceeded"}, {}]}}).encode(),
+            json.dumps({"error": {"errors": [{"reason": "quotaExceeded"}, {"reason": "unknownReason"}]}}).encode(),
+            json.dumps({"error": {"errors": [{"reason": "   "}]}}).encode(),
+            b"x" * 131073,
+        ):
+            self.assertFalse(
+                youtube_upload._is_definitive_pre_upload_rejection(make_http_err(403, bad_body)),
+                f"Expected fail-closed False for {bad_body[:60]!r}",
+            )
+
+    def test_malformed_or_incomplete_ledger_entries_fail_closed_in_check_and_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_path, media_dir = self._prepare_upload_fixture(Path(tmp))
+            bad_entries = [
+                {"status": "confirmed", "video_id": ""},
+                {"status": "confirmed", "video_id": "   "},
+                {"status": "confirmed"},
+                {"status": "failed"},
+                {"status": ""},
+                "corrupted-non-dict",
+            ]
+            for bad in bad_entries:
+                ledger = {"version": 1, "uploads": {"daily-book:2026-12-30": bad}}
+                with (
+                    mock.patch.object(youtube_upload, "load_upload_state", return_value=(ledger, "sha")),
+                    mock.patch.object(youtube_upload, "build_youtube_client") as auth,
+                    mock.patch.object(youtube_upload, "upload_video") as upload,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "reconcil"):
+                        youtube_upload.check_upload_ledger(data_path, channel="daily-book")
+                    with self.assertRaisesRegex(RuntimeError, "reconcil"):
+                        youtube_upload.main(
+                            [
+                                "--channel",
+                                "daily-book",
+                                "--data-path",
+                                str(data_path),
+                                "--media-dir",
+                                str(media_dir),
+                            ]
+                        )
+                    auth.assert_not_called()
+                    upload.assert_not_called()
+
+    def test_delete_upload_state_entry_requires_nonempty_matching_claim_id_for_pending(self) -> None:
+        key = "daily-book:2026-12-30"
+        legacy_pending = {"uploads": {key: {"status": "pending"}}}
+        owned_pending = {"uploads": {key: {"status": "pending", "claim_id": "claim-abc"}}}
+
+        def run_delete(state_box: dict, claim_id: str | None) -> dict:
+            def _update(_path, updater, _message, **_kwargs):
+                updated = updater(state_box)
+                state_box.clear()
+                state_box.update(updated)
+                return updated, "sha-1"
+
+            with mock.patch.object(state_sync, "update_json_file", side_effect=_update):
+                youtube_upload.delete_upload_state_entry(key, "rollback", channel="daily-book", claim_id=claim_id)
+            return state_box
+
+        with self.assertRaisesRegex(RuntimeError, "Refusing to roll back"):
+            run_delete(dict(legacy_pending), None)
+        with self.assertRaisesRegex(RuntimeError, "Refusing to roll back"):
+            run_delete(dict(owned_pending), "")
+        with self.assertRaisesRegex(RuntimeError, "Refusing to roll back"):
+            run_delete(dict(owned_pending), "claim-other")
+
+        cleaned = run_delete({"uploads": dict(owned_pending["uploads"])}, "claim-abc")
+        self.assertNotIn(key, cleaned["uploads"])
+
 
 class HttpUtilsTests(unittest.TestCase):
     def test_get_sends_polite_user_agent_and_timeout_and_preserves_custom_ua(self) -> None:

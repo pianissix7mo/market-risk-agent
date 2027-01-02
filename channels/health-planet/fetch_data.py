@@ -3171,14 +3171,66 @@ def _detect_study_design_zh(pub_types: list[str], combined_text: str) -> tuple[s
     return "同行评审临床研究", "原创研究"
 
 
+_ABSTRACT_SECTION_LABELS = (
+    r"BACKGROUND|IMPORTANCE|CONTEXT|OBJECTIVE|AIMS?|PURPOSE|METHODS?|DESIGN|SETTING|"
+    r"PARTICIPANTS?|INTERVENTIONS?|EXPOSURES?|MAIN\s+OUTCOMES?(?:\s+AND\s+MEASURES?)?|"
+    r"RESULTS?|FINDINGS?|INTERPRETATION|CONCLUSIONS?|FUNDING|TRIAL\s+REGISTRATION"
+)
+_HTML_HEADING_SECTION_RE = re.compile(
+    rf"<(?:h[1-6]|b|strong|title)\b[^>]*>\s*({_ABSTRACT_SECTION_LABELS})\s*:?\s*</(?:h[1-6]|b|strong|title)>",
+    re.IGNORECASE,
+)
+_SAMPLE_SCREEN_PRE_RE = re.compile(r"\b(?:assessed|screened|evaluated|identified)\b", re.IGNORECASE)
+_SAMPLE_SCREEN_POST_RE = re.compile(
+    r"\b(?:for\s+eligibility|for\s+inclusion|for\s+screening|were\s+screened|were\s+assessed\s+for\s+eligibility)\b",
+    re.IGNORECASE,
+)
+_SAMPLE_ENROLLED_CTX_RE = re.compile(
+    r"\b(?:enrolled|randomi[sz]ed|randomly\s+assigned|included|recruited|analysed|analyzed|"
+    r"completed|cohort\s+of|study\s+of|trial\s+of|sample\s+of|total\s+of)\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_structured_abstract(abstract_text: str) -> str:
+    """Preserve structured Europe PMC HTML section headings (e.g. <h4>Findings</h4>) before stripping tags."""
+    if not isinstance(abstract_text, str):
+        return ""
+    unescaped = html.unescape(abstract_text)
+    marked = _HTML_HEADING_SECTION_RE.sub(lambda m: f" {m.group(1).strip().upper()}: ", unescaped)
+    return _clean_text(marked)
+
+
 def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
     """Extract concise bilingual sample size, duration, and effect metrics from an English abstract."""
+    cleaned = _clean_text(abstract_text)
     cues: dict[str, str] = {}
-    sample_m = re.search(
+    sample_re = re.compile(
         r"\b(?:n\s*=\s*)?(\d{1,3}(?:,\d{3})+|\d{3,6})\s+(adults|participants|patients|individuals|men|women|people|subjects|children)\b",
-        abstract_text,
         re.IGNORECASE,
     )
+    enrolled_match = None
+    fallback_match = None
+    for m in sample_re.finditer(cleaned):
+        pre = cleaned[max(0, m.start() - 48) : m.start()]
+        post = cleaned[m.end() : min(len(cleaned), m.end() + 48)]
+        clause_pre = re.split(r"[,;.]|\band\b|\bof\s+(?:whom|which)\b", pre, flags=re.IGNORECASE)[-1]
+        clause_post = re.split(r"[,;.]", post)[0]
+        is_screened = bool(
+            _SAMPLE_SCREEN_POST_RE.search(clause_post)
+            or (
+                _SAMPLE_SCREEN_PRE_RE.search(clause_pre)
+                and re.search(r"\b(?:screened|eligibility)\b", clause_pre + " " + clause_post, re.I)
+            )
+        )
+        if is_screened:
+            continue
+        if _SAMPLE_ENROLLED_CTX_RE.search(clause_pre) or _SAMPLE_ENROLLED_CTX_RE.search(clause_post):
+            enrolled_match = m
+            break
+        if fallback_match is None:
+            fallback_match = m
+    sample_m = enrolled_match or fallback_match
     if sample_m:
         cues["sample_zh"] = f"约 {sample_m.group(1)} 名受试者"
 
@@ -3189,7 +3241,7 @@ def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
         r"\b(?:followed\s+(?:up\s+)?for|follow[- ]?up\s+(?:period\s+)?(?:of|was|for)|observed\s+for)\s+(?:(?:a\s+)?(?:median|mean|average)\s+(?:of\s+)?)?" + duration + r"\b",
         r"\b" + duration + r"\s+(?:of\s+)?follow[- ]?up\b",
     )
-    durations = [m for pattern in patterns if (m := re.search(pattern, abstract_text, re.IGNORECASE))]
+    durations = [m for pattern in patterns if (m := re.search(pattern, cleaned, re.IGNORECASE))]
     if durations:
         dur_m = min(durations, key=lambda m: m.start())
         unit_map = {"year": "年", "month": "个月", "week": "周"}
@@ -3199,7 +3251,7 @@ def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
     effect_m = re.search(
         r"(\d+(?:\.\d+)?%\s+(?:lower|higher|reduced|decreased|increased)\s+[a-z][a-z\s-]{3,36}|"
         r"(?:HR|OR|RR)\s*[=:,]?\s*0?\.\d+(?:\s*\(95%\s*CI[^)]{1,24}\))?)",
-        abstract_text,
+        cleaned,
         re.IGNORECASE,
     )
     if effect_m:
@@ -3208,22 +3260,33 @@ def _extract_quantitative_cues(abstract_text: str) -> dict[str, str]:
 
 
 def _extract_abstract_sections(abstract_text: str) -> dict[str, str]:
-    cleaned = _clean_text(abstract_text)
+    cleaned = _normalize_structured_abstract(abstract_text)
     if not cleaned:
         raise ValueError("Article abstractText is empty")
-    section_re = re.compile(
-        r"\b(BACKGROUND|IMPORTANCE|OBJECTIVE|METHODS|DESIGN|PARTICIPANTS|RESULTS|FINDINGS|INTERPRETATION|CONCLUSIONS?)\s*:\s*",
-        re.IGNORECASE,
-    )
+    section_re = re.compile(rf"\b({_ABSTRACT_SECTION_LABELS})\s*:\s*", re.IGNORECASE)
     parts = section_re.split(cleaned)
     sections: dict[str, str] = {}
     if len(parts) >= 3:
         for i in range(1, len(parts) - 1, 2):
-            sec_name = parts[i].upper()
+            sec_name = re.sub(r"\s+", " ", parts[i].strip()).upper()
             sec_body = parts[i + 1].strip()
             if sec_body:
                 sections[sec_name] = sec_body
+    if not sections:
+        # Handle tag-stripped Lancet/BMJ structured abstracts whose title-cased headings
+        # appear at sentence boundaries without a colon (e.g. "Findings Between May...").
+        bare_re = re.compile(
+            r"(?:^|(?<=[.!?]\s))(Background|Importance|Objective|Methods|Findings|Results|Interpretation|Conclusions?|Funding)\s+(?=[A-Z])"
+        )
+        bare_parts = bare_re.split(cleaned)
+        if len(bare_parts) >= 3:
+            for i in range(1, len(bare_parts) - 1, 2):
+                sec_name = bare_parts[i].strip().upper()
+                sec_body = bare_parts[i + 1].strip()
+                if sec_body:
+                    sections[sec_name] = sec_body
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 25]
+    non_funding_sentences = [s for s in sentences if not re.match(r"^Funding\b", s, re.IGNORECASE)]
     return {
         "context": (
             sections.get("OBJECTIVE")
@@ -3241,9 +3304,27 @@ def _extract_abstract_sections(abstract_text: str) -> dict[str, str]:
             sections.get("CONCLUSIONS")
             or sections.get("CONCLUSION")
             or sections.get("INTERPRETATION")
-            or (sentences[-1] if sentences else cleaned)
+            or (non_funding_sentences[-1] if non_funding_sentences else (sentences[-1] if sentences else cleaned))
         ),
     }
+
+
+def _select_finding_highlight(findings_text: str) -> str:
+    """Pick the most informative outcome sentence from a Findings/Results section."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", findings_text.strip()) if len(s.strip()) >= 20]
+    if not sentences:
+        return findings_text.strip()
+    for sentence in sentences:
+        if re.search(r"95%\s*CI|\bp\s*[=<>]\s*0?[·.]\d", sentence, re.IGNORECASE):
+            return sentence
+    for sentence in sentences:
+        if re.search(
+            r"\b(?:difference|improvement|reduction|reduced|lower|higher|decreased|increased|incidence|mortality|rate)\b",
+            sentence,
+            re.IGNORECASE,
+        ) and re.search(r"\d", sentence):
+            return sentence
+    return sentences[0]
 
 
 def _build_epmc_structured_zh_fallback(
@@ -3264,8 +3345,8 @@ def _build_epmc_structured_zh_fallback(
     scope_bits = [bit for bit in (cues.get("sample_zh"), cues.get("duration_zh")) if bit]
     scope_zh = "，".join(scope_bits) if scope_bits else "同行评审原始临床/人群证据"
     short_title_en = _truncate(paper_title, 66)
-    finding_snippet = cues.get("metric_en") or _truncate(sections["findings"], 58)
-    conclusion_snippet = _truncate(sections["conclusion"], 54)
+    finding_snippet = cues.get("metric_en") or _truncate(_select_finding_highlight(sections["findings"]), 84)
+    conclusion_snippet = _truncate(sections["conclusion"], 76)
 
     title_zh = f"{journal} 最新{theme_zh}{study_short_zh}"
     paper_title_zh = f"【{theme_zh} · {study_short_zh}】{short_title_en}"
@@ -3277,7 +3358,7 @@ def _build_epmc_structured_zh_fallback(
     else:
         summary_zh = (
             f"【{journal} {pub_year} · {study_design_zh}】聚焦{theme_zh}（{scope_zh}），"
-            f"核心要点：{_truncate(sections['conclusion'], 52)}"
+            f"核心要点：{_truncate(sections['conclusion'], 68)}"
         )
 
     key_points = [
@@ -3384,7 +3465,8 @@ def build_friday_epmc_payload(
             continue
 
         raw_title = _clean_text(art.get("title"))
-        abstract_text = _clean_text(art.get("abstractText"))
+        raw_abstract = art.get("abstractText") if isinstance(art.get("abstractText"), str) else ""
+        abstract_text = _clean_text(raw_abstract)
         if not eligible(previous or {}, history_id, market_date, {"terms": evidence_words(abstract_text)}):
             continue
         candidate_text = f"{raw_title} {abstract_text}"
@@ -3407,6 +3489,7 @@ def build_friday_epmc_payload(
                     "author_string": _clean_text(art.get("authorString")) or "Peer-Reviewed Study",
                     "doi": _clean_text(art.get("doi")),
                     "abstract_text": abstract_text,
+                    "raw_abstract_text": raw_abstract,
                     "summary_zh_override": _clean_text(art.get("summary_zh")) or "",
                     "key_points_override": art.get("key_points_zh"),
                     "quality_score": quality_score,
@@ -3449,7 +3532,7 @@ def build_friday_epmc_payload(
             journal=chosen["journal"],
             pub_year=chosen["pub_year"],
             paper_title=chosen["paper_title"],
-            abstract_text=chosen["abstract_text"],
+            abstract_text=chosen["raw_abstract_text"] or chosen["abstract_text"],
             pub_types=chosen["pub_types"],
             theme_zh=theme_zh,
             domain_guidance_zh=domain_guidance_zh,
