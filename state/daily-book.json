@@ -47,6 +47,28 @@
       "updated_at": "2027-01-01T00:13:27+00:00",
       "uploaded_at": "2027-01-01T00:13:27+00:00",
       "video_id": "i4o13V_fetw"
+    },
+    "daily-book:2027-01-01": {
+      "channel": "daily-book",
+      "claim_id": "e6905756e65e47e5b8a435ebbda97e3a",
+      "market_date": "2027-01-01",
+      "pending_sha256": {
+        "history": "54d3ddb023ef001f3b76425eb93526967ee99ebaa37d1faa93bf0549f945f51d",
+        "snapshot": "97c859513aab445744235210df36d59bdb47a000c6f8c9853e3a440c22b2e318"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53221098058",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "daily-book",
+      "status": "pending",
+      "title": "一日一书｜《老残游记》台湾热读榜 #14 · ▲ +68（1月1日）#Shorts",
+      "updated_at": "2027-01-02T00:12:44+00:00",
+      "video_id": null
     }
   },
   "version": 1
