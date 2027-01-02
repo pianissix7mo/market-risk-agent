@@ -51,6 +51,7 @@
     "daily-book:2027-01-01": {
       "channel": "daily-book",
       "claim_id": "e6905756e65e47e5b8a435ebbda97e3a",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "54d3ddb023ef001f3b76425eb93526967ee99ebaa37d1faa93bf0549f945f51d",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "daily-book",
-      "status": "pending",
+      "status": "confirmed",
       "title": "一日一书｜《老残游记》台湾热读榜 #14 · ▲ +68（1月1日）#Shorts",
-      "updated_at": "2027-01-02T00:12:44+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:12:47+00:00",
+      "uploaded_at": "2027-01-02T00:12:47+00:00",
+      "video_id": "97g8PKvoukI"
     }
   },
   "version": 1
