@@ -12,9 +12,13 @@
     },
     "human-stars:2027-01-01": {
       "claim_id": "e29a4a3691f342fda44deac4e04decba",
+      "date_toronto": "2027-01-01",
       "episode_id": "PH2027-001",
-      "status": "pending",
-      "subject_id": "beee4aded9e7f330dada53806fca4dca2f8b839d146fcf9aa8b99bf125ce3080"
+      "scheduled_date_toronto": "2027-01-01",
+      "status": "confirmed",
+      "subject_id": "beee4aded9e7f330dada53806fca4dca2f8b839d146fcf9aa8b99bf125ce3080",
+      "uploaded_at": "2027-01-02T00:16:04.987229+00:00",
+      "video_id": "z0AbMszYJXA"
     }
   },
   "version": 1
