@@ -12,9 +12,13 @@
     },
     "civilization-history:2027-01-01": {
       "claim_id": "9cd7e9f3fb414232819e7cc1686c6602",
+      "date_toronto": "2027-01-01",
       "episode_id": "HIS2027-002",
-      "status": "pending",
-      "subject_id": "72e6d8e4849c136d4a86b3a65e802a00c3509174f3bcc0a65e1fc7fc08583baf"
+      "scheduled_date_toronto": "2027-01-01",
+      "status": "confirmed",
+      "subject_id": "72e6d8e4849c136d4a86b3a65e802a00c3509174f3bcc0a65e1fc7fc08583baf",
+      "uploaded_at": "2027-01-02T00:17:06.728091+00:00",
+      "video_id": "y9y2Y3S-itA"
     }
   },
   "version": 1
