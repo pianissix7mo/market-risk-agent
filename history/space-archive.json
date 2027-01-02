@@ -22,8 +22,19 @@
         "market_date": "2026-12-31"
       },
       "recorded_at": "2027-01-01T00:10:00+00:00"
+    },
+    "asteroid:2026 YT3": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "approach_time_raw": "2027-Jan-02 09:59",
+        "designation": "2026 YT3",
+        "distance_ld": 7.27,
+        "kind": "asteroid_headline",
+        "market_date": "2027-01-01"
+      },
+      "recorded_at": "2027-01-02T00:09:39+00:00"
     }
   },
-  "updated_at": "2027-01-01T00:10:00+00:00",
+  "updated_at": "2027-01-02T00:09:39+00:00",
   "version": 1
 }
