@@ -481,29 +481,119 @@ class ThreeTierFetchAndParsingTests(unittest.TestCase):
 class ThreeTierCascadeDedupSundayThemesAndLlmTests(unittest.TestCase):
     def test_excerpts_are_not_sent_or_presented_as_whole_book_descriptions(self):
         excerpt = "初,郑武公娶于申,曰武姜,生庄公及共叔段。庄公寤生,惊姜氏,故名曰寤生。"
-        for bid, title, desc, expected in [
-            ("894590128", "古文观止", excerpt, "verified_synopsis"),
-            ("197", "另一部文集", excerpt, "fallback_zh"),
-            ("198", "现代小说", "第一章 河边。我捡起了一块亮晶晶的石头。", "fallback_zh"),
-            ("199", "小说", "立即购买，限时优惠，错过不再有！", "fallback_zh"),
+        laocan_excerpt = (
+            "話說山東登州府東門外有一座大山,名叫蓬萊山。山上有個閣子,名叫蓬萊閣。"
+            "這閣造得畫棟飛雲,珠簾捲雨,十分壯麗。西面看城中人戶,煙雨萬家;東面看海上波濤,崢嶸萬里。"
+        )
+        for bid, title, author, desc, expected in [
+            ("894590128", "古文观止", "吴乘权", excerpt, "verified_synopsis"),
+            ("880959145", "老殘遊記", "劉鶚", laocan_excerpt, "fallback_zh"),
+            ("197", "另一部文集", "作者", excerpt, "fallback_zh"),
+            ("198", "现代小说", "作者", "第一章 河边。我捡起了一块亮晶晶的石头。", "fallback_zh"),
+            ("199", "小说", "作者", "立即购买，限时优惠，错过不再有！", "fallback_zh"),
+            ("200", "章回小说", "作者", "却说那日清晨，街市初开，众商贾云集于城南渡口。", "fallback_zh"),
         ]:
             with self.subTest(title=title), mock.patch.object(fetch_data.gemini_copy, "request_copy") as api:
                 payload = fetch_data.build_daily_payload(
-                    apple_feeds_data={"apple_tw_free": [_make_apple_rss_item(bid, title, "作者")]},
+                    apple_feeds_data={"apple_tw_free": [_make_apple_rss_item(bid, title, author)]},
                     open_library_works=[], now=datetime(2026, 12, 31, 19, tzinfo=TORONTO_TZ),
                     cover_checker=lambda url: (True, "400x600"),
-                    lookup_fn=lambda *_: _make_itunes_lookup_item(bid, title, "作者", description=desc))
+                    lookup_fn=lambda *_, _b=bid, _t=title, _a=author, _d=desc: _make_itunes_lookup_item(
+                        _b, _t, _a, rating=4.0, rating_count=210, description=_d
+                    ))
                 book = payload["featured_book"]
                 self.assertEqual(book["summary_source"], expected)
                 self.assertEqual(book["raw_description"], "")
-                self.assertNotIn(desc[:3], book["summary"])
+                self.assertNotIn(fetch_data.to_simplified_zh(desc[:3]), book["summary"])
                 vm = generate_short._normalize_book_for_view(book, default_rank=1, prefetch_covers=False)
                 self.assertEqual(vm["has_synopsis"], expected == "verified_synopsis")
                 if expected == "verified_synopsis":
                     self.assertIn("先秦到明代", book["summary"])
                 else:
                     self.assertIn("第 1 名", book["summary"])
+                if bid == "880959145":
+                    self.assertEqual(book["title"], "老残游记")
+                    self.assertEqual(book["author"], "刘鹗")
+                    self.assertNotIn("话说", book["summary"])
+                    self.assertNotIn("蓬莱", book["summary"])
+                    self.assertIn("读者评分 4.0（210 条评分）", book["summary"])
                 api.assert_not_called()
+
+    def test_laocan_rank_surge_fallback_and_llm_empty_string_rejection(self) -> None:
+        laocan_desc = (
+            "話說山東登州府東門外有一座大山,名叫蓬萊山。山上有個閣子,名叫蓬萊閣。"
+            "這閣造得畫棟飛雲,珠簾捲雨,十分壯麗。"
+        )
+        now = datetime(2027, 1, 1, 19, 0, tzinfo=TORONTO_TZ)
+        history = _make_history(
+            {
+                "snapshot:2026-12-31": {
+                    "recorded_at": "2027-01-01T00:00:00+00:00",
+                    "meta": {"kind": "snapshot", "market_date": "2026-12-31", "ranks": {"apple:880959145": 82}},
+                }
+            }
+        )
+        with mock.patch.object(fetch_data.gemini_copy, "request_copy") as api:
+            payload = fetch_data.build_daily_payload(
+                apple_feeds_data={
+                    "apple_tw_free": [_make_apple_rss_item("880959145", "老殘遊記", "劉鶚")]
+                },
+                open_library_works=[],
+                history_data=history,
+                now=now,
+                cover_checker=lambda _url: (True, "406x600"),
+                lookup_fn=lambda *_: _make_itunes_lookup_item(
+                    "880959145", "老殘遊記", "劉鶚", rating=4.0, rating_count=210, description=laocan_desc
+                ),
+            )
+        api.assert_not_called()
+        book = payload["featured_book"]
+        self.assertEqual(book["summary_source"], "fallback_zh")
+        self.assertIn("较昨日上升 81 位", book["summary"])
+        self.assertNotIn("话说", book["summary"])
+        self.assertFalse(generate_short._normalize_book_for_view(book, default_rank=1, prefetch_covers=False)["has_synopsis"])
+
+        # Defense in depth: if an unrecognized excerpt reaches Gemini and the model
+        # obeys the prompt by returning "", downgrade upstream_zh to fallback_zh.
+        unrecognized = {
+            "book_id": "apple:555",
+            "title": "某部散文集",
+            "source_label": "Apple Books 台湾热读榜",
+            "chart_rank": 5,
+            "raw_description": "山风拂过青石板路，远处的钟声在暮色中缓缓回荡，行人纷纷归家。",
+            "summary": "山风拂过青石板路，远处的钟声在暮色中缓缓回荡。",
+            "summary_source": "upstream_zh",
+            "needs_zh_localization": False,
+        }
+        with mock.patch.object(fetch_data.gemini_copy, "request_copy", return_value={"apple:555": ""}):
+            books, applied = fetch_data.maybe_localize_summaries_with_llm([dict(unrecognized)])
+        self.assertFalse(applied)
+        self.assertEqual(books[0]["summary_source"], "fallback_zh")
+        self.assertEqual(books[0]["raw_description"], "")
+        self.assertIn("第 5 名", books[0]["summary"])
+        self.assertNotIn("山风拂过", books[0]["summary"])
+
+        # Provider failure ({}) must keep a usable upstream_zh blurb intact.
+        valid_blurb = {
+            "book_id": "apple:556",
+            "title": "经济学通识",
+            "source_label": "Apple Books 台湾畅销榜",
+            "chart_rank": 2,
+            "raw_description": "本书通过日常案例拆解价格机制与激励结构，帮助读者理解现实经济运行逻辑。",
+            "summary": "本书通过日常案例拆解价格机制与激励结构。",
+            "summary_source": "upstream_zh",
+            "needs_zh_localization": False,
+        }
+        with mock.patch.object(fetch_data.gemini_copy, "request_copy", return_value={}):
+            kept, applied_err = fetch_data.maybe_localize_summaries_with_llm([dict(valid_blurb)])
+        self.assertFalse(applied_err)
+        self.assertEqual(kept[0]["summary_source"], "upstream_zh")
+        self.assertEqual(kept[0]["summary"], valid_blurb["summary"])
+
+        # Decorative outer filigree frame must enclose the bottom ticker bar (y=1506..1574) cleanly.
+        template_html = generate_short.TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('height="1514"', template_html)
+        self.assertIn("1598", template_html)
 
     def test_intro_before_sample_is_kept_without_sample_or_new_calls(self):
         intro = "本书讲述一位博物馆馆员追查藏品来源的经历。"

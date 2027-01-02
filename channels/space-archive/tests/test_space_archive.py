@@ -1039,6 +1039,24 @@ class RendererMetadataAndContractTests(unittest.TestCase):
         self.assertIn(".github/workflows/space-archive.yml", validate_wf)
         self.assertIn("channels/space-archive/tests", validate_wf)
 
+    def test_kp_threshold_line_layers_behind_bar_values(self) -> None:
+        template_html = generate_short.TEMPLATE.read_text(encoding="utf-8")
+        self.assertRegex(template_html, r"\.kp-threshold-line\s*\{[^}]*z-index:\s*1;")
+        self.assertRegex(template_html, r"\.kp-bar-val\s*\{[^}]*z-index:\s*3;[^}]*background:\s*var\(--panel-inner\);")
+        payload = self._demo_payload()
+        payload["solar_weather"]["kp_history"] = [
+            {"time": "2027-01-01 00:00:00", "kp": 2.0},
+            {"time": "2027-01-01 03:00:00", "kp": 2.3},
+            {"time": "2027-01-01 06:00:00", "kp": 2.7},
+            {"time": "2027-01-01 09:00:00", "kp": 3.0},
+            {"time": "2027-01-01 12:00:00", "kp": 4.0},
+            {"time": "2027-01-01 15:00:00", "kp": 3.7},
+            {"time": "2027-01-01 18:00:00", "kp": 2.3},
+            {"time": "2027-01-01 21:00:00", "kp": 2.3},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(payload, Path(tmp)))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -271,9 +271,10 @@ def upload_video(
         )
         print(f"ERROR: {message}", file=sys.stderr)
         raise UploadResponseVerificationError(message)
-    if "id" not in response:
-        raise UploadResponseVerificationError("Upload response missing video ID")
-    video_id = response["id"]
+    video_id = response.get("id")
+    if not isinstance(video_id, str) or not video_id.strip():
+        raise UploadResponseVerificationError("Upload response missing valid video ID")
+    video_id = video_id.strip()
     print(f"YouTube upload successful: {video_id}")
     print(f"Standard URL: https://youtu.be/{video_id}")
     print(f"Shorts URL: https://www.youtube.com/shorts/{video_id}")
@@ -300,21 +301,35 @@ def _is_definitive_pre_upload_rejection(exc: BaseException) -> bool:
 
     content = getattr(exc, "content", b"")
     if isinstance(content, bytes):
+        if len(content) > 131072:
+            return False
         content_text = content.decode("utf-8", errors="ignore")
     else:
         content_text = str(content or "")
+        if len(content_text) > 131072:
+            return False
 
-    reasons: set[str] = set()
     try:
         parsed = json.loads(content_text)
-        if isinstance(parsed, dict):
-            err_obj = parsed.get("error")
-            if isinstance(err_obj, dict):
-                for item in err_obj.get("errors") or []:
-                    if isinstance(item, dict) and item.get("reason"):
-                        reasons.add(str(item["reason"]))
     except (ValueError, TypeError):
-        pass
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    err_obj = parsed.get("error")
+    if not isinstance(err_obj, dict):
+        return False
+    errors = err_obj.get("errors")
+    if not isinstance(errors, list) or not errors:
+        return False
+
+    reasons: set[str] = set()
+    for item in errors:
+        if not isinstance(item, dict):
+            return False
+        reason = item.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            return False
+        reasons.add(reason.strip())
 
     return bool(reasons) and reasons <= DEFINITIVE_403_REASONS
 
@@ -375,7 +390,11 @@ def update_upload_state_entry(
         channel_key, _, day = key.rpartition(":")
         _, existing = _lookup_existing_upload(state["uploads"], channel, channel_key, day)
         if existing is not None and existing != entry:
-            same_claim = entry.get("claim_id") and existing.get("claim_id") == entry["claim_id"]
+            same_claim = (
+                isinstance(existing, dict)
+                and bool(entry.get("claim_id"))
+                and existing.get("claim_id") == entry["claim_id"]
+            )
             if not (same_claim and existing.get("status") == "pending" and entry.get("status") == "confirmed"):
                 raise RuntimeError(f"Upload ledger changed for {key}, refusing to overwrite it")
         state["uploads"][key] = entry
@@ -407,7 +426,7 @@ def delete_upload_state_entry(
         existing = state["uploads"].get(key)
         if not isinstance(existing, dict) or str(existing.get("status", "")).lower() != "pending":
             return state
-        if existing.get("claim_id") != claim_id:
+        if not claim_id or existing.get("claim_id") != claim_id:
             raise RuntimeError(f"Refusing to roll back another upload for {key}")
         state["uploads"].pop(key, None)
         return state
@@ -431,7 +450,7 @@ def _lookup_existing_upload(
     channel: str,
     channel_key: str,
     market_date: str,
-) -> tuple[str, dict | None]:
+) -> tuple[str, Any]:
     primary_key = _state_key(channel_key, market_date)
     candidates = [primary_key]
     for alias in (*CHANNEL_KEY_ALIASES.get(channel, ()), *CHANNEL_KEY_ALIASES.get(channel_key, ())):
@@ -439,10 +458,34 @@ def _lookup_existing_upload(
         if candidate not in candidates:
             candidates.append(candidate)
     for key in candidates:
-        existing = uploads.get(key)
-        if isinstance(existing, dict):
-            return key, existing
+        if key in uploads and uploads[key] is not None:
+            return key, uploads[key]
     return primary_key, None
+
+
+def _inspect_existing_upload_entry(key: str, existing: Any) -> tuple[str, str | None]:
+    """Classify an existing ledger entry, failing closed on pending or malformed state."""
+    if existing is None:
+        return "new", None
+    if not isinstance(existing, dict):
+        raise RuntimeError(
+            f"Upload state for {key} is malformed; refusing an automatic upload until reconciled."
+        )
+    status = str(existing.get("status", "")).strip().lower()
+    if status == "pending":
+        raise RuntimeError(
+            f"Upload state for {key} is pending from run "
+            f"{existing.get('run_id', 'unknown')}. Refusing an automatic retry "
+            "because the previous YouTube result is ambiguous; reconcile that "
+            "video/state first to avoid a duplicate upload."
+        )
+    video_id = existing.get("video_id")
+    if status == "confirmed" and isinstance(video_id, str) and video_id.strip():
+        return "confirmed", video_id.strip()
+    raise RuntimeError(
+        f"Upload state for {key} has invalid or incomplete status ({existing.get('status')!r}); "
+        "refusing an automatic upload until reconciled."
+    )
 
 
 def _write_receipt(
@@ -519,31 +562,13 @@ def check_upload_ledger(
     resolved_channel, resolved_key = resolve_channel_and_key(channel, channel_key)
     state, _state_sha = load_upload_state(channel=resolved_channel)
     key, existing = _lookup_existing_upload(state["uploads"], resolved_channel, resolved_key, market_date)
-
-    if isinstance(existing, dict):
-        status = str(existing.get("status", "")).lower()
-        if status == "confirmed" and existing.get("video_id"):
-            return {
-                "channel": resolved_channel,
-                "key": key,
-                "market_date": market_date,
-                "status": "confirmed",
-                "video_id": existing["video_id"],
-            }
-        if status == "pending":
-            raise RuntimeError(
-                f"Upload state for {key} is pending from run "
-                f"{existing.get('run_id', 'unknown')}. Refusing an automatic retry "
-                "because the previous YouTube result is ambiguous; reconcile that "
-                "video/state first to avoid a duplicate upload."
-            )
-
+    status, video_id = _inspect_existing_upload_entry(key, existing)
     return {
         "channel": resolved_channel,
         "key": key,
         "market_date": market_date,
-        "status": "new",
-        "video_id": None,
+        "status": status,
+        "video_id": video_id,
     }
 
 
@@ -608,30 +633,21 @@ def main(argv: list[str] | None = None) -> None:
     market_date = _load_market_date(data_path)
     state, _state_sha = load_upload_state(channel=channel)
     key, existing = _lookup_existing_upload(state["uploads"], channel, channel_key, market_date)
-
-    if isinstance(existing, dict):
-        status = str(existing.get("status", "")).lower()
-        if status == "confirmed" and existing.get("video_id"):
-            print(
-                f"Upload already confirmed for {key}: {existing['video_id']}. "
-                "Skipping duplicate YouTube upload."
-            )
-            _write_receipt(
-                existing,
-                receipt_path,
-                channel=channel,
-                channel_key=channel_key,
-                market_date=market_date,
-                delivery_outcome="already_confirmed",
-            )
-            return
-        if status == "pending":
-            raise RuntimeError(
-                f"Upload state for {key} is pending from run "
-                f"{existing.get('run_id', 'unknown')}. Refusing an automatic retry "
-                "because the previous YouTube result is ambiguous; reconcile that "
-                "video/state first to avoid a duplicate upload."
-            )
+    status, confirmed_video_id = _inspect_existing_upload_entry(key, existing)
+    if status == "confirmed":
+        print(
+            f"Upload already confirmed for {key}: {confirmed_video_id}. "
+            "Skipping duplicate YouTube upload."
+        )
+        _write_receipt(
+            existing,
+            receipt_path,
+            channel=channel,
+            channel_key=channel_key,
+            market_date=market_date,
+            delivery_outcome="already_confirmed",
+        )
+        return
 
     media_dir = Path(args.media_dir)
     metadata_path = media_dir / "title_description.txt"

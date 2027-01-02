@@ -723,6 +723,14 @@ class RendererAttributionAndContractTests(unittest.TestCase):
         self.assertIn("channels/global-cities/build_cities.py", validate_wf)
         self.assertIn("channels/global-cities/tests", validate_wf)
 
+    def test_scene1_aqi_chip_label_matches_epa_count_thresholds(self) -> None:
+        template_html = generate_short.TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("优 ${esc(A.good_count)} 城 · 中重污染 ${esc(A.unhealthy_count)} 城", template_html)
+        self.assertNotIn("优良 ${esc(A.good_count)} 城 · 污染 ${esc(A.unhealthy_count)} 城", template_html)
+        payload = self._demo_payload()
+        with tempfile.TemporaryDirectory() as tmp:
+            generate_short.validate_cards(generate_short.render(payload, Path(tmp)))
+
 
 if __name__ == "__main__":
     unittest.main()
