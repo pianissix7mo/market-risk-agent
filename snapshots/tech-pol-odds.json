@@ -127,8 +127,71 @@
       "date_toronto": "2026-12-31",
       "recorded_at": "2027-01-01T00:08:50+00:00",
       "video_id": "yklXQIRXNqc"
+    },
+    "2027-01-01": {
+      "data": {
+        "events": [
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": 51.7,
+            "id": "255195",
+            "market_id": "8114514",
+            "probability": 0.605,
+            "rank": 1,
+            "title_zh": "截至2027年1月31日，伊朗领导层会更迭吗？",
+            "volume_24hr": 1867106.43
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": 22.05,
+            "id": "1458607",
+            "market_id": "7346348",
+            "probability": 0.747,
+            "rank": 2,
+            "title_zh": "OpenAI在2027年1月15日会是最佳AI实验室吗？",
+            "volume_24hr": 50221.55
+          },
+          {
+            "category": "AI科技",
+            "delta_24h_pp": -16.5,
+            "id": "652109",
+            "market_id": "8163667",
+            "probability": 0.2,
+            "rank": 3,
+            "title_zh": "截至2027年6月30日，苹果会采购CXMT内存芯片吗？",
+            "volume_24hr": 101904.4
+          },
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": -8.5,
+            "id": "1633543",
+            "market_id": "8123290",
+            "probability": 0.44,
+            "rank": 4,
+            "title_zh": "美古有效停火会持续至2027年2月28日吗？",
+            "volume_24hr": 504341.78
+          },
+          {
+            "category": "地缘政经",
+            "delta_24h_pp": -9.0,
+            "id": "1427758",
+            "market_id": "7183274",
+            "probability": 0.365,
+            "rank": 5,
+            "title_zh": "截至2027年1月31日，会有欧盟国家因新破坏袭击指责俄罗斯吗？",
+            "volume_24hr": 119830.19
+          }
+        ],
+        "market_date": "2027-01-01",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "total_volume_24hr": 2643404.35
+      },
+      "date_toronto": "2027-01-01",
+      "recorded_at": "2027-01-02T00:09:50+00:00",
+      "video_id": "imaCpYwA9VA"
     }
   },
-  "updated_at": "2027-01-01T00:08:50+00:00",
+  "updated_at": "2027-01-02T00:09:50+00:00",
   "version": 1
 }
