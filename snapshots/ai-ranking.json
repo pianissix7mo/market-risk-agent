@@ -109,8 +109,63 @@
       "date_toronto": "2026-12-31",
       "recorded_at": "2027-01-01T00:07:09+00:00",
       "video_id": "GSSImeDUoME"
+    },
+    "2027-01-01": {
+      "data": {
+        "board_type": 4,
+        "board_version": "5.1",
+        "market_date": "2027-01-01",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "news": "",
+        "overall_leader": {
+          "id": "a2357475-4e83-47bf-91a7-bf69f9c24c90",
+          "name": "Claude Opus 5.6 (Max, Default Fallback)",
+          "score": 65
+        },
+        "top5": [
+          {
+            "cost": null,
+            "id": "665c67ca-09eb-48f0-a7a3-0096e1d5de51",
+            "name": "Kimi K3.1 Pro (Max)",
+            "rank": 1,
+            "score": 43
+          },
+          {
+            "cost": null,
+            "id": "883e83b3-b4f0-4045-9f0b-5a98405cb38e",
+            "name": "Ling 3.3 Flash",
+            "rank": 2,
+            "score": 41
+          },
+          {
+            "cost": null,
+            "id": "80ecf181-9035-4955-b4b1-5fe885ebeb1d",
+            "name": "DeepSeek V4.1 Flash 1214 (Max)",
+            "rank": 3,
+            "score": 40
+          },
+          {
+            "cost": null,
+            "id": "44cb7922-27b5-4333-b054-108e6178a519",
+            "name": "Mistral 5 Flash (Max)",
+            "rank": 4,
+            "score": 37
+          },
+          {
+            "cost": null,
+            "id": "e7a54873-24ad-4b27-b49e-b8f3c6a4d7b0",
+            "name": "DeepSeek V4.1 Flash 1214 (High)",
+            "rank": 4,
+            "score": 37
+          }
+        ]
+      },
+      "date_toronto": "2027-01-01",
+      "recorded_at": "2027-01-02T00:07:26+00:00",
+      "video_id": "3Rai-l9SfJ0"
     }
   },
-  "updated_at": "2027-01-01T00:07:09+00:00",
+  "updated_at": "2027-01-02T00:07:26+00:00",
   "version": 1
 }
