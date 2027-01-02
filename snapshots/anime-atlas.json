@@ -129,8 +129,69 @@
       "date_toronto": "2026-12-31",
       "recorded_at": "2027-01-01T00:09:15+00:00",
       "video_id": "28wJ5B9Towo"
+    },
+    "2027-01-01": {
+      "data": {
+        "board_title": "Sci-Fi · 2010s Top 5",
+        "lead_anime_id": 20996,
+        "market_date": "2027-01-01",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "slot": "fri",
+        "snapshot_ranks": {},
+        "top5": [
+          {
+            "average_score": 90,
+            "delta_label": "SCORE 90",
+            "id": 20996,
+            "popularity": 122621,
+            "rank": 1,
+            "title": "Gintama Season 3",
+            "trending": 2
+          },
+          {
+            "average_score": 89,
+            "delta_label": "SCORE 89",
+            "id": 9253,
+            "popularity": 616545,
+            "rank": 2,
+            "title": "Steins;Gate",
+            "trending": 24
+          },
+          {
+            "average_score": 89,
+            "delta_label": "SCORE 89",
+            "id": 9969,
+            "popularity": 112779,
+            "rank": 3,
+            "title": "Gintama Season 2",
+            "trending": 4
+          },
+          {
+            "average_score": 89,
+            "delta_label": "SCORE 89",
+            "id": 15417,
+            "popularity": 86425,
+            "rank": 4,
+            "title": "Gintama Season 2 Part 2",
+            "trending": 2
+          },
+          {
+            "average_score": 89,
+            "delta_label": "SCORE 89",
+            "id": 97889,
+            "popularity": 84859,
+            "rank": 5,
+            "title": "Gintama Season 4",
+            "trending": 2
+          }
+        ]
+      },
+      "date_toronto": "2027-01-01",
+      "recorded_at": "2027-01-02T00:09:07+00:00",
+      "video_id": "w06gvpk-Pvo"
     }
   },
-  "updated_at": "2027-01-01T00:09:15+00:00",
+  "updated_at": "2027-01-02T00:09:07+00:00",
   "version": 1
 }
