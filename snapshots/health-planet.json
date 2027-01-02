@@ -18,8 +18,25 @@
       "date_toronto": "2026-12-30",
       "recorded_at": "2026-12-31T00:59:07+00:00",
       "video_id": "JtIKaAnafDk"
+    },
+    "2027-01-01": {
+      "data": {
+        "history_id": "pmid:42785338",
+        "items": [],
+        "kind": "epmc_research_digest",
+        "market_date": "2027-01-01",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3",
+        "slot": "fri",
+        "source_name": "Europe PMC · The Lancet",
+        "source_ref": "The Lancet 2027 · PMID:42785338",
+        "title_zh": "The Lancet 最新循证健康临床试验"
+      },
+      "date_toronto": "2027-01-01",
+      "recorded_at": "2027-01-02T00:13:20+00:00",
+      "video_id": "bmD3moZRESA"
     }
   },
-  "updated_at": "2026-12-31T00:59:07+00:00",
+  "updated_at": "2027-01-02T00:13:20+00:00",
   "version": 1
 }
