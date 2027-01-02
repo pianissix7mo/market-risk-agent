@@ -55,8 +55,35 @@
       "date_toronto": "2026-12-31",
       "recorded_at": "2027-01-01T00:10:55+00:00",
       "video_id": "lfxKZ5CUik0"
+    },
+    "2027-01-01": {
+      "data": {
+        "earthquakes": {
+          "activity_level": "平稳",
+          "m45_count": 11,
+          "max_mag": 5.4,
+          "max_place_zh": "所罗门群岛 · Kirakira 西北偏西80km"
+        },
+        "eonet": {
+          "available": true,
+          "counts": {
+            "seaLakeIce": 12,
+            "severeStorms": 0,
+            "volcanoes": 1,
+            "wildfires": 1
+          },
+          "featured_ids": [],
+          "total_tracked": 14
+        },
+        "market_date": "2027-01-01",
+        "music_privacy": "public",
+        "music_track": "a_night_alone_16s.mp3"
+      },
+      "date_toronto": "2027-01-01",
+      "recorded_at": "2027-01-02T00:10:59+00:00",
+      "video_id": "Sh0VJmakbUc"
     }
   },
-  "updated_at": "2027-01-01T00:10:55+00:00",
+  "updated_at": "2027-01-02T00:10:59+00:00",
   "version": 1
 }
