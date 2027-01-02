@@ -51,6 +51,7 @@
     "tech-pol-odds:2027-01-01": {
       "channel": "tech-pol-odds",
       "claim_id": "2f71c7eed78741a1b579105ebbcbd941",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "8a62ffab0776f22e7e5512b7f744befd8ab6c91af22c174672d8443e3ab98d95",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "tech-pol-odds",
-      "status": "pending",
+      "status": "confirmed",
       "title": "截至2027年1月31日，伊朗领导层会更迭吗？ 61%(+52%)｜每日政经科技概率榜｜1月1日 #Shorts",
-      "updated_at": "2027-01-02T00:09:41+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:09:48+00:00",
+      "uploaded_at": "2027-01-02T00:09:48+00:00",
+      "video_id": "imaCpYwA9VA"
     }
   },
   "version": 1
