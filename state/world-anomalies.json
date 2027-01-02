@@ -51,6 +51,7 @@
     "world-anomalies:2027-01-01": {
       "channel": "world-anomalies",
       "claim_id": "5b73ec3250074a29a037cc0e5fb56bc0",
+      "date_toronto": "2027-01-01",
       "market_date": "2027-01-01",
       "pending_sha256": {
         "history": "7d34245821ef506977c3326d63907980dab135ff4709b500bb39f16829dde0bb",
@@ -65,10 +66,11 @@
         "risk": null
       },
       "state_channel": "world-anomalies",
-      "status": "pending",
+      "status": "confirmed",
       "title": "24小时地球异常监控雷达｜最强M5.4(平稳)·M4.5+共11次·火山1·野火1·风暴0｜1月1日 #Shorts",
-      "updated_at": "2027-01-02T00:10:55+00:00",
-      "video_id": null
+      "updated_at": "2027-01-02T00:10:57+00:00",
+      "uploaded_at": "2027-01-02T00:10:57+00:00",
+      "video_id": "Sh0VJmakbUc"
     }
   },
   "version": 1
