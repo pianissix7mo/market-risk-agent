@@ -48,8 +48,9 @@ def _make_media(
     genres: list[str] | None = None,
     is_adult: object = False,
     media_type: str = "ANIME",
+    relations: list[dict] | None = None,
 ) -> dict:
-    return {
+    record = {
         "id": anime_id,
         "type": media_type,
         "isAdult": is_adult,
@@ -70,6 +71,9 @@ def _make_media(
         },
         "genres": genres if genres is not None else ["Action", "Fantasy"],
     }
+    if relations is not None:
+        record["relations"] = {"edges": relations}
+    return record
 
 
 def _sample_graphql_response() -> dict:
@@ -615,6 +619,318 @@ class SevenSlotAniListFetchAndLogicTests(unittest.TestCase):
             self.assertEqual(sat2_vars["startGreater"], 20221231)
             self.assertEqual(sat2_vars["startLesser"], 20240101)
             self.assertEqual(p_sat2["board_title"], "Best Anime of 2023 Top 5")
+
+    def test_friday_genre_spotlight_deduplicates_same_franchise_seasons_like_2027_01_01_gintama(self) -> None:
+        """Reproduce 2027-01-01 Sci-Fi · 2010s where 4 Gintama seasons crowded Top 5."""
+        fri_now = datetime(2027, 1, 1, 19, 0, tzinfo=TORONTO_TZ)
+
+        def _edge(rel_type: str, node_id: int, media_type: str = "ANIME") -> dict:
+            return {"relationType": rel_type, "node": {"id": node_id, "type": media_type}}
+
+        scifi_2010s = [
+            _make_media(
+                anime_id=20996,
+                english="Gintama Season 3",
+                romaji="Gintama°",
+                average_score=90,
+                popularity=255_000,
+                trending=0,
+                season_year=2015,
+                relations=[_edge("PREQUEL", 15417), _edge("SEQUEL", 97889)],
+            ),
+            _make_media(
+                anime_id=9253,
+                english="Steins;Gate",
+                romaji="Steins;Gate",
+                average_score=89,
+                popularity=1_100_000,
+                trending=0,
+                season_year=2011,
+                relations=[_edge("ALTERNATIVE", 21624)],
+            ),
+            _make_media(
+                anime_id=9969,
+                english="Gintama Season 2",
+                romaji="Gintama'",
+                average_score=89,
+                popularity=220_000,
+                trending=0,
+                season_year=2011,
+                relations=[_edge("SEQUEL", 15417)],
+            ),
+            _make_media(
+                anime_id=15417,
+                english="Gintama Season 2 Part 2",
+                romaji="Gintama': Enchousen",
+                average_score=89,
+                popularity=175_000,
+                trending=0,
+                season_year=2012,
+                relations=[_edge("PREQUEL", 9969), _edge("SEQUEL", 20996)],
+            ),
+            _make_media(
+                anime_id=97889,
+                english="Gintama Season 4",
+                romaji="Gintama.",
+                average_score=89,
+                popularity=170_000,
+                trending=0,
+                season_year=2017,
+                relations=[_edge("PREQUEL", 20996)],
+            ),
+            # Distant Gintama season without direct relations (tests title prefix dedup too)
+            _make_media(
+                anime_id=100784,
+                english="Gintama.: Silver Soul Arc - Second Half War",
+                romaji="Gintama.: Shirogane no Tamashii-hen - Kouhan-sen",
+                average_score=87,
+                popularity=130_000,
+                trending=0,
+                season_year=2018,
+            ),
+            _make_media(
+                anime_id=7311,
+                english="The Disappearance of Haruhi Suzumiya",
+                romaji="Suzumiya Haruhi no Shoushitsu",
+                average_score=86,
+                popularity=320_000,
+                trending=0,
+                season_year=2010,
+                media_format="MOVIE",
+            ),
+            _make_media(
+                anime_id=21127,
+                english="Steins;Gate 0",
+                romaji="Steins;Gate 0",
+                average_score=84,
+                popularity=450_000,
+                trending=0,
+                season_year=2018,
+                relations=[_edge("PREQUEL", 21624)],
+            ),
+            _make_media(
+                anime_id=97986,
+                english="Made in Abyss",
+                romaji="Made in Abyss",
+                average_score=84,
+                popularity=620_000,
+                trending=0,
+                season_year=2017,
+                relations=[_edge("SUMMARY", 101344)],
+            ),
+            _make_media(
+                anime_id=101344,
+                english="Made in Abyss: Wandering Twilight",
+                romaji="Made in Abyss: Hourou Suru Tasogare",
+                average_score=83,
+                popularity=110_000,
+                trending=0,
+                season_year=2019,
+                media_format="MOVIE",
+                relations=[_edge("PARENT", 97986)],
+            ),
+            _make_media(
+                anime_id=12431,
+                english="Space Brothers",
+                romaji="Uchuu Kyoudai",
+                average_score=83,
+                popularity=165_000,
+                trending=0,
+                season_year=2012,
+            ),
+        ]
+
+        with mock.patch.object(
+            fetch_data.http_utils,
+            "post_json",
+            return_value={"data": {"Page": {"media": scifi_2010s}}},
+        ) as post_mock:
+            payload = fetch_data.fetch_slot_data("fri", history_data=None, now=fri_now)
+
+        body = post_mock.call_args.kwargs["json_body"]
+        self.assertEqual(body["variables"]["perPage"], fetch_data.ANILIST_CLASSICS_PER_PAGE)
+        self.assertIn("relations {", body["query"])
+        self.assertIn("relationType", body["query"])
+
+        self.assertEqual([a["id"] for a in payload["anime"]], [20996, 9253, 7311, 97986, 12431])
+        self.assertEqual(payload["anime"][0]["title"], "Gintama Season 3")
+        self.assertEqual(payload["slot_meta"]["franchise_dedup_skipped"], 6)
+        self.assertEqual(payload["summary"]["total_valid_fetched"], 11)
+        for item in payload["anime"]:
+            self.assertNotIn("related_anime_ids", item)
+
+    def test_saturday_classics_franchise_dedup_ignores_non_franchise_relations_preserves_x_titles_and_backfills_narrow_pools(
+        self,
+    ) -> None:
+        sat_now = datetime(2027, 1, 2, 19, 0, tzinfo=TORONTO_TZ)
+
+        def _edge(rel_type: str, node_id: int, media_type: str = "ANIME") -> dict:
+            return {"relationType": rel_type, "node": {"id": node_id, "type": media_type}}
+
+        studio_pool = [
+            _make_media(
+                anime_id=142329,
+                english="Demon Slayer: Kimetsu no Yaiba Entertainment District Arc",
+                romaji="Kimetsu no Yaiba: Yuukaku-hen",
+                average_score=87,
+                popularity=550_000,
+                trending=0,
+                season_year=2021,
+                relations=[_edge("PREQUEL", 101922)],
+            ),
+            _make_media(
+                anime_id=101922,
+                english="Demon Slayer: Kimetsu no Yaiba",
+                romaji="Kimetsu no Yaiba",
+                average_score=84,
+                popularity=980_000,
+                trending=0,
+                season_year=2019,
+                relations=[_edge("SEQUEL", 142329)],
+            ),
+            _make_media(
+                anime_id=11741,
+                english="Fate/Zero Season 2",
+                romaji="Fate/Zero 2nd Season",
+                average_score=85,
+                popularity=480_000,
+                trending=0,
+                season_year=2012,
+                relations=[_edge("PREQUEL", 10087)],
+            ),
+            _make_media(
+                anime_id=20791,
+                english="Fate/stay night [Unlimited Blade Works]",
+                romaji="Fate/stay night: Unlimited Blade Works",
+                average_score=84,
+                popularity=520_000,
+                trending=0,
+                season_year=2014,
+            ),
+            _make_media(
+                anime_id=4282,
+                english="The Garden of Sinners: Paradox Spiral",
+                romaji="Kara no Kyoukai: Mujun Rasen",
+                average_score=84,
+                popularity=160_000,
+                trending=0,
+                season_year=2008,
+                media_format="MOVIE",
+            ),
+            _make_media(
+                anime_id=5205,
+                english="The Garden of Sinners: Murder Speculation Part B",
+                romaji="Kara no Kyoukai: Satsujin Kousatsu (Kou)",
+                average_score=83,
+                popularity=140_000,
+                trending=0,
+                season_year=2009,
+                media_format="MOVIE",
+            ),
+            # Unrelated shows sharing ONLY CHARACTER/OTHER/MANGA relations and containing " x " in titles
+            _make_media(
+                anime_id=11061,
+                english="Hunter x Hunter (2011)",
+                romaji="HUNTER×HUNTER (2011)",
+                average_score=82,
+                popularity=900_000,
+                trending=0,
+                season_year=2011,
+                relations=[
+                    _edge("CHARACTER", 140960),
+                    _edge("OTHER", 88888),
+                    _edge("ADAPTATION", 30026, media_type="MANGA"),
+                ],
+            ),
+            _make_media(
+                anime_id=140960,
+                english="SPY x FAMILY",
+                romaji="SPY×FAMILY",
+                average_score=81,
+                popularity=700_000,
+                trending=0,
+                season_year=2022,
+                relations=[
+                    _edge("CHARACTER", 11061),
+                    _edge("OTHER", 88888),
+                    _edge("ADAPTATION", 30026, media_type="MANGA"),
+                ],
+            ),
+            _make_media(
+                anime_id=99991,
+                english="Hunter: Dark Tale",
+                romaji="Hunter: Dark Tale",
+                average_score=80,
+                popularity=100_000,
+                trending=0,
+                season_year=2020,
+            ),
+        ]
+
+        with mock.patch.object(
+            fetch_data.http_utils,
+            "post_json",
+            return_value={"data": {"Studio": {"id": 569, "name": "MAPPA", "media": {"nodes": studio_pool}}}},
+        ) as post_mock:
+            sat_payload = fetch_data.fetch_slot_data("sat", history_data=None, now=sat_now)
+
+        self.assertEqual(
+            post_mock.call_args.kwargs["json_body"]["variables"]["perPage"],
+            fetch_data.ANILIST_CLASSICS_PER_PAGE,
+        )
+        # Expect 5 distinct franchises: Demon Slayer, Fate, Garden of Sinners, Hunter x Hunter, SPY x FAMILY
+        self.assertEqual([a["id"] for a in sat_payload["anime"]], [142329, 11741, 4282, 11061, 140960])
+        self.assertEqual(sat_payload["slot_meta"]["franchise_dedup_skipped"], 3)
+        # Confirm "Hunter x Hunter" was NOT truncated to stem "hunter" and merged with "Hunter: Dark Tale"
+        hxh_keys = fetch_data._franchise_title_keys({"title_english": "Hunter x Hunter (2011)"})
+        self.assertIn("stem:hunterxhunter", hxh_keys)
+        self.assertNotIn("stem:hunter", hxh_keys)
+        for item in sat_payload["anime"]:
+            self.assertNotIn("related_anime_ids", item)
+
+        # Narrow pool with only 3 distinct franchises across 6 items must backfill in rank order to keep 5
+        narrow_pool = [
+            _make_media(anime_id=1, english="Gintama Season 3", average_score=90, popularity=200_000, trending=0),
+            _make_media(anime_id=2, english="Gintama Season 2", average_score=89, popularity=190_000, trending=0),
+            _make_media(anime_id=3, english="Gintama Season 4", average_score=88, popularity=180_000, trending=0),
+            _make_media(anime_id=4, english="Steins;Gate", average_score=87, popularity=500_000, trending=0),
+            _make_media(anime_id=5, english="Steins;Gate 0", average_score=85, popularity=300_000, trending=0),
+            _make_media(anime_id=6, english="Space Brothers", average_score=84, popularity=150_000, trending=0),
+        ]
+        narrow_payload = fetch_data.build_saturday_payload(narrow_pool, now=sat_now)
+        self.assertEqual(len(narrow_payload["anime"]), 5)
+        self.assertEqual([a["id"] for a in narrow_payload["anime"]], [1, 4, 6, 2, 3])
+        self.assertEqual(narrow_payload["slot_meta"]["franchise_dedup_skipped"], 1)
+
+        # Franchise-dense studio hitting AniList's 25-node page cap with < 5 unique IPs fetches page 2 on demand
+        page1_dense = [
+            _make_media(anime_id=1000 + i, english=f"Demon Slayer: Arc {i}", average_score=86, trending=0)
+            for i in range(1, 10)
+        ] + [
+            _make_media(anime_id=2000 + i, english=f"Fate/stay night: Part {i}", average_score=85, trending=0)
+            for i in range(1, 10)
+        ] + [
+            _make_media(anime_id=3000 + i, english=f"Garden of Sinners: Chapter {i}", average_score=84, trending=0)
+            for i in range(1, 7)
+        ] + [
+            _make_media(anime_id=4001, english="Witch on the Holy Night", average_score=78, trending=0),
+        ]
+        self.assertEqual(len(page1_dense), 25)
+        page2_extra = [
+            _make_media(anime_id=5001, english="Gakuen Utopia Manabi Straight!", average_score=71, trending=0),
+        ]
+        with mock.patch.object(
+            fetch_data.http_utils,
+            "post_json",
+            side_effect=[
+                {"data": {"Studio": {"id": 569, "name": "MAPPA", "media": {"nodes": page1_dense}}}},
+                {"data": {"Studio": {"id": 569, "name": "MAPPA", "media": {"nodes": page2_extra}}}},
+            ],
+        ) as page2_mock:
+            paged_payload = fetch_data.fetch_slot_data("sat", history_data=None, now=sat_now)
+        self.assertEqual(page2_mock.call_count, 2)
+        self.assertEqual(page2_mock.call_args_list[1].kwargs["json_body"]["variables"]["page"], 2)
+        self.assertEqual([a["id"] for a in paged_payload["anime"]], [1001, 2001, 3001, 4001, 5001])
 
     def test_sunday_biggest_movers_top25_diff_and_week1_weekly_launch_fallback(self) -> None:
         sun_now = datetime(2027, 1, 3, 19, 0, tzinfo=TORONTO_TZ)

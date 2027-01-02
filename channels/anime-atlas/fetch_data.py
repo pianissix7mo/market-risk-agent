@@ -68,11 +68,25 @@ CHANNEL_TZ = ZoneInfo("America/Toronto")
 
 ANILIST_GRAPHQL_URL = "https://graphql.anilist.co"
 ANILIST_PER_PAGE = 25
+ANILIST_CLASSICS_PER_PAGE = 50
 ANILIST_SUN_PER_PAGE = 30
 ANILIST_WED_PER_PAGE = 50
 ANILIST_AIRING_PER_PAGE = 50
 MIN_VALID_ANIME = 5
 TOP_N = 5
+FRANCHISE_RELATION_TYPES: frozenset[str] = frozenset(
+    {
+        "PREQUEL",
+        "SEQUEL",
+        "PARENT",
+        "SIDE_STORY",
+        "SUMMARY",
+        "ALTERNATIVE",
+        "SPIN_OFF",
+        "COMPILATION",
+        "CONTAINS",
+    }
+)
 TOP_MOVER_POOL = 25
 WED_POPULAR_EXCLUDE_COUNT = 10
 WED_MIN_SCORE = 74
@@ -364,6 +378,19 @@ _MEDIA_FIELDS = """
       genres
 """.strip()
 
+_CLASSICS_MEDIA_FIELDS = f"""
+{_MEDIA_FIELDS}
+      relations {{
+        edges {{
+          relationType
+          node {{
+            id
+            type
+          }}
+        }}
+      }}
+""".strip()
+
 ANILIST_TRENDING_QUERY = f"""
 query ($page: Int, $perPage: Int) {{
   Page(page: $page, perPage: $perPage) {{
@@ -443,7 +470,7 @@ query ($studioId: Int, $page: Int, $perPage: Int) {{
     name
     media(sort: [SCORE_DESC], isMain: true, page: $page, perPage: $perPage) {{
       nodes {{
-        {_MEDIA_FIELDS}
+        {_CLASSICS_MEDIA_FIELDS}
       }}
     }}
   }}
@@ -461,7 +488,7 @@ query ($page: Int, $perPage: Int, $startGreater: FuzzyDateInt, $startLesser: Fuz
       isAdult: false
       genre_not_in: ["Hentai", "Erotica"]
     ) {{
-      {_MEDIA_FIELDS}
+      {_CLASSICS_MEDIA_FIELDS}
     }}
   }}
 }}
@@ -480,7 +507,7 @@ def _build_genre_spotlight_query(theme: dict[str, Any]) -> tuple[str, dict[str, 
     ]
     variables: dict[str, Any] = {
         "page": 1,
-        "perPage": ANILIST_PER_PAGE,
+        "perPage": ANILIST_CLASSICS_PER_PAGE,
         "genre": str(theme["genre"]),
         "sort": list(theme.get("sort") or ["SCORE_DESC"]),
     }
@@ -504,7 +531,7 @@ query ({", ".join(var_defs)}) {{
     media(
       {args_block}
     ) {{
-      {_MEDIA_FIELDS}
+      {_CLASSICS_MEDIA_FIELDS}
     }}
   }}
 }}
@@ -859,7 +886,7 @@ def fetch_airing_schedules(
 def fetch_genre_spotlight_media(
     theme: dict[str, Any],
     *,
-    per_page: int = ANILIST_PER_PAGE,
+    per_page: int = ANILIST_CLASSICS_PER_PAGE,
     page: int = 1,
     timeout: float = 20.0,
 ) -> list[dict[str, Any]]:
@@ -874,7 +901,7 @@ def fetch_genre_spotlight_media(
 def fetch_studio_classics_media(
     studio_id: int,
     *,
-    per_page: int = ANILIST_PER_PAGE,
+    per_page: int = ANILIST_CLASSICS_PER_PAGE,
     page: int = 1,
     timeout: float = 20.0,
 ) -> list[dict[str, Any]]:
@@ -895,7 +922,7 @@ def fetch_studio_classics_media(
 def fetch_year_classics_media(
     year: int,
     *,
-    per_page: int = ANILIST_PER_PAGE,
+    per_page: int = ANILIST_CLASSICS_PER_PAGE,
     page: int = 1,
     timeout: float = 20.0,
 ) -> list[dict[str, Any]]:
@@ -967,6 +994,8 @@ def parse_media_record(
             if cleaned_g and cleaned_g not in genres:
                 genres.append(cleaned_g)
 
+    related_anime_ids = _extract_related_anime_ids(media.get("relations"), self_id=anime_id)
+
     return {
         "id": anime_id,
         "is_adult": False,
@@ -990,7 +1019,144 @@ def parse_media_record(
         "accent_color": accent_color,
         "genres": genres[:3],
         "genre_label": " · ".join(genres[:2]) if genres else "Anime",
+        "related_anime_ids": related_anime_ids,
     }
+
+
+def _extract_related_anime_ids(raw_relations: Any, *, self_id: int) -> list[int]:
+    """Extract anime IDs belonging to the same franchise from AniList ``relations.edges``."""
+    if not isinstance(raw_relations, dict):
+        return []
+    edges = raw_relations.get("edges")
+    if not isinstance(edges, list):
+        return []
+    related: set[int] = set()
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        rel_type = _clean_text(edge.get("relationType")).upper()
+        if rel_type not in FRANCHISE_RELATION_TYPES:
+            continue
+        node = edge.get("node")
+        if not isinstance(node, dict):
+            continue
+        node_type = _clean_text(node.get("type")).upper()
+        if node_type and node_type != "ANIME":
+            continue
+        nid = _parse_positive_int(node.get("id"))
+        if nid is not None and nid != self_id:
+            related.add(nid)
+    return sorted(related)
+
+
+_FRANCHISE_SUFFIX_RE = re.compile(
+    r"(?i)(?:"
+    r"\b(?:season|part|cour|stage|series|chapter)\s*[0-9ivx]+\b.*$"
+    r"|\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth)\s+season\b.*$"
+    r"|\b(?:the\s+)?(?:final\s+(?:season|chapter|arc|part)|the\s+movie|movie\s*\d*|ova)\b.*$"
+    r"|[\[\(].*$"
+    r"|\s+(?:ii|iii|iv|v|vi|vii|viii|ix)(?=\s*(?:$|[!?.:;\-–—/\(\[]))\b.*$"
+    r"|\s+r\d+\b.*$"
+    r")"
+)
+_FRANCHISE_TRAIL_DIGIT_RE = re.compile(r"\s+[0-9]$")
+_FRANCHISE_SPLIT_RE = re.compile(r"(?::|\s[-–—]\s|/)")
+
+
+def _franchise_title_keys(item: dict[str, Any]) -> set[str]:
+    """Derive conservative normalized franchise stems/prefixes from English and Romaji titles."""
+    keys: set[str] = set()
+    for raw in (item.get("title_english"), item.get("title_romaji"), item.get("title")):
+        text = _clean_text(raw).lower()
+        if not text:
+            continue
+        # 1. Strip explicit sequel/season/movie/chapter suffixes.
+        stripped = _FRANCHISE_SUFFIX_RE.sub("", text).strip(" °'.!?☆★-–—:;/")
+        stripped = _FRANCHISE_TRAIL_DIGIT_RE.sub("", stripped).strip(" °'.!?☆★-–—:;/")
+        stem = re.sub(r"[^a-z0-9]+", "", stripped)
+        if len(stem) >= 4:
+            keys.add(f"stem:{stem}")
+            keys.add(f"prefix:{stem}")
+
+        # 2. Extract explicit colon/dash/slash franchise prefix when substantial (>= 4 alnum chars).
+        parts = _FRANCHISE_SPLIT_RE.split(text, maxsplit=1)
+        if len(parts) > 1:
+            head = _FRANCHISE_SUFFIX_RE.sub("", parts[0]).strip(" °'.!?☆★-–—:;/")
+            head = _FRANCHISE_TRAIL_DIGIT_RE.sub("", head).strip(" °'.!?☆★-–—:;/")
+            prefix = re.sub(r"[^a-z0-9]+", "", head)
+            if len(prefix) >= 4:
+                keys.add(f"prefix:{prefix}")
+    return keys
+
+
+def deduplicate_by_franchise(
+    ranked: list[dict[str, Any]],
+    *,
+    min_keep: int = TOP_N,
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep at most one highest-ranked entry per anime franchise (same IP = 1 slot).
+
+    Links entries belonging to the same franchise via connected components over:
+    1. AniList ``relations`` edges (PREQUEL/SEQUEL/PARENT/SIDE_STORY/SUMMARY/ALTERNATIVE/SPIN_OFF/etc.)
+    2. Conservative normalized title stems/prefixes (handles distant multi-hop seasons and offline fixtures).
+
+    If fewer than ``min_keep`` distinct franchises exist in ``ranked``, backfills remaining slots
+    in rank order so valid narrow pools still meet the fail-closed quality gate.
+    """
+    if len(ranked) <= 1:
+        return list(ranked), 0
+
+    parent: dict[tuple[str, Any], tuple[str, Any]] = {}
+
+    def find(node: tuple[str, Any]) -> tuple[str, Any]:
+        root = node
+        while parent.get(root, root) != root:
+            root = parent[root]
+        while parent.get(node, node) != root:
+            nxt = parent[node]
+            parent[node] = root
+            node = nxt
+        return root
+
+    def union(a: tuple[str, Any], b: tuple[str, Any]) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for idx, item in enumerate(ranked):
+        item_node = ("item", idx)
+        parent.setdefault(item_node, item_node)
+        anime_node = ("anime", int(item["id"]))
+        parent.setdefault(anime_node, anime_node)
+        union(item_node, anime_node)
+        for rid in item.get("related_anime_ids") or ():
+            rel_node = ("anime", int(rid))
+            parent.setdefault(rel_node, rel_node)
+            union(item_node, rel_node)
+        for tkey in _franchise_title_keys(item):
+            title_node = ("title", tkey)
+            parent.setdefault(title_node, title_node)
+            union(item_node, title_node)
+
+    unique_items: list[dict[str, Any]] = []
+    overflow_dups: list[dict[str, Any]] = []
+    seen_roots: set[tuple[str, Any]] = set()
+
+    for idx, item in enumerate(ranked):
+        root = find(("item", idx))
+        if root not in seen_roots:
+            seen_roots.add(root)
+            unique_items.append(item)
+        else:
+            overflow_dups.append(item)
+
+    if len(unique_items) < min_keep and overflow_dups:
+        needed = min_keep - len(unique_items)
+        backfilled = overflow_dups[:needed]
+        skipped = len(overflow_dups) - len(backfilled)
+        return unique_items + backfilled, skipped
+
+    return unique_items, len(overflow_dups)
 
 
 def _collect_valid_records(
@@ -1475,8 +1641,12 @@ def _finalize_payload(
     history_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate final Top 5 items through the fail-closed quality gate and assemble JSON."""
+    cleaned_top_items = [
+        {k: v for k, v in item.items() if k != "related_anime_ids"}
+        for item in top_items
+    ]
     quality_gate = validate_quality_gate(
-        top_items,
+        cleaned_top_items,
         slot=slot,
         min_valid=MIN_VALID_ANIME,
         fetched_count=fetched_count,
@@ -1484,8 +1654,8 @@ def _finalize_payload(
         malformed_errors=malformed_errors,
         allow_demo=source_mode == "demo",
     )
-    lead, soft_dedup_applied = select_cover_lead(top_items, history_data, current_date=market_date)
-    highest_rated = _select_highest_rated(top_items)
+    lead, soft_dedup_applied = select_cover_lead(cleaned_top_items, history_data, current_date=market_date)
+    highest_rated = _select_highest_rated(cleaned_top_items)
 
     return {
         "channel": CHANNEL_SLUG,
@@ -1524,7 +1694,7 @@ def _finalize_payload(
         "source_mode": source_mode,
         "source_disclaimer": presentation["source_disclaimer"],
         "summary": {
-            "anime_count": len(top_items),
+            "anime_count": len(cleaned_top_items),
             "total_valid_fetched": total_valid_fetched,
             "nsfw_filtered_count": nsfw_filtered_count,
             "lead_anime_id": lead["id"],
@@ -1533,9 +1703,9 @@ def _finalize_payload(
             "highest_rated_id": highest_rated["id"],
             "featured_card1_id": featured_card1["id"],
             "featured_card2_id": featured_card2["id"],
-            "new_entries_count": sum(1 for a in top_items if a["delta_direction"] == "new"),
+            "new_entries_count": sum(1 for a in cleaned_top_items if a["delta_direction"] == "new"),
         },
-        "anime": top_items,
+        "anime": cleaned_top_items,
         "snapshot_ranks": snapshot_ranks,
         "quality_gate": quality_gate,
     }
@@ -2140,6 +2310,8 @@ def build_friday_payload(
             ),
         )
 
+    ranked, franchise_dedup_skipped = deduplicate_by_franchise(ranked, min_keep=TOP_N)
+
     if len(ranked) < MIN_VALID_ANIME:
         validate_quality_gate(
             ranked,
@@ -2213,7 +2385,7 @@ def build_friday_payload(
         market_date=market_date,
         source_mode=source_mode,
         top_items=top_items,
-        total_valid_fetched=len(ranked),
+        total_valid_fetched=len(valid_records),
         fetched_count=len(raw_media or []),
         nsfw_filtered_count=nsfw_count,
         malformed_errors=malformed,
@@ -2231,6 +2403,7 @@ def build_friday_payload(
             "genre": active_theme["genre"],
             "era": active_theme["era"],
             "pool_size": len(GENRE_SPOTLIGHT_POOL),
+            "franchise_dedup_skipped": franchise_dedup_skipped,
         },
         presentation=presentation,
         featured_card1=most_popular,
@@ -2263,6 +2436,7 @@ def build_saturday_payload(
             int(item["id"]),
         ),
     )
+    ranked, franchise_dedup_skipped = deduplicate_by_franchise(ranked, min_keep=TOP_N)
     if len(ranked) < MIN_VALID_ANIME:
         validate_quality_gate(
             ranked,
@@ -2354,7 +2528,7 @@ def build_saturday_payload(
         market_date=market_date,
         source_mode=source_mode,
         top_items=top_items,
-        total_valid_fetched=len(ranked),
+        total_valid_fetched=len(valid_records),
         fetched_count=len(raw_media or []),
         nsfw_filtered_count=nsfw_count,
         malformed_errors=malformed,
@@ -2374,6 +2548,7 @@ def build_saturday_payload(
             "studio_name": active_theme.get("studio_name"),
             "year": active_theme.get("year"),
             "pool_size": len(STUDIO_YEAR_CLASSICS_POOL),
+            "franchise_dedup_skipped": franchise_dedup_skipped,
         },
         presentation=presentation,
         featured_card1=most_popular,
@@ -2629,7 +2804,7 @@ def fetch_slot_data(
         last_exc: Exception | None = None
         for _attempt in range(3):
             theme = select_next_genre_spotlight(history_data, skip_keys=skipped)
-            raw = fetch_genre_spotlight_media(theme, per_page=ANILIST_PER_PAGE, timeout=timeout)
+            raw = fetch_genre_spotlight_media(theme, per_page=ANILIST_CLASSICS_PER_PAGE, timeout=timeout)
             try:
                 return build_friday_payload(
                     raw, theme=theme, history_data=history_data, now=current_dt, source_mode="live"
@@ -2647,11 +2822,28 @@ def fetch_slot_data(
             theme = select_next_studio_year_classic(history_data, skip_keys=skipped_sat)
             if theme["kind"] == "studio":
                 raw = fetch_studio_classics_media(
-                    int(theme["studio_id"]), per_page=ANILIST_PER_PAGE, timeout=timeout
+                    int(theme["studio_id"]), per_page=ANILIST_CLASSICS_PER_PAGE, timeout=timeout
                 )
+                # AniList caps Studio.media.nodes at 25 per page; for franchise-dense studios
+                # (e.g. Ufotable), fetch page 2 on demand if page 1 has fewer than TOP_N unique IPs.
+                if len(raw) >= ANILIST_PER_PAGE:
+                    valid_p1, _, _ = _collect_valid_records(
+                        raw, require_positive_trending=False, exclude_music_format=True, allow_demo=False
+                    )
+                    unique_p1, _ = deduplicate_by_franchise(valid_p1, min_keep=0)
+                    if len(unique_p1) < TOP_N:
+                        try:
+                            raw = raw + fetch_studio_classics_media(
+                                int(theme["studio_id"]),
+                                per_page=ANILIST_CLASSICS_PER_PAGE,
+                                page=2,
+                                timeout=timeout,
+                            )
+                        except Exception:
+                            pass
             else:
                 raw = fetch_year_classics_media(
-                    int(theme["year"]), per_page=ANILIST_PER_PAGE, timeout=timeout
+                    int(theme["year"]), per_page=ANILIST_CLASSICS_PER_PAGE, timeout=timeout
                 )
             try:
                 return build_saturday_payload(
