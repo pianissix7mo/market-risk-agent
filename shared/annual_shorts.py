@@ -62,6 +62,16 @@ def choose(channel, rows, uploads, day):
     return evergreen
 
 
+def release_style(uploads):
+    """Cycle the six styles by successful deliveries, not scheduled dates."""
+    # The channel-specific ledger has been checked by available(). Count each
+    # confirmed video once; a failed render, skipped date, or duplicate receipt
+    # must not advance the cycle.
+    videos = {entry["video_id"] for entry in uploads.values()
+              if entry["status"] == "confirmed" and entry.get("video_id")}
+    return str(1 + len(videos) % 6)
+
+
 def render(channel, row, tmp):
     src = tmp / "source"
     src.write_text(json.dumps(dict(row, auditedCard=True) if channel == "hard-math-decoded" else row))
@@ -267,7 +277,9 @@ def main(stage=lambda code: None):
         tmp = Path(directory)
         credit = annual_drive.prepare(channel, parent, row, tmp)
         stage(23)  # renderer and final media check
-        video = render(channel, row, tmp)
+        # Use delivery order even when birthday/anniversary rows arrive out of
+        # episode order. Leave the catalog row and publication receipt unchanged.
+        video = render(channel, dict(row, style=release_style(state["uploads"])), tmp)
         deliver(api, channel, day, row, video, credit, stage=stage)
 
 

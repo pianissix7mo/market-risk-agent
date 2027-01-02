@@ -46,6 +46,56 @@ class Annual(unittest.TestCase):
         self.assertIsNone(daily.choose("human-stars", [birthday], {}, "2027-01-02"))
         self.assertIs(daily.choose("human-stars", [birthday], {}, DAY), birthday)
 
+    def test_release_style_cycles_by_unique_confirmed_video(self):
+        from datetime import timedelta
+
+        start = datetime(2027, 1, 1)
+        for channel in drive.CATALOGS:
+            uploads = {}
+            for i in range(365):
+                # Skipped dates, including a year rollover, do not skip a style.
+                day = (start + timedelta(days=2 * i)).date().isoformat()
+                expected = str(1 + i % 6)
+                self.assertEqual(daily.release_style(uploads), expected)
+                self.assertEqual(daily.release_style(uploads), expected)
+                uploads[f"{channel}:{day}"] = dict(
+                    status="confirmed", video_id=f"v{i:010}", date_toronto=day)
+            # A replayed receipt and an unresolved claim are not new deliveries.
+            uploads["duplicate"] = next(iter(uploads.values()))
+            uploads["pending"] = {"status": "pending"}
+            self.assertEqual(daily.release_style(uploads), "6")
+
+    def test_main_passes_release_order_style_to_all_four_renderers(self):
+        from shared import youtube_upload as api
+
+        cid = "UC" + "x" * 22
+        for channel, (_, _, prefix) in drive.CATALOGS.items():
+            with self.subTest(channel=channel):
+                # The next selected catalog episode is intentionally not third.
+                row = {"id": f"{prefix}2027-016", daily.SUBJECT[channel]: "Synthetic",
+                       "date": DAY, "birth_date": "1900-01-01", "style": "1"}
+                uploads = {}
+                for i, day in enumerate(("2026-12-26", "2026-12-30")):
+                    uploads[f"{channel}:{day}"] = dict(
+                        status="confirmed", video_id=f"v{i:010}", date_toronto=day,
+                        episode_id=f"{prefix}2027-00{i+1}", subject_id=f"old-{i}")
+                uploads[f"{channel}:2026-12-27"] = next(iter(uploads.values()))
+                with patch.dict(os.environ, CHANNEL=channel, ENABLED="yes",
+                                GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch",
+                                EXPECTED_YOUTUBE_CHANNEL_ID=cid, ALL_CHANNEL_IDS=cid), \
+                        patch.object(daily.history_store, "toronto_date_str", return_value=DAY), \
+                        patch.object(api, "load_upload_state", return_value=({"uploads": uploads}, None)) as load, \
+                        patch.object(drive, "catalog", return_value=("parent", [row])), \
+                        patch.object(drive, "prepare", return_value="credit"), \
+                        patch.object(daily, "render", return_value="video") as render, \
+                        patch.object(daily, "deliver") as deliver:
+                    daily.main()
+                    load.assert_called_once_with(channel)
+                    self.assertEqual(render.call_args.args[0], channel)
+                    self.assertEqual(render.call_args.args[1], dict(row, style="3"))
+                    self.assertEqual(row["style"], "1")
+                    self.assertIs(deliver.call_args.args[3], row)
+
     @patch.dict(os.environ, ROOT_ID="root")
     @patch.object(drive, "records")
     @patch.object(drive, "child", return_value="folder")

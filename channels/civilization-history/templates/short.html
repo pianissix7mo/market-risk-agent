@@ -93,6 +93,9 @@ function resolveStyle(data) {
       if (idx >= 0 && idx < STYLES.length) return STYLES[idx];
     }
   }
+  // Original annual IDs are sequential; direct previews use that stable cycle.
+  const episode = /^HIS\d{4}-(\d{3})$/.exec(String(data?.id || ""));
+  if (episode && Number(episode[1]) > 0) return STYLES[(Number(episode[1]) - 1) % STYLES.length];
   const key = String(data?.id || data?.title || data?.era || data?.region || "0");
   return STYLES[hashStr(key) % STYLES.length];
 }
