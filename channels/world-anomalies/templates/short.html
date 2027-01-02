@@ -79,6 +79,123 @@
   --ticker-ink: #f5d2b8;
 }
 
+/* Theme 3: bathymetry — 深海测绘蓝 (Oceanic Trench Bathymetry & Pacific Ring Sonar) */
+:root[data-style="bathymetry"] {
+  --bg: #07131e;
+  --bg-grad:
+    radial-gradient(circle at 84% 14%, rgba(56, 189, 248, 0.20), transparent 46%),
+    radial-gradient(circle at 14% 82%, rgba(20, 184, 166, 0.16), transparent 50%),
+    linear-gradient(174deg, #06111c 0%, #0b2033 50%, #071320 100%);
+  --panel: rgba(10, 27, 43, 0.92);
+  --panel-hi: rgba(14, 37, 58, 0.95);
+  --panel-inner: rgba(7, 19, 31, 0.88);
+  --line: rgba(56, 189, 248, 0.30);
+  --line-red: rgba(244, 114, 182, 0.56);
+  --yellow: #38bdf8;
+  --amber: #2dd4bf;
+  --amber-soft: #bae6fd;
+  --orange: #38bdf8;
+  --lava: #f472b6;
+  --lava-bright: #f9a8d4;
+  --lava-deep: #db2777;
+  --ink: #f0f9ff;
+  --sub: #d4ecfa;
+  --muted: #84b4d1;
+  --dim: #547a94;
+  --contour-a: #38bdf8;
+  --contour-b: #14b8a6;
+  --top-bar: linear-gradient(90deg, #0369a1 0%, #38bdf8 50%, #99f6e4 100%);
+  --pill-bg: rgba(56, 189, 248, 0.16);
+  --pill-bd: rgba(125, 211, 252, 0.58);
+  --pill-ink: #e0f2fe;
+  --ticker-bg: rgba(9, 25, 41, 0.88);
+  --ticker-bd: rgba(56, 189, 248, 0.42);
+  --ticker-ink: #bae6fd;
+}
+
+/* Theme 4: glacial — 极地冰川银 (Arctic Cryosphere Slate-Ice & Signal Alert) */
+:root[data-style="glacial"] {
+  --bg: #0e141c;
+  --bg-grad:
+    radial-gradient(circle at 84% 14%, rgba(203, 213, 225, 0.18), transparent 46%),
+    radial-gradient(circle at 14% 82%, rgba(125, 211, 252, 0.14), transparent 50%),
+    linear-gradient(174deg, #0d131a 0%, #17212d 50%, #0d141c 100%);
+  --panel: rgba(20, 29, 40, 0.92);
+  --panel-hi: rgba(28, 40, 54, 0.95);
+  --panel-inner: rgba(14, 20, 29, 0.88);
+  --line: rgba(186, 230, 253, 0.30);
+  --line-red: rgba(248, 113, 113, 0.62);
+  --yellow: #bae6fd;
+  --amber: #e2e8f0;
+  --amber-soft: #f1f5f9;
+  --orange: #7dd3fc;
+  --lava: #f87171;
+  --lava-bright: #fca5a5;
+  --lava-deep: #dc2626;
+  --ink: #f8fafc;
+  --sub: #dbeafe;
+  --muted: #94a3b8;
+  --dim: #64748b;
+  --contour-a: #bae6fd;
+  --contour-b: #94a3b8;
+  --top-bar: linear-gradient(90deg, #475569 0%, #bae6fd 52%, #f87171 100%);
+  --pill-bg: rgba(186, 230, 253, 0.14);
+  --pill-bd: rgba(186, 230, 253, 0.56);
+  --pill-ink: #f0f9ff;
+  --ticker-bg: rgba(19, 28, 39, 0.88);
+  --ticker-bd: rgba(186, 230, 253, 0.40);
+  --ticker-ink: #e2e8f0;
+}
+
+/* Theme 5: obsidian — 地震指挥室红 (Obsidian Seismic Command & Amber-Crimson) */
+:root[data-style="obsidian"] {
+  --bg: #0c0a0d;
+  --bg-grad:
+    radial-gradient(circle at 84% 14%, rgba(239, 68, 68, 0.22), transparent 46%),
+    radial-gradient(circle at 14% 82%, rgba(245, 158, 11, 0.14), transparent 50%),
+    linear-gradient(174deg, #0b090c 0%, #181116 50%, #0b080b 100%);
+  --panel: rgba(24, 17, 22, 0.93);
+  --panel-hi: rgba(34, 23, 29, 0.96);
+  --panel-inner: rgba(15, 11, 14, 0.90);
+  --line: rgba(248, 113, 113, 0.34);
+  --line-red: rgba(239, 68, 68, 0.72);
+  --yellow: #fbbf24;
+  --amber: #f59e0b;
+  --amber-soft: #fde68a;
+  --orange: #f97316;
+  --lava: #ef4444;
+  --lava-bright: #f87171;
+  --lava-deep: #b91c1c;
+  --ink: #fdf7f5;
+  --sub: #f5d8d2;
+  --muted: #b89896;
+  --dim: #7c6262;
+  --contour-a: #f87171;
+  --contour-b: #f59e0b;
+  --top-bar: linear-gradient(90deg, #991b1b 0%, #ef4444 48%, #fbbf24 100%);
+  --pill-bg: rgba(239, 68, 68, 0.18);
+  --pill-bd: rgba(248, 113, 113, 0.66);
+  --pill-ink: #fee2e2;
+  --ticker-bg: rgba(24, 16, 20, 0.90);
+  --ticker-bd: rgba(239, 68, 68, 0.48);
+  --ticker-ink: #fde68a;
+}
+
+/* Style-specific structural card & survey frame differentiation */
+:root[data-style="obsidian"] .hud-card {
+  border-radius: 8px;
+  border-width: 1.5px;
+  box-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.20), 0 16px 40px rgba(0, 0, 0, 0.62);
+}
+:root[data-style="bathymetry"] .hud-card {
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.22), 0 16px 42px rgba(0, 0, 0, 0.56);
+}
+:root[data-style="glacial"] .hud-card {
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.18), 0 14px 36px rgba(0, 0, 0, 0.48);
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [data-fit] { white-space: nowrap; }
 html, body {
@@ -939,9 +1056,30 @@ function catIconSvg(catId) {
 }
 
 function topoContoursSvg() {
-  const isVolc = (D.style || 'contour') === 'volcanic';
-  const cA = isVolc ? '#e07a3f' : '#8fb86e';
-  const cB = isVolc ? '#a8562c' : '#5c8a50';
+  const st = D.style || 'contour';
+  const palette = {
+    contour: ['#8fb86e', '#5c8a50'],
+    volcanic: ['#e07a3f', '#a8562c'],
+    bathymetry: ['#38bdf8', '#14b8a6'],
+    glacial: ['#bae6fd', '#94a3b8'],
+    obsidian: ['#f87171', '#f59e0b'],
+  };
+  const [cA, cB] = palette[st] || palette.contour;
+  let extra = '';
+  if (st === 'bathymetry') {
+    extra = `<g stroke="${cA}" stroke-opacity="0.16" stroke-width="1.3" stroke-dasharray="6 8">
+      <circle cx="880" cy="280" r="240"/><circle cx="880" cy="280" r="165"/><circle cx="880" cy="280" r="95"/>
+    </g>`;
+  } else if (st === 'glacial') {
+    extra = `<g stroke="${cA}" stroke-opacity="0.22" stroke-width="1.4">
+      <rect x="26" y="72" width="1028" height="1530" rx="6"/>
+      <line x1="26" y1="960" x2="54" y2="960"/><line x1="1026" y1="960" x2="1054" y2="960"/>
+    </g>`;
+  } else if (st === 'obsidian') {
+    extra = `<g stroke="${cA}" stroke-opacity="0.34" stroke-width="2">
+      <path d="M36 96 L36 78 L54 78 M1044 96 L1044 78 L1026 78 M36 1582 L36 1600 L54 1600 M1044 1582 L1044 1600 L1026 1600"/>
+    </g>`;
+  }
   return `<svg class="topo-bg" viewBox="0 0 1080 1920" fill="none">
     <g stroke="${cA}" stroke-opacity="0.18" stroke-width="1.6">
       <path d="M-80 260 C 120 180, 260 340, 480 250 C 700 160, 880 310, 1160 220"/>
@@ -958,6 +1096,7 @@ function topoContoursSvg() {
       <ellipse cx="920" cy="1120" rx="240" ry="135" transform="rotate(16 920 1120)"/>
       <ellipse cx="920" cy="1120" rx="160" ry="86" transform="rotate(16 920 1120)"/>
     </g>
+    ${extra}
   </svg>`;
 }
 
@@ -1131,7 +1270,9 @@ function seismographSvg(maxMag, code) {
 
 function shell(inner) {
   document.documentElement.dataset.style = D.style || 'contour';
-  const badge = (D.style_meta || {}).badge || 'FIELD SURVEY';
+  const sm = D.style_meta || {};
+  const badge = sm.badge || 'FIELD SURVEY';
+  const enLabel = sm.en || 'TOPO SURVEY';
   const tickerLine = `▲ WORLD ANOMALIES · ${badge} · USGS 全球地震实时监测 · NASA EONET 活跃火山/野火/风暴/海冰 · `.repeat(3);
   return `<section class="scene">
     <div class="latlon-grid"></div>
@@ -1141,7 +1282,7 @@ function shell(inner) {
       <div class="brand-row">
         <span class="live-pill mono" data-t data-fit="280">${esc(badge)}</span>
         <span class="brand-name disp" data-t>${esc(D.channel_name)}</span>
-        <span class="brand-en mono" data-t>TOPO SURVEY</span>
+        <span class="brand-en mono" data-t data-fit="180">${esc(enLabel)}</span>
       </div>
       <span class="date-pill" data-t>${esc(D.date_label)}</span>
     </div>

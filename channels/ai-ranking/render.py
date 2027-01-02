@@ -77,8 +77,42 @@ THEMES = {
         'bg_u': (14, 12, 29),
         'frame': 'neon',
     },
+    'emerald': {
+        'name': '量子翡翠绿',
+        'tag': 'QUANTUM GRID',
+        'ink': '#051411',
+        'white': '#f2fffb',
+        'soft': '#9ccfc3',
+        'accent': '#34d399',
+        'secondary': '#a3e635',
+        'edge': '#1b473d',
+        'track_bg': '#103028',
+        'badge_bg': '#0c2b23',
+        'badge_ink': '#6ee7b7',
+        'bg_base': (5, 20, 17),
+        'bg_v': (14, 92, 70),
+        'bg_u': (10, 48, 38),
+        'frame': 'matrix',
+    },
+    'crimson': {
+        'name': '瑞式锋芒红',
+        'tag': 'SWISS EDGE',
+        'ink': '#100b0d',
+        'white': '#fdf8f5',
+        'soft': '#cbb8b8',
+        'accent': '#ff4d5a',
+        'secondary': '#f8c568',
+        'edge': '#4a2a30',
+        'track_bg': '#2c191e',
+        'badge_bg': '#3b161e',
+        'badge_ink': '#fda4af',
+        'bg_base': (16, 11, 13),
+        'bg_v': (106, 24, 38),
+        'bg_u': (54, 16, 22),
+        'frame': 'swiss',
+    },
 }
-THEME_ORDER = ('cyan', 'amber', 'violet')
+THEME_ORDER = ('cyan', 'amber', 'violet', 'emerald', 'crimson')
 
 FACES=['/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
@@ -144,6 +178,17 @@ def draw_theme_mark(im,x,y,theme):
         d.rectangle((x+8,y-12,x+28,y+12),fill=acc)
         d.rectangle((x+38,y-12,x+74,y-2),fill=sec)
         d.rectangle((x+38,y+4,x+62,y+12),fill=sec)
+    elif frame=='matrix':
+        for row_i in range(3):
+            for col_i in range(4):
+                cx=x+8+col_i*20
+                cy=y-14+row_i*14
+                col=acc if (row_i+col_i)%2==0 else sec
+                d.rectangle((cx,cy,cx+10,cy+8),fill=col)
+    elif frame=='swiss':
+        d.rectangle((x,y-20,x+44,y+20),fill=acc)
+        d.rectangle((x+52,y-20,x+68,y+20),fill=sec)
+        d.rectangle((x+74,y-20,x+84,y+20),fill=theme['white'])
     else:
         slashes(im,x,y,3,1,acc)
 
@@ -154,13 +199,13 @@ def draw_rank_badge(im,x,y,text,theme,is_new=False):
     outline=theme['accent']
     ink=theme['ink'] if is_new else theme['badge_ink']
     box=(x,y,x+82,y+30)
-    if theme['frame']=='terminal':
+    if theme['frame'] in ('terminal', 'swiss'):
         d.rectangle(box,fill=fill,outline=outline,width=2)
     else:
         d.rounded_rectangle(box,radius=8,fill=fill,outline=outline,width=2)
     label(im,x+41,y+15,text,20,ink,74,2)
 
-@lru_cache(16)
+@lru_cache(24)
 def backdrop(j,theme_key='violet'):
     # Precompute a soft, off-axis pool of light.
     th=THEMES.get(theme_key,THEMES['violet'])
@@ -197,6 +242,12 @@ def ribbon(im,y,text,theme=None):
     elif th['frame']=='bevel':
         d.polygon([(72,y-48),(896,y-48),(876,y+48),(72,y+48)],th['accent'])
         d.line((72,y-48,896,y-48),th['white'],3)
+    elif th['frame']=='matrix':
+        d.polygon([(88,y-48),(892,y-48),(892,y+32),(876,y+48),(72,y+48),(72,y-32)],th['accent'])
+        d.line((88,y-48,892,y-48),th['secondary'],4)
+    elif th['frame']=='swiss':
+        d.rectangle((72,y-48,892,y+48),fill=th['accent'])
+        d.rectangle((72,y-48,892,y-42),fill=th['secondary'])
     else:
         d.polygon([(72,y-48),(896,y-48),(860,y+48),(72,y+48)],th['accent'])
     label(im,100,y,text,44,th['ink'],740)
@@ -365,6 +416,14 @@ class Design:
         th=self.theme
         im=backdrop(j,self.theme_key).copy()
         d=ImageDraw.Draw(im)
+        if th['frame']=='matrix':
+            # Subtle quantum corner reticles inside outer margin
+            for (cx,cy,dx,dy) in ((36,88,1,1),(1044,88,-1,1),(36,1560,1,-1),(1044,1560,-1,-1)):
+                d.line((cx,cy,cx+dx*34,cy),th['accent'],3)
+                d.line((cx,cy,cx,cy+dy*34),th['accent'],3)
+        elif th['frame']=='swiss':
+            d.rectangle((0,0,W,12),fill=th['accent'])
+            d.rectangle((0,12,W,18),fill=th['secondary'])
         draw_theme_mark(im,73,167,th)
         label(im,176,167,'未来科技',39,th['white'])
         if th['frame']=='terminal':
@@ -373,6 +432,12 @@ class Design:
         elif th['frame']=='bevel':
             d.rounded_rectangle((354,145,560,189),radius=10,fill=th['badge_bg'],outline=th['secondary'],width=2)
             label(im,370,167,'AI DAILY',26,th['secondary'],180,2)
+        elif th['frame']=='matrix':
+            d.rounded_rectangle((354,145,574,189),radius=6,fill=th['badge_bg'],outline=th['accent'],width=2)
+            label(im,370,167,th['tag'],24,th['badge_ink'],190,2)
+        elif th['frame']=='swiss':
+            d.rectangle((354,145,560,189),fill=th['accent'])
+            label(im,370,167,th['tag'],25,th['ink'],180,2)
         else:
             label(im,366,167,'AI DAILY',30,th['secondary'],220,2)
         label(im,890,167,self.date.replace('-','.'),33,th['white'],290,2,True)
@@ -381,6 +446,12 @@ class Design:
             d.line((74,229,240,229),th['accent'],4)
         elif th['frame']=='terminal':
             d.rectangle((74,225,134,233),fill=th['accent'])
+        elif th['frame']=='matrix':
+            d.line((74,229,300,229),th['accent'],4)
+            d.line((312,229,360,229),th['secondary'],4)
+        elif th['frame']=='swiss':
+            d.rectangle((74,224,220,234),fill=th['accent'])
+            d.rectangle((228,224,288,234),fill=th['secondary'])
         for k in range(4):
             x=74+k*207
             d.rectangle((x,PROGRESS_Y,x+193,PROGRESS_Y+5),th['edge'])

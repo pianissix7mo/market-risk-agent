@@ -18,9 +18,100 @@ async function setup([data, source]) {
   }
   await document.fonts.ready;
 }
+
+const THEMES = {
+  "botanical-gallery": {
+    tag: "PORTRAITS", topBg: "#f6f1e5", bottomBg: "#172f2c", pillar: "#974128",
+    topInk: "#172f2c", topAccent: "#974128", topRule: "#172f2c",
+    botAccent: "#eacd91", botInk: "#f6f1e5", botMuted: "#d4dcd1",
+    trackOff: "#50625a", matBg: "#fbf7ed", matBorder: "#c5b595",
+    outerBezel: "#eacd91", style: "botanical"
+  },
+  "chiaroscuro-gold": {
+    tag: "LOUVRE GALLERY", topBg: "#12100e", bottomBg: "#1a1612", pillar: "#dfb76b",
+    topInk: "#f7f1e3", topAccent: "#dfb76b", topRule: "#59482c",
+    botAccent: "#e8c474", botInk: "#f7f1e3", botMuted: "#bdb29e",
+    trackOff: "#3a3126", matBg: "#211c16", matBorder: "#dfb76b",
+    outerBezel: "#9e7d3c", style: "chiaroscuro"
+  },
+  "celestial-nocturne": {
+    tag: "STELLAR ARCHIVE", topBg: "#0b1326", bottomBg: "#070c1a", pillar: "#f0c975",
+    topInk: "#f2f5fc", topAccent: "#f0c975", topRule: "#2d406b",
+    botAccent: "#f0c975", botInk: "#f2f5fc", botMuted: "#9db0d4",
+    trackOff: "#213154", matBg: "#111d38", matBorder: "#f0c975",
+    outerBezel: "#5d7bb8", style: "celestial"
+  },
+  "swiss-monograph": {
+    tag: "MONOGRAPH", topBg: "#f4f3ee", bottomBg: "#12161f", pillar: "#2148a8",
+    topInk: "#12161f", topAccent: "#2148a8", topRule: "#12161f",
+    botAccent: "#60a5fa", botInk: "#f4f3ee", botMuted: "#b6c0d4",
+    trackOff: "#2d374c", matBg: "#ffffff", matBorder: "#12161f",
+    outerBezel: "#2148a8", style: "swiss"
+  },
+  "lacquer-parchment": {
+    tag: "BIOGRAPHY FOLIO", topBg: "#f5ecda", bottomBg: "#4c1619", pillar: "#8e2420",
+    topInk: "#261412", topAccent: "#8e2420", topRule: "#8e2420",
+    botAccent: "#e6be6c", botInk: "#faf2e4", botMuted: "#dfc7b6",
+    trackOff: "#783538", matBg: "#fcf6ea", matBorder: "#c4944e",
+    outerBezel: "#8e2420", style: "lacquer"
+  },
+  "terracotta-atelier": {
+    tag: "ATELIER STUDY", topBg: "#f3e9d8", bottomBg: "#1f1a17", pillar: "#b04426",
+    topInk: "#1f1a17", topAccent: "#b04426", topRule: "#1f1a17",
+    botAccent: "#e8b86b", botInk: "#f7f0e2", botMuted: "#c9bba9",
+    trackOff: "#4a3f38", matBg: "#faf3e6", matBorder: "#b04426",
+    outerBezel: "#e8b86b", style: "atelier"
+  }
+};
+const STYLES = Object.keys(THEMES);
+
+function hashStr(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function resolveStyle(data) {
+  const envOverride = (typeof process !== "undefined" && process.env && process.env.STYLE_OVERRIDE) ||
+    (typeof globalThis !== "undefined" && globalThis.STYLE_OVERRIDE) || "";
+  const raw = String(data?.style || envOverride || "").trim().toLowerCase();
+  if (raw) {
+    if (THEMES[raw]) return raw;
+    if (/^\d+$/.test(raw)) {
+      const idx = Number(raw) - 1;
+      if (idx >= 0 && idx < STYLES.length) return STYLES[idx];
+    }
+  }
+  const key = String(data?.id || data?.person_id || data?.name_zh || data?.name_original || "0");
+  return STYLES[hashStr(key) % STYLES.length];
+}
+
 function rect(x,y,w,h,color) {
   c.fillStyle = color;
   c.fillRect(x,y,w,h);
+}
+function strokeRect(x,y,w,h,lw,color) {
+  c.strokeStyle = color;
+  c.lineWidth = lw;
+  c.strokeRect(x,y,w,h);
+}
+function line(x,y,u,v,lw,color) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);
+  c.lineWidth = lw; c.strokeStyle = color; c.stroke();
+}
+function dot(x,y,r,color) {
+  c.fillStyle = color; c.beginPath(); c.arc(x,y,r,0,2*Math.PI); c.fill();
+}
+function drawCornerBrackets(l,t,w,h,len,lw,color) {
+  for (const [x,y,dx,dy] of [
+    [l,t,1,1],[l+w,t,-1,1],[l,t+h,1,-1],[l+w,t+h,-1,-1]
+  ]) {
+    line(x,y,x+dx*len,y,lw,color);
+    line(x,y,x,y+dy*len,lw,color);
+  }
 }
 function check(x,y,w,h) {
   if (x < 30 || y < 90 || x+w > (y+h > 880 ? 900 : 1024) || y+h > 1580 ||
@@ -40,6 +131,7 @@ function type(text,x,y,width,size,color,font=sans,weight=400,align="left",min=23
   const l = x + (align==="left" ? 0 : align==="right" ? width-w : (width-w)/2);
   check(l,y-size/2,w,size);
   c.fillStyle = color;
+  c.textAlign = "left";
   c.textBaseline = "middle";
   c.fillText(text,l,y);
 }
@@ -59,12 +151,21 @@ function headline(text,y,color) {
     }
   }
   const size = Math.min(82,Math.floor(810/Math.max(...lines.map(s=>s.length))));
-  lines.forEach((line,i)=>type(line,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
+  lines.forEach((lineStr,i)=>type(lineStr,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
 }
-function exhibit(x,y,width,height,scale,cap=Infinity) {
+function exhibit(x,y,width,height,scale,th,cap=Infinity) {
   const ratio = Math.min(width/photo.width,height/photo.height,cap)*scale;
   const w = photo.width*ratio, h = photo.height*ratio;
   check(x-w/2,y-h/2,w,h);
+  // Museum mat & bezel framing around full uncropped portrait
+  const pad = 16;
+  rect(x-w/2-pad, y-h/2-pad, w+pad*2, h+pad*2, th.matBg);
+  strokeRect(x-w/2-pad, y-h/2-pad, w+pad*2, h+pad*2, 2.5, th.matBorder);
+  if (th.style === "chiaroscuro" || th.style === "celestial" || th.style === "lacquer") {
+    strokeRect(x-w/2-pad-8, y-h/2-pad-8, w+pad*2+16, h+pad*2+16, 1.5, th.outerBezel);
+  } else if (th.style === "atelier") {
+    drawCornerBrackets(x-w/2-pad-10, y-h/2-pad-10, w+pad*2+20, h+pad*2+20, 24, 3, th.outerBezel);
+  }
   c.imageSmoothingQuality = "high";
   c.drawImage(photo,x-w/2,y-h/2,w,h);
 }
@@ -72,34 +173,91 @@ function encode(frame) {
   draw(frame);
   return canvas.toDataURL("image/jpeg",0.96).split(",")[1];
 }
-const ink="#172f2c", paper="#f6f1e5", gold="#eacd91", rust="#974128";
+function drawBackdrop(th, frame) {
+  rect(0,0,1080,1920,th.topBg);
+  if (th.style === "chiaroscuro") {
+    const g = c.createRadialGradient(478,740,50,478,740,680);
+    g.addColorStop(0,"rgba(223,183,107,0.22)");
+    g.addColorStop(0.6,"rgba(223,183,107,0.06)");
+    g.addColorStop(1,"rgba(223,183,107,0)");
+    c.fillStyle = g; c.fillRect(0,0,1080,1920);
+    rect(0,1138,1080,782,th.bottomBg);
+    rect(0,1135,1080,3,th.pillar);
+    strokeRect(36,72,1008,1524,1.5,"rgba(223,183,107,0.34)");
+    drawCornerBrackets(36,72,1008,1524,22,3,th.pillar);
+  } else if (th.style === "celestial") {
+    const g = c.createRadialGradient(478,740,60,478,740,660);
+    g.addColorStop(0,"rgba(93,123,184,0.28)");
+    g.addColorStop(1,"rgba(93,123,184,0)");
+    c.fillStyle = g; c.fillRect(0,0,1080,1920);
+    // Deterministic starfield + sweeping orbital arc behind portrait
+    for (let k=0;k<64;k++) {
+      const sx = (k * 173 + 47) % 1040 + 20;
+      const sy = (k * 293 + 91) % 1120 + 20;
+      const sr = (k % 5 === 0) ? 2.4 : 1.3;
+      dot(sx, sy, sr, k % 4 === 0 ? "rgba(240,201,117,0.65)" : "rgba(242,245,252,0.45)");
+    }
+    c.save();
+    c.beginPath(); c.arc(478,761,425,0,2*Math.PI);
+    c.strokeStyle = "rgba(240,201,117,0.22)"; c.lineWidth = 2; c.stroke();
+    c.beginPath(); c.ellipse(478,761,510,240,-0.25 + frame*0.0002,0,2*Math.PI);
+    c.strokeStyle = "rgba(157,176,212,0.18)"; c.lineWidth = 1.5; c.stroke();
+    c.restore();
+    rect(0,1138,1080,782,th.bottomBg);
+    rect(0,1135,1080,2.5,th.pillar);
+    drawCornerBrackets(34,70,1012,1528,22,2.5,"rgba(240,201,117,0.62)");
+  } else if (th.style === "swiss") {
+    rect(0,0,1080,16,th.pillar);
+    rect(0,0,18,1920,th.pillar);
+    rect(0,1028,1080,892,th.bottomBg);
+    rect(18,1028,1062,5,th.pillar);
+    for (let x=72;x<=880;x+=162) line(x,1625,x,1920,1,"rgba(244,243,238,0.10)");
+  } else if (th.style === "lacquer") {
+    rect(0,0,1080,10,th.pillar);
+    rect(0,1028,1080,892,th.bottomBg);
+    rect(0,1022,1080,6,th.botAccent);
+    strokeRect(36,72,1008,1524,1.5,"rgba(142,36,32,0.28)");
+    // Decorative seal emblem in bottom bleed
+    strokeRect(932,1630,74,74,2.5,th.botAccent);
+    rect(942,1640,54,54,th.pillar);
+  } else if (th.style === "atelier") {
+    rect(0,0,20,1920,th.pillar);
+    rect(26,0,4,1920,th.botAccent);
+    rect(0,1028,1080,892,th.bottomBg);
+    rect(0,1024,1080,4,th.botAccent);
+    for (let i=0;i<24;i++) line(i*48,1640,i*48+110,1920,2,"rgba(232,184,107,0.10)");
+  } else {
+    rect(0,0,22,1920,th.pillar);
+    rect(0,1028,1080,892,th.bottomBg);
+    rect(22,1026,1058,3,th.botAccent);
+  }
+}
 function draw(frame) {
   boxes = [];
+  const th = THEMES[resolveStyle(row)];
   const i = Math.floor(frame/120), s = row.screens[i];
   const years = row.birth_year+" — "+(row.death_year ?? "至今");
-  rect(0,0,1080,1920,paper);
-  rect(0,0,22,1920,rust);
-  rect(0,1028,1080,892,ink);
-  type("人 类 群 星 录",72,122,345,40,ink,serif,700);
-  type("PORTRAITS",495,122,390,30,rust,roman,700,"right");
-  rect(72,169,813,2,ink);
-  type(row.name_zh,70,249,815,88,ink,serif,700,"left",39);
-  type(row.name_original,73,340,478,36,rust,roman);
-  type(years,567,340,315,44,ink,roman,400,"right");
+  drawBackdrop(th, frame);
+  type("人 类 群 星 录",72,122,345,40,th.topInk,serif,700);
+  type(th.tag,495,122,390,30,th.topAccent,roman,700,"right");
+  rect(72,169,813,2,th.topRule);
+  type(row.name_zh,70,249,815,88,th.topInk,serif,700,"left",39);
+  type(row.name_original,73,340,478,36,th.topAccent,roman);
+  type(years,567,340,315,44,th.topInk,roman,400,"right");
   const scale = .94+.06*Math.sin(Math.PI*frame/479);
-  c.shadowColor = "#0d151840"; c.shadowBlur = 26; c.shadowOffsetY = 10;
-  exhibit(478,761,776,744,scale,1);
+  c.shadowColor = "#00000050"; c.shadowBlur = 28; c.shadowOffsetY = 12;
+  exhibit(478,761,744,712,scale,th,1);
   c.shadowColor = "transparent";
-  type(["缘起","身份","贡献","影响"][i],72,1198,110,40,gold,serif,700);
-  rect(192,1179,2,38,gold);
+  type(["缘起","身份","贡献","影响"][i],72,1198,110,40,th.botAccent,serif,700);
+  rect(192,1179,2,38,th.botAccent);
   const detail = i<2 ? row.region_context+"  ·  "+row.field : s.visual.short_label;
-  type(detail,219,1198,665,36,paper);
-  headline(s.text,1356,paper);
-  for(let j=0;j<4;j++) rect(72+j*205,1487,197,5,j<=i?gold:"#50625a");
+  type(detail,219,1198,665,36,th.botInk);
+  headline(s.text,1356,th.botInk);
+  for(let j=0;j<4;j++) rect(72+j*205,1487,197,5,j<=i?th.botAccent:th.trackOff);
   c.font="400 23px "+sans;
   const credit=row.portrait.artist+"   /   "+row.portrait.license;
-  const line=c.measureText(credit).width<=815 ? credit : "完整作者及许可见简介";
-  type(line,72,1542,815,27,"#d4dcd1",sans);
+  const lineStr=c.measureText(credit).width<=815 ? credit : "完整作者及许可见简介";
+  type(lineStr,72,1542,815,27,th.botMuted,sans);
 }
 </script>
 </html>

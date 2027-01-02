@@ -15,12 +15,100 @@ async function setup([data, source]) {
     photo = new Image();
     photo.src = "data:image/jpeg;base64," + source;
     await photo.decode();
+  } else {
+    photo = null;
   }
   await document.fonts.ready;
 }
+
+const THEMES = {
+  "imperial-jade": {
+    tag: "ARCHIVE", bg: "#f4ead3", headerBg: "#113637", headerRule: "#dfc795",
+    bandEdge: "#edbe74", headTitle: "#f4ead3", headTag: "#edbe74", eraCol: "#edbe74",
+    metaCol: "#f4ead3", ink: "#113637", accent: "#a3371f", muted: "#585648",
+    divider: "#113637", trackOff: "#cfc1a5", mapSea: "#286064", mapLand: "#ddc999",
+    mapPinBg: "#113637", mapPinFg: "#f4ead3", matBg: "#fbf4e5", matBorder: "#c4b08b",
+    listRule: "#b5a782", style: "jade"
+  },
+  "obsidian-gold": {
+    tag: "NOCTURNE GALLERY", bg: "#0f1116", headerBg: "#161922", headerRule: "#594b30",
+    bandEdge: "#dfb76b", headTitle: "#f6f0e2", headTag: "#dfb76b", eraCol: "#e8c780",
+    metaCol: "#c9c0ae", ink: "#f6f0e2", accent: "#dfb76b", muted: "#a59d8d",
+    divider: "#5c4d32", trackOff: "#2b2f3b", mapSea: "#132638", mapLand: "#3a4554",
+    mapPinBg: "#dfb76b", mapPinFg: "#0f1116", matBg: "#191d27", matBorder: "#dfb76b",
+    listRule: "#333947", style: "obsidian"
+  },
+  "dunhuang-fresco": {
+    tag: "FRESCO CHRONICLE", bg: "#f4e7d4", headerBg: "#87291c", headerRule: "#e2b878",
+    bandEdge: "#d9a441", headTitle: "#fbf2e3", headTag: "#f6d48b", eraCol: "#f8dca0",
+    metaCol: "#f5e3cc", ink: "#241914", accent: "#1d466d", muted: "#6c5244",
+    divider: "#87291c", trackOff: "#d9c4aa", mapSea: "#244d6b", mapLand: "#e3cea9",
+    mapPinBg: "#87291c", mapPinFg: "#fbf2e3", matBg: "#faf1e4", matBorder: "#b8764a",
+    listRule: "#c9b194", style: "fresco"
+  },
+  "cartographer-navy": {
+    tag: "ATLAS FOLIO", bg: "#f5efe1", headerBg: "#0e223a", headerRule: "#6282a6",
+    bandEdge: "#c98842", headTitle: "#f5efe1", headTag: "#e4ad6b", eraCol: "#e8b97c",
+    metaCol: "#d3dfec", ink: "#122338", accent: "#b85c27", muted: "#536578",
+    divider: "#0e223a", trackOff: "#d2c8b4", mapSea: "#173759", mapLand: "#e4d5b4",
+    mapPinBg: "#0e223a", mapPinFg: "#f5efe1", matBg: "#fcf8ee", matBorder: "#8c9eb0",
+    listRule: "#bfb49f", style: "atlas"
+  },
+  "xuanzhi-scroll": {
+    tag: "CHRONICLE SCROLL", bg: "#f6efe0", headerBg: "#f6efe0", headerRule: "#1d1b18",
+    bandEdge: "#b32d22", headTitle: "#1d1b18", headTag: "#b32d22", eraCol: "#1d1b18",
+    metaCol: "#595246", ink: "#1d1b18", accent: "#b32d22", muted: "#696054",
+    divider: "#1d1b18", trackOff: "#d4c8b2", mapSea: "#365056", mapLand: "#e2d4b5",
+    mapPinBg: "#b32d22", mapPinFg: "#faf4e6", matBg: "#fcf7ec", matBorder: "#1d1b18",
+    listRule: "#c4b69b", style: "scroll"
+  },
+  "bronze-patina": {
+    tag: "BRONZE ARCHIVE", bg: "#152524", headerBg: "#1d3432", headerRule: "#648279",
+    bandEdge: "#d49a52", headTitle: "#f2e7d5", headTag: "#e6b873", eraCol: "#ecc27f",
+    metaCol: "#c5d4cc", ink: "#f2e7d5", accent: "#e09f4c", muted: "#9fb5ab",
+    divider: "#6b5a3c", trackOff: "#29413f", mapSea: "#0f2c36", mapLand: "#4b6156",
+    mapPinBg: "#e09f4c", mapPinFg: "#152524", matBg: "#1d3230", matBorder: "#c68a46",
+    listRule: "#33504d", style: "bronze"
+  }
+};
+const STYLES = Object.keys(THEMES);
+
+function hashStr(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function resolveStyle(data) {
+  const envOverride = (typeof process !== "undefined" && process.env && process.env.STYLE_OVERRIDE) ||
+    (typeof globalThis !== "undefined" && globalThis.STYLE_OVERRIDE) || "";
+  const raw = String(data?.style || envOverride || "").trim().toLowerCase();
+  if (raw) {
+    if (THEMES[raw]) return raw;
+    if (/^\d+$/.test(raw)) {
+      const idx = Number(raw) - 1;
+      if (idx >= 0 && idx < STYLES.length) return STYLES[idx];
+    }
+  }
+  const key = String(data?.id || data?.title || data?.era || data?.region || "0");
+  return STYLES[hashStr(key) % STYLES.length];
+}
+
 function rect(x,y,w,h,color) {
   c.fillStyle = color;
   c.fillRect(x,y,w,h);
+}
+function strokeRect(x,y,w,h,lw,color) {
+  c.strokeStyle = color;
+  c.lineWidth = lw;
+  c.strokeRect(x,y,w,h);
+}
+function line(x,y,u,v,lw,color) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);
+  c.lineWidth = lw; c.strokeStyle = color; c.stroke();
 }
 function check(x,y,w,h) {
   if (x < 30 || y < 90 || x+w > (y+h > 880 ? 900 : 1024) || y+h > 1580 ||
@@ -40,6 +128,7 @@ function type(text,x,y,width,size,color,font=sans,weight=400,align="left",min=23
   const l = x + (align==="left" ? 0 : align==="right" ? width-w : (width-w)/2);
   check(l,y-size/2,w,size);
   c.fillStyle = color;
+  c.textAlign = "left";
   c.textBaseline = "middle";
   c.fillText(text,l,y);
 }
@@ -58,12 +147,19 @@ function headline(text,y,color) {
     }
   }
   const size = Math.min(82,Math.floor(810/Math.max(...lines.map(s=>s.length))));
-  lines.forEach((line,i)=>type(line,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
+  lines.forEach((lineStr,i)=>type(lineStr,72,y+(i-(lines.length-1)/2)*103,814,size,color,serif,700,"left",42));
 }
-function exhibit(x,y,width,height,scale,cap=Infinity) {
+function exhibit(x,y,width,height,scale,th,cap=Infinity) {
   const ratio = Math.min(width/photo.width,height/photo.height,cap)*scale;
   const w = photo.width*ratio, h = photo.height*ratio;
   check(x-w/2,y-h/2,w,h);
+  // Decorative museum mat frame behind photo
+  const pad = 16;
+  rect(x-w/2-pad, y-h/2-pad, w+pad*2, h+pad*2, th.matBg);
+  strokeRect(x-w/2-pad, y-h/2-pad, w+pad*2, h+pad*2, 2.5, th.matBorder);
+  if (th.style === "obsidian" || th.style === "bronze") {
+    strokeRect(x-w/2-pad-8, y-h/2-pad-8, w+pad*2+16, h+pad*2+16, 1.2, th.bandEdge);
+  }
   c.imageSmoothingQuality = "high";
   c.drawImage(photo,x-w/2,y-h/2,w,h);
 }
@@ -71,23 +167,32 @@ function encode(frame) {
   draw(frame);
   return canvas.toDataURL("image/jpeg",0.96).split(",")[1];
 }
-const ink="#113637", paper="#f4ead3", red="#a3371f", ochre="#edbe74";
 function dot(x,y,r,color) {
   c.fillStyle=color;
   c.beginPath();
   c.arc(x,y,r,0,2*Math.PI);
   c.fill();
 }
-function locator(spec,frame) {
+function drawCornerBrackets(l,t,w,h,len,lw,color) {
+  for (const [x,y,dx,dy] of [
+    [l,t,1,1],[l+w,t,-1,1],[l,t+h,1,-1],[l+w,t+h,-1,-1]
+  ]) {
+    line(x,y,x+dx*len,y,lw,color);
+    line(x,y,x,y+dy*len,lw,color);
+  }
+}
+function locator(spec,frame,th) {
   const [west,south,east,north] = spec.bbox_w_s_e_n;
   const k = Math.min(812/(east-west),614/(north-south));
   if (!(k>0)) throw Error("Invalid geographic extent");
   const w=k*(east-west), h=k*(north-south), l=478-w/2, t=764-h/2;
   const X=lon=>l+k*(lon-west), Y=lat=>t+k*(north-lat);
   c.save();
-  rect(l,t,w,h,"#286064");
+  rect(l-8,t-8,w+16,h+16,th.matBg);
+  strokeRect(l-8,t-8,w+16,h+16,2,th.matBorder);
+  rect(l,t,w,h,th.mapSea);
   c.beginPath(); c.rect(l,t,w,h); c.clip();
-  c.fillStyle="#ddc999";
+  c.fillStyle=th.mapLand;
   for (const {geometry:g} of media.features) {
     const polys=g.type==="Polygon"?[g.coordinates]:g.coordinates;
     for (const poly of polys) {
@@ -100,83 +205,141 @@ function locator(spec,frame) {
     }
   }
   for(let j=1;j<6;j++) {
-    rect(l+w*j/6,t,1,h,"#ffffff40");
-    rect(l,t+h*j/6,w,1,"#ffffff40");
+    rect(l+w*j/6,t,1,h,"#ffffff38");
+    rect(l,t+h*j/6,w,1,"#ffffff38");
   }
   c.restore();
   for (const point of spec.points) {
     const x=X(point.lon), y=Y(point.lat);
     if (x<l || x>l+w || y<t || y>t+h) throw Error("Point outside map");
     const radius=18+10*(1-Math.cos(frame*Math.PI/30));
-    dot(x,y,radius,"#fff5c969"); dot(x,y,16,paper); dot(x,y,11,red);
+    dot(x,y,radius,"#fff5c969"); dot(x,y,16,th.bg); dot(x,y,11,th.accent);
     c.font="700 25px "+sans;
     const width=Math.max(174,Math.ceil(c.measureText(point.label).width)+16);
     const left=x+24+width<=884?x+24:x-24-width;
-    rect(left,y-31,width,62,ink);
-    type(point.label,left+6,y,width-12,36,paper,sans,700,"center");
+    rect(left,y-31,width,62,th.mapPinBg);
+    type(point.label,left+6,y,width-12,36,th.mapPinFg,sans,700,"center");
   }
-  type("现代海岸线仅供定位  ·  无国界",72,1125,812,29,ink,sans,400,"center");
+  type("现代海岸线仅供定位  ·  无国界",72,1125,812,29,th.muted,sans,400,"center");
 }
-function diagram(v,i) {
+function diagram(v,i,th) {
   const labels = v.labels;
   if (!labels?.length || labels.length>5) throw Error("Unsupported label count");
   const timeline=v.kind.includes("timeline");
   const step=804/labels.length;
   if (timeline) {
-    rect(76,770,804,3,red);
+    rect(72,626,812,380,th.matBg);
+    strokeRect(72,626,812,380,2,th.matBorder);
+    drawCornerBrackets(82,636,792,360,18,2,th.bandEdge);
+    rect(96,770,764,4,th.accent);
     labels.forEach((label,j)=>{
       const x=76+step*(j+.5);
-      dot(x,772,14,j<=i?red:ink);
+      dot(x,772,j<=i?18:13,th.matBg);
+      dot(x,772,j<=i?13:9,j<=i?th.accent:th.ink);
       if (j<=i || i===3) {
         const parts=label.split(/\s+/);
-        type(parts[0],x-step/2+4,693,step-8,58,red,serif,700,"center");
-        if (parts.length>1) type(parts.slice(1).join(" "),x-step/2+4,851,step-8,43,ink,sans,400,"center");
+        type(parts[0],x-step/2+6,693,step-12,56,th.accent,serif,700,"center");
+        if (parts.length>1) type(parts.slice(1).join(" "),x-step/2+6,851,step-12,41,th.ink,sans,400,"center");
       }
     });
-    type("时间顺序  ·  间距不代表时长",72,1090,812,30,ink,sans,400,"center");
+    type("时间顺序  ·  间距不代表时长",72,1090,812,30,th.muted,sans,400,"center");
   } else {
+    rect(72,482,812,576,th.matBg);
+    strokeRect(72,482,812,576,2,th.matBorder);
     labels.forEach((label,j)=>{
-      const y=760+(j-(labels.length-1)/2)*119;
-      rect(100,y+53,752,1,"#b5a782");
-      dot(142,y,j===i?13:8,j===i?red:ink);
-      type(label,222,y,627,52,j===i?red:ink,serif,700);
+      const y=760+(j-(labels.length-1)/2)*116;
+      rect(104,y+52,744,1,th.listRule);
+      dot(142,y,j===i?14:8,j===i?th.accent:th.ink);
+      if (j===i) rect(96,y-24,6,48,th.accent);
+      type(label,218,y,624,52,j===i?th.accent:th.ink,serif,700);
     });
+  }
+}
+function drawBackdropOrnament(th) {
+  rect(0,0,1080,1920,th.bg);
+  if (th.style === "obsidian") {
+    const g = c.createRadialGradient(478,760,60,478,760,680);
+    g.addColorStop(0,"rgba(223,183,107,0.14)");
+    g.addColorStop(1,"rgba(223,183,107,0)");
+    c.fillStyle = g; c.fillRect(0,0,1080,1920);
+    rect(0,0,1080,390,th.headerBg);
+    rect(0,385,1080,5,th.bandEdge);
+    rect(0,395,1080,1.5,"rgba(223,183,107,0.35)");
+    strokeRect(36,72,1008,1524,1.5,"rgba(223,183,107,0.32)");
+    drawCornerBrackets(36,72,1008,1524,22,3,th.bandEdge);
+  } else if (th.style === "fresco") {
+    rect(0,0,1080,390,th.headerBg);
+    rect(0,384,1080,8,th.bandEdge);
+    rect(0,396,1080,3,th.accent);
+    strokeRect(40,418,1000,1176,1.5,"rgba(135,41,28,0.22)");
+    drawCornerBrackets(40,418,1000,1176,22,3,th.headerBg);
+    for (let i=0;i<24;i++) rect(44+i*42,1638,24,4,"rgba(135,41,28,0.16)");
+  } else if (th.style === "atlas") {
+    rect(0,0,1080,390,th.headerBg);
+    rect(0,385,1080,6,th.bandEdge);
+    strokeRect(36,412,1008,1184,2,"rgba(14,34,58,0.24)");
+    for (let y=440;y<=1560;y+=60) {
+      line(36,y,48,y,1.5,"rgba(14,34,58,0.32)");
+      line(1032,y,1044,y,1.5,"rgba(14,34,58,0.32)");
+    }
+    for (let x=80;x<=1000;x+=80) line(x,1596,x,1608,1.5,"rgba(14,34,58,0.32)");
+  } else if (th.style === "scroll") {
+    rect(0,0,18,1920,th.accent);
+    rect(26,0,3,1920,th.ink);
+    rect(0,384,1080,3,th.ink);
+    rect(0,392,1080,1.5,th.accent);
+    // Classical vermilion chop seal ornament in bottom bleed (no text overlap)
+    strokeRect(932,1630,78,78,3,th.accent);
+    rect(942,1640,58,58,th.accent);
+    strokeRect(948,1646,46,46,2,th.bg);
+  } else if (th.style === "bronze") {
+    const g = c.createRadialGradient(480,750,80,480,750,700);
+    g.addColorStop(0,"rgba(212,154,82,0.12)");
+    g.addColorStop(1,"rgba(212,154,82,0)");
+    c.fillStyle = g; c.fillRect(0,0,1080,1920);
+    rect(0,0,1080,390,th.headerBg);
+    rect(0,384,1080,7,th.bandEdge);
+    for (let x=40;x<1040;x+=48) strokeRect(x,1636,34,18,1.5,"rgba(212,154,82,0.28)");
+    drawCornerBrackets(36,72,1008,1524,22,2.5,th.bandEdge);
+  } else {
+    rect(0,0,1080,390,th.headerBg);
+    rect(0,385,1080,6,th.bandEdge);
+    drawCornerBrackets(44,412,992,1180,20,1.5,"rgba(17,54,55,0.24)");
   }
 }
 function draw(frame) {
   boxes=[];
+  const th = THEMES[resolveStyle(row)];
   const i=Math.floor(frame/120), v=row.visual;
-  rect(0,0,1080,1920,paper);
-  rect(0,0,1080,390,ink);
-  rect(0,385,1080,6,ochre);
-  type("人 类 文 明 与 战 争 史",72,127,561,38,paper,serif,700);
-  type("ARCHIVE",645,127,240,29,ochre,roman,700,"right");
-  rect(72,174,813,1,"#dfc795");
-  type(row.era,69,244,816,82,ochre,serif,700);
-  type(row.region,72,336,536,36,paper);
-  type(row.category,618,336,267,33,paper,sans,400,"right");
+  drawBackdropOrnament(th);
+  type("人 类 文 明 与 战 争 史",72,127,540,38,th.headTitle,serif,700);
+  type(th.tag,618,127,267,27,th.headTag,roman,700,"right");
+  rect(72,174,813,1.5,th.headerRule);
+  type(row.era,69,244,816,82,th.eraCol,serif,700);
+  type(row.region,72,336,536,36,th.metaCol);
+  type(row.category,618,336,267,33,th.metaCol,sans,400,"right");
   let credit="据史料绘制  ·  示意图";
   if (v.mode==="basemap_plus_original") {
-    locator(v.map,frame);
+    locator(v.map,frame,th);
     credit=v.credit;
   } else if (photo) {
-    c.shadowColor="#4f382750"; c.shadowOffsetY=12; c.shadowBlur=24;
-    exhibit(478,758,812,684,.96+.04*Math.sin(Math.PI*frame/479));
+    c.shadowColor="#00000048"; c.shadowOffsetY=12; c.shadowBlur=24;
+    exhibit(478,758,780,652,.96+.04*Math.sin(Math.PI*frame/479),th);
     c.shadowColor="transparent";
     credit=v.credit;
-  } else diagram(v,i);
-  rect(72,1168,812,2,ink);
+  } else diagram(v,i,th);
+  rect(72,1168,812,2,th.divider);
   // Labels are catalog terms, not one-to-one captions for the four scenes.
   const copy = row.screens[i].text;
   const match = [...v.labels].reverse().find(label=>label.length>=2 &&
     (copy.includes(label) || (label.length>=4 && copy.includes(label.slice(0,2)))));
   const heading = ["导览","背景","细读","回看"][i];
-  type(heading+"   /   "+(match || v.labels[0]),72,1220,812,40,red,serif,700);
-  headline(row.screens[i].text,1360,ink);
-  for(let j=0;j<4;j++) rect(72+j*205,1480,197,5,j<=i?red:"#cfc1a5");
+  type(heading+"   /   "+(match || v.labels[0]),72,1220,812,40,th.accent,serif,700);
+  headline(row.screens[i].text,1360,th.ink);
+  for(let j=0;j<4;j++) rect(72+j*205,1480,197,5,j<=i?th.accent:th.trackOff);
   const split=credit.length>65?credit.lastIndexOf(" ",Math.ceil(credit.length/2)+6):-1;
   const lines=split>0?[credit.slice(0,split),credit.slice(split+1)]:[credit];
-  lines.forEach((line,j)=>type(line,72,1521+j*34,814,26,ink,roman,400,"left",20));
+  lines.forEach((lineStr,j)=>type(lineStr,72,1521+j*34,814,26,th.muted,roman,400,"left",20));
 }
 </script>
 </html>

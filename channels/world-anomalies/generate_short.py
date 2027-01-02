@@ -113,10 +113,13 @@ def validate_input_data(data: dict[str, Any]) -> None:
         raise ValueError("Input JSON earthquakes module must include at least 1 top earthquake")
 
 
-STYLES = ("contour", "volcanic")
+STYLES = ("contour", "volcanic", "bathymetry", "glacial", "obsidian")
 STYLE_META: dict[str, dict[str, str]] = {
-    "contour": {"name": "等高线橄榄绿", "badge": "FIELD SURVEY · 等高线"},
-    "volcanic": {"name": "火山暗沙橘", "badge": "FIELD SURVEY · 火山砂"},
+    "contour": {"name": "等高线橄榄绿", "badge": "FIELD SURVEY · 等高线", "en": "TOPO SURVEY"},
+    "volcanic": {"name": "火山暗沙橘", "badge": "FIELD SURVEY · 火山砂", "en": "VOLCANIC ATLAS"},
+    "bathymetry": {"name": "深海测绘蓝", "badge": "BATHYMETRY · 海沟测绘", "en": "TRENCH SONAR"},
+    "glacial": {"name": "极地冰川银", "badge": "CRYOSPHERE · 极地冰川", "en": "POLAR SURVEY"},
+    "obsidian": {"name": "地震指挥室红", "badge": "SEISMIC OPS · 指挥室", "en": "SEISMIC OPS"},
 }
 
 

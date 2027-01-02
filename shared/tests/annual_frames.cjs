@@ -7,17 +7,24 @@ function motion(channel,row) {
   const m = require("../../channels/"+channel+"/templates/motion.js");
   m.validate(row);
   const context = createCanvas(1080,1920).getContext("2d");
-  for (const f of frames) m.seek(context,row,f);
+  const styles = Array.isArray(m.STYLES) && m.STYLES.length ? m.STYLES : [undefined];
+  for (const style of styles) {
+    const styled = style ? {...row, style} : row;
+    for (const f of frames) m.seek(context,styled,f);
+  }
 }
 async function html(channel,row,media) {
   const canvas = createCanvas(1080,1920);
   const src = fs.readFileSync("channels/"+channel+"/templates/short.html","utf8")
     .split("<script>")[1].split("</script>")[0];
-  const {setup, draw} = new Function("document","Image",src+";return {setup,draw}")(
+  const {setup, draw, STYLES} = new Function("document","Image",src+";return {setup,draw,STYLES:typeof STYLES!=='undefined'?STYLES:[undefined]}")(
     {querySelector:()=>canvas, fonts:{ready:Promise.resolve()}}, Image);
-  await setup([row,media]);
-  for (const f of frames) draw(f);
-  assert.equal(canvas.getContext("2d").getImageData(0,0,1,1).data[3],255);
+  const styles = Array.isArray(STYLES) && STYLES.length ? STYLES : [undefined];
+  for (const style of styles) {
+    await setup([style ? {...row, style} : row, media]);
+    for (const f of frames) draw(f);
+    assert.equal(canvas.getContext("2d").getImageData(0,0,1,1).data[3],255);
+  }
 }
 
 async function test() {

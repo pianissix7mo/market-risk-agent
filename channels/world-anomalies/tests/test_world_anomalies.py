@@ -741,6 +741,22 @@ class RendererMetadataAndContractTests(unittest.TestCase):
         self.assertIn(".github/workflows/world-anomalies.yml", validate_wf)
         self.assertIn("channels/world-anomalies/tests", validate_wf)
 
+    def test_five_styles_resolve_and_render_cleanly(self) -> None:
+        self.assertEqual(
+            generate_short.STYLES,
+            ("contour", "volcanic", "bathymetry", "glacial", "obsidian"),
+        )
+        payload = self._demo_payload()
+        for idx, style in enumerate(generate_short.STYLES, start=1):
+            vm = generate_short.view_model(payload, style_override=str(idx))
+            self.assertEqual(vm["style"], style)
+            self.assertEqual(vm["style_index"], idx)
+            self.assertTrue(vm["style_meta"]["badge"])
+        with tempfile.TemporaryDirectory() as tmp:
+            for style in ("bathymetry", "glacial", "obsidian"):
+                with mock.patch.dict(os.environ, {"STYLE_OVERRIDE": style}, clear=False):
+                    generate_short.validate_cards(generate_short.render(payload, Path(tmp) / style))
+
 
 if __name__ == "__main__":
     unittest.main()

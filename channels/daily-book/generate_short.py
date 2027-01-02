@@ -58,11 +58,13 @@ WEEKDAYS = "一二三四五六日"
 MIN_COVER_DIMENSION = 100
 MIN_COVER_WIDTH = 360
 
-STYLES: tuple[str, ...] = ("cream", "hardcover", "midnight")
+STYLES: tuple[str, ...] = ("cream", "hardcover", "midnight", "vermilion", "botanical")
 STYLE_LABELS: dict[str, str] = {
     "cream": "暖米纸张",
     "hardcover": "墨绿精装",
     "midnight": "深夜书房",
+    "vermilion": "朱砂典藏",
+    "botanical": "博物手稿",
 }
 
 MODE_DAILY = "daily_book"

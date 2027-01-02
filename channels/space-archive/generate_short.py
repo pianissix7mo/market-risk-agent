@@ -128,10 +128,13 @@ def validate_input_data(data: dict[str, Any]) -> None:
         )
 
 
-STYLES = ("starlight", "corona")
+STYLES = ("starlight", "corona", "aurora", "nebula", "blueprint")
 STYLE_META: dict[str, dict[str, str]] = {
-    "starlight": {"name": "深空星夜银", "badge": "OBSERVATORY · 星夜银"},
-    "corona": {"name": "日冕暗金", "badge": "OBSERVATORY · 日冕金"},
+    "starlight": {"name": "深空星夜银", "badge": "OBSERVATORY · 星夜银", "en": "OBSERVATORY"},
+    "corona": {"name": "日冕暗金", "badge": "OBSERVATORY · 日冕金", "en": "SOLAR CORONA"},
+    "aurora": {"name": "极光磁层青", "badge": "AURORA · 极光青", "en": "MAGNETOSPHERE"},
+    "nebula": {"name": "深空星云紫", "badge": "DEEP FIELD · 星云紫", "en": "DEEP FIELD"},
+    "blueprint": {"name": "轨道蓝图青", "badge": "ORBITAL SPEC · 蓝图", "en": "ORBITAL SPEC"},
 }
 
 

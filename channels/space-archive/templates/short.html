@@ -71,6 +71,131 @@
   --ticker-ink: #e8be6b;
 }
 
+/* Theme 3: aurora — 极光磁层青 (Geomagnetic Aurora & Ionosphere Telemetry) */
+:root[data-style="aurora"] {
+  --bg: #031114;
+  --bg-grad:
+    radial-gradient(ellipse 85% 42% at 22% 16%, rgba(45, 212, 191, 0.22), transparent 56%),
+    radial-gradient(ellipse 74% 38% at 82% 32%, rgba(56, 189, 248, 0.16), transparent 54%),
+    radial-gradient(circle at 18% 84%, rgba(16, 185, 129, 0.14), transparent 48%),
+    linear-gradient(174deg, #030e12 0%, #071e22 50%, #041217 100%);
+  --panel: rgba(7, 26, 31, 0.90);
+  --panel-hi: rgba(11, 38, 44, 0.94);
+  --panel-inner: rgba(5, 18, 22, 0.88);
+  --line: rgba(45, 212, 191, 0.28);
+  --line-bright: rgba(94, 234, 212, 0.58);
+  --ice: #5eead4;
+  --cyan: #2dd4bf;
+  --cyan-bright: #ccfbf1;
+  --cobalt: #38bdf8;
+  --ink: #f0fdfa;
+  --sub: #ccf0eb;
+  --muted: #7cb6b0;
+  --dim: #4c7c78;
+  --stripe: linear-gradient(90deg, #0d9488 0%, #2dd4bf 36%, #38bdf8 68%, #a7f3d0 100%);
+  --pill-bg: rgba(45, 212, 191, 0.14);
+  --pill-bd: rgba(94, 234, 212, 0.54);
+  --pill-ink: #ccfbf1;
+  --ticker-bg: rgba(6, 26, 30, 0.84);
+  --ticker-bd: rgba(45, 212, 191, 0.36);
+  --ticker-ink: #99f6e4;
+}
+
+/* Theme 4: nebula — 深空星云紫 (JWST Infrared Deep-Field & Gold Astrolabe) */
+:root[data-style="nebula"] {
+  --bg: #0c0716;
+  --bg-grad:
+    radial-gradient(circle at 78% 18%, rgba(192, 132, 252, 0.22), transparent 46%),
+    radial-gradient(circle at 16% 68%, rgba(232, 121, 249, 0.14), transparent 48%),
+    radial-gradient(circle at 82% 86%, rgba(245, 196, 105, 0.12), transparent 44%),
+    linear-gradient(174deg, #090512 0%, #150c26 52%, #0a0614 100%);
+  --panel: rgba(21, 13, 38, 0.90);
+  --panel-hi: rgba(31, 19, 54, 0.94);
+  --panel-inner: rgba(14, 9, 26, 0.88);
+  --line: rgba(192, 132, 252, 0.30);
+  --line-bright: rgba(245, 196, 105, 0.56);
+  --ice: #e9d5ff;
+  --cyan: #f5c469;
+  --cyan-bright: #fef3c7;
+  --cobalt: #c084fc;
+  --ink: #faf5ff;
+  --sub: #e9d8fd;
+  --muted: #b39ddb;
+  --dim: #7b669e;
+  --stripe: linear-gradient(90deg, #7e22ce 0%, #c084fc 40%, #f5c469 78%, #fef3c7 100%);
+  --pill-bg: rgba(192, 132, 252, 0.15);
+  --pill-bd: rgba(245, 196, 105, 0.54);
+  --pill-ink: #fef3c7;
+  --ticker-bg: rgba(20, 12, 36, 0.84);
+  --ticker-bd: rgba(192, 132, 252, 0.36);
+  --ticker-ink: #f5d0fe;
+}
+
+/* Theme 5: blueprint — 轨道蓝图青 (NASA Vintage Orbital Blueprint Spec) */
+:root[data-style="blueprint"] {
+  --bg: #07172e;
+  --bg-grad:
+    radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.16), transparent 46%),
+    radial-gradient(circle at 18% 84%, rgba(96, 165, 250, 0.14), transparent 50%),
+    linear-gradient(174deg, #07172e 0%, #0d2547 52%, #07152b 100%);
+  --panel: rgba(10, 31, 61, 0.90);
+  --panel-hi: rgba(14, 42, 82, 0.94);
+  --panel-inner: rgba(7, 22, 44, 0.88);
+  --line: rgba(96, 165, 250, 0.34);
+  --line-bright: rgba(147, 197, 253, 0.68);
+  --ice: #bae6fd;
+  --cyan: #38bdf8;
+  --cyan-bright: #f0f9ff;
+  --cobalt: #60a5fa;
+  --ink: #f0f9ff;
+  --sub: #dbeafe;
+  --muted: #8cb8e8;
+  --dim: #5481b5;
+  --stripe: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 50%, #e0f2fe 100%);
+  --pill-bg: rgba(56, 189, 248, 0.14);
+  --pill-bd: rgba(147, 197, 253, 0.62);
+  --pill-ink: #f0f9ff;
+  --ticker-bg: rgba(9, 27, 54, 0.86);
+  --ticker-bd: rgba(96, 165, 250, 0.44);
+  --ticker-ink: #bae6fd;
+}
+
+/* Style-specific architectural & framing accents */
+.style-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  pointer-events: none;
+}
+:root[data-style="blueprint"] .scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(147, 197, 253, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(147, 197, 253, 0.08) 1px, transparent 1px);
+  background-size: 54px 54px;
+  pointer-events: none;
+}
+:root[data-style="blueprint"] .hud-card {
+  border-radius: 6px;
+  border-width: 1.5px;
+  box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.12), 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+:root[data-style="aurora"] .hud-card {
+  border-radius: 22px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.50), 0 0 28px rgba(45, 212, 191, 0.08);
+}
+:root[data-style="nebula"] .hud-card {
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(245, 196, 105, 0.25), 0 18px 44px rgba(0, 0, 0, 0.56);
+}
+:root[data-style="corona"] .hud-card {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(232, 190, 107, 0.24), 0 16px 40px rgba(0, 0, 0, 0.54);
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [data-fit] { white-space: nowrap; }
 html, body {
@@ -1159,17 +1284,60 @@ function asteroidRadarScopeSvg(approaches) {
   </svg>`;
 }
 
+function styleBackdropSvg() {
+  if (STYLE === 'aurora') {
+    return `<svg class="style-backdrop" viewBox="0 0 1080 1920" fill="none">
+      <path d="M-80 340 C 210 220, 460 440, 740 280 C 900 190, 1020 260, 1160 210" stroke="#2dd4bf" stroke-opacity="0.22" stroke-width="3"/>
+      <path d="M-80 385 C 230 265, 480 490, 760 325 C 920 235, 1030 305, 1160 255" stroke="#38bdf8" stroke-opacity="0.16" stroke-width="2"/>
+      <path d="M-80 1580 C 260 1470, 560 1660, 880 1520 C 990 1470, 1060 1510, 1160 1480" stroke="#2dd4bf" stroke-opacity="0.18" stroke-width="2.5"/>
+      <circle cx="910" cy="240" r="195" stroke="#5eead4" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="6 8"/>
+    </svg>`;
+  }
+  if (STYLE === 'nebula') {
+    return `<svg class="style-backdrop" viewBox="0 0 1080 1920" fill="none">
+      <circle cx="880" cy="260" r="240" stroke="#f5c469" stroke-opacity="0.16" stroke-width="1.4"/>
+      <circle cx="880" cy="260" r="175" stroke="#c084fc" stroke-opacity="0.20" stroke-width="1.2" stroke-dasharray="5 7"/>
+      <g stroke="#fef3c7" stroke-opacity="0.45" stroke-width="1.4">
+        <line x1="930" y1="210" x2="930" y2="270"/><line x1="900" y1="240" x2="960" y2="240"/>
+        <line x1="910" y1="220" x2="950" y2="260"/><line x1="950" y1="220" x2="910" y2="260"/>
+      </g>
+      <ellipse cx="180" cy="1640" rx="340" ry="130" transform="rotate(-14 180 1640)" stroke="#c084fc" stroke-opacity="0.16" stroke-width="1.5"/>
+    </svg>`;
+  }
+  if (STYLE === 'blueprint') {
+    return `<svg class="style-backdrop" viewBox="0 0 1080 1920" fill="none">
+      <rect x="26" y="70" width="1028" height="1532" rx="4" stroke="#60a5fa" stroke-opacity="0.26" stroke-width="1.5"/>
+      <circle cx="920" cy="250" r="210" stroke="#38bdf8" stroke-opacity="0.18" stroke-width="1.5" stroke-dasharray="10 6"/>
+      <line x1="710" y1="250" x2="1080" y2="250" stroke="#38bdf8" stroke-opacity="0.14" stroke-width="1"/>
+      <line x1="920" y1="40" x2="920" y2="460" stroke="#38bdf8" stroke-opacity="0.14" stroke-width="1"/>
+      <path d="M40 94 L40 78 L56 78 M1040 94 L1040 78 L1024 78 M40 1578 L40 1594 L56 1594 M1040 1578 L1040 1594 L1024 1594" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="2.5"/>
+    </svg>`;
+  }
+  if (STYLE === 'corona') {
+    return `<svg class="style-backdrop" viewBox="0 0 1080 1920" fill="none">
+      <circle cx="900" cy="240" r="220" stroke="#e8be6b" stroke-opacity="0.18" stroke-width="1.8"/>
+      <circle cx="900" cy="240" r="158" stroke="#d4a24c" stroke-opacity="0.24" stroke-width="1.2" stroke-dasharray="4 6"/>
+      <ellipse cx="540" cy="1720" rx="520" ry="120" stroke="#d4a24c" stroke-opacity="0.14" stroke-width="1.5"/>
+    </svg>`;
+  }
+  return `<svg class="style-backdrop" viewBox="0 0 1080 1920" fill="none">
+    <circle cx="910" cy="250" r="205" stroke="#cbd5e1" stroke-opacity="0.12" stroke-width="1.2" stroke-dasharray="4 8"/>
+  </svg>`;
+}
+
 function shell(inner) {
   const badge = SMETA.badge || 'OBSERVATORY';
+  const enLabel = SMETA.en || 'OBSERVATORY';
   const tickerLine = `◈ SPACE ARCHIVE · ${badge} · NOAA SWPC 地磁监测 · LAUNCH LIBRARY 2.3 · NASA/JPL 近地小行星 · `.repeat(3);
   return `<section class="scene">
     <div class="starfield"></div>
+    ${styleBackdropSvg()}
     <div class="top-stripe"></div>
     <div class="abs head">
       <div class="brand-row">
         <span class="live-pill mono" data-t data-fit="280">${esc(badge)}</span>
         <span class="brand-name disp" data-t>${esc(D.channel_name)}</span>
-        <span class="brand-en mono" data-t>OBSERVATORY</span>
+        <span class="brand-en mono" data-t data-fit="180">${esc(enLabel)}</span>
       </div>
       <span class="date-pill" data-t>${esc(D.date_label)}</span>
     </div>

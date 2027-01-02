@@ -56,11 +56,13 @@ RENDER_PAGES = 4
 MAX_YOUTUBE_TITLE_LENGTH = 100
 WEEKDAYS = "一二三四五六日"
 
-STYLES: tuple[str, ...] = ("forest", "ocean", "oat")
+STYLES: tuple[str, ...] = ("forest", "ocean", "oat", "apricot", "cobalt")
 STYLE_LABELS: dict[str, str] = {
     "forest": "森林绿",
     "ocean": "海洋青",
     "oat": "燕麦暖白",
+    "apricot": "晨光杏橘",
+    "cobalt": "瑞式临床蓝",
 }
 
 PREFERRED_MUSIC_FILE = video_utils.SHARED_ASSETS_DIR / "audio" / "health_planet_16s.mp3"
