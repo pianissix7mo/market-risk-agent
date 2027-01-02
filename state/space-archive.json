@@ -47,6 +47,28 @@
       "updated_at": "2027-01-01T00:09:58+00:00",
       "uploaded_at": "2027-01-01T00:09:58+00:00",
       "video_id": "CNG4PFd0UVg"
+    },
+    "space-archive:2027-01-01": {
+      "channel": "space-archive",
+      "claim_id": "b9735aae941a417fb46a90d8a507eb82",
+      "market_date": "2027-01-01",
+      "pending_sha256": {
+        "history": "b202e822751283bfcede36f6facdbf0c2163c12265148bf81ceb332635448cfd",
+        "snapshot": "9a3880ea5180ddf27f79944531405d3b833a16ef4909cbe54b5edd327dc6c747"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53220816667",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "space-archive",
+      "status": "pending",
+      "title": "今日宇宙态势雷达｜地磁G0平静(Kp 3.33)·SpaceX发射T-5d 23h·小行星7.27 LD飞掠｜1月1日 #Shorts",
+      "updated_at": "2027-01-02T00:09:34+00:00",
+      "video_id": null
     }
   },
   "version": 1
