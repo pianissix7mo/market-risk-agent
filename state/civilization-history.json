@@ -9,6 +9,12 @@
       "subject_id": "4df8e42cb130f6e11b3df3ad9496f1ecbd852bec3215c095f3573b6db9a6d6d0",
       "uploaded_at": "2027-01-01T00:50:27.409031+00:00",
       "video_id": "QLC1zqkYh38"
+    },
+    "civilization-history:2027-01-01": {
+      "claim_id": "9cd7e9f3fb414232819e7cc1686c6602",
+      "episode_id": "HIS2027-002",
+      "status": "pending",
+      "subject_id": "72e6d8e4849c136d4a86b3a65e802a00c3509174f3bcc0a65e1fc7fc08583baf"
     }
   },
   "version": 1
