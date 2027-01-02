@@ -47,6 +47,28 @@
       "updated_at": "2027-01-01T00:11:41+00:00",
       "uploaded_at": "2027-01-01T00:11:41+00:00",
       "video_id": "R4KbAtZX20c"
+    },
+    "global-cities:2027-01-01": {
+      "channel": "global-cities",
+      "claim_id": "84522a25411a4f799194a4a97332fd1a",
+      "market_date": "2027-01-01",
+      "pending_sha256": {
+        "history": "65ecb15cd47554699b08a096da952f3debed89bf34de64f32544b26a929502d6",
+        "snapshot": "9ea7ec3ef1acb492571af7a02c1d789fd2a2d39b8b6e817a476c40263971c32f"
+      },
+      "privacy": "public",
+      "run_attempt": "1",
+      "run_id": "53221000967",
+      "signals": {
+        "opportunity": null,
+        "qqq_close": null,
+        "risk": null
+      },
+      "state_channel": "global-cities",
+      "status": "pending",
+      "title": "欧洲与美洲 · 极温与空气｜最热马拉开波+34.0°C·最冷费尔班克斯-25.5°C·最差AQI 圣地亚哥161｜1月1日 #Shorts",
+      "updated_at": "2027-01-02T00:12:06+00:00",
+      "video_id": null
     }
   },
   "version": 1
