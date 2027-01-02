@@ -46,8 +46,31 @@
         }
       },
       "recorded_at": "2027-01-01T00:11:43+00:00"
+    },
+    "2027-01-01": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "bad": {
+          "days": 1,
+          "id": "jeddah"
+        },
+        "clean": {
+          "days": 3,
+          "id": "honiara"
+        },
+        "cold": {
+          "days": 3,
+          "id": "yakutsk"
+        },
+        "comfort": [],
+        "hot": {
+          "days": 1,
+          "id": "perth"
+        }
+      },
+      "recorded_at": "2027-01-02T00:12:11+00:00"
     }
   },
-  "updated_at": "2027-01-01T00:11:43+00:00",
+  "updated_at": "2027-01-02T00:12:11+00:00",
   "version": 1
 }
