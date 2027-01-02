@@ -20,13 +20,22 @@
       "recorded_at": "2026-12-31T00:53:43+00:00"
     },
     "1427758": {
-      "date_toronto": "2026-12-31",
+      "date_toronto": "2027-01-01",
       "meta": {
-        "market_date": "2026-12-31",
+        "market_date": "2027-01-01",
         "market_id": "7183274",
-        "probability": 0.45
+        "probability": 0.365
       },
-      "recorded_at": "2027-01-01T00:08:50+00:00"
+      "recorded_at": "2027-01-02T00:09:50+00:00"
+    },
+    "1458607": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "market_date": "2027-01-01",
+        "market_id": "7346348",
+        "probability": 0.747
+      },
+      "recorded_at": "2027-01-02T00:09:50+00:00"
     },
     "1492177": {
       "date_toronto": "2026-12-31",
@@ -55,6 +64,33 @@
       },
       "recorded_at": "2027-01-01T00:08:50+00:00"
     },
+    "1633543": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "market_date": "2027-01-01",
+        "market_id": "8123290",
+        "probability": 0.44
+      },
+      "recorded_at": "2027-01-02T00:09:50+00:00"
+    },
+    "255195": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "market_date": "2027-01-01",
+        "market_id": "8114514",
+        "probability": 0.605
+      },
+      "recorded_at": "2027-01-02T00:09:50+00:00"
+    },
+    "652109": {
+      "date_toronto": "2027-01-01",
+      "meta": {
+        "market_date": "2027-01-01",
+        "market_id": "8163667",
+        "probability": 0.2
+      },
+      "recorded_at": "2027-01-02T00:09:50+00:00"
+    },
     "689437": {
       "date_toronto": "2026-12-31",
       "meta": {
@@ -65,6 +101,6 @@
       "recorded_at": "2027-01-01T00:08:50+00:00"
     }
   },
-  "updated_at": "2027-01-01T00:08:50+00:00",
+  "updated_at": "2027-01-02T00:09:50+00:00",
   "version": 1
 }
