@@ -458,7 +458,11 @@ def _lookup_existing_upload(
         if candidate not in candidates:
             candidates.append(candidate)
     for key in candidates:
-        if key in uploads and uploads[key] is not None:
+        if key in uploads:
+            if uploads[key] is None:
+                raise RuntimeError(
+                    f"Upload state for {key} is malformed; refusing an automatic upload until reconciled."
+                )
             return key, uploads[key]
     return primary_key, None
 

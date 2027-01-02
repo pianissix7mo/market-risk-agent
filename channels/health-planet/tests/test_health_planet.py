@@ -629,6 +629,42 @@ class StructuredResearchDesignTests(unittest.TestCase):
         design, _ = fetch_data._detect_study_design_zh(["randomized controlled trial"], "Population-based sample")
         self.assertIn("随机对照", design)
 
+    def test_friday_effect_metric_uses_only_current_findings(self):
+        background = "<h4>Background</h4>Earlier studies enrolled 900 participants and reported a 32% lower event rate."
+        methods = "<h4>Methods</h4>We enrolled 450 participants."
+        for findings, expected in (
+            ("The current trial found no clear difference between groups.", "no clear difference"),
+            ("The intervention group had an 18% lower event rate.", "18% lower event rate"),
+        ):
+            with self.subTest(findings=findings):
+                with mock.patch.object(fetch_data.http_utils, "post_json") as post:
+                    study = fetch_data.localize_epmc_study_zh(
+                        journal="JAMA", pub_year="2027", paper_title="Offline study fixture",
+                        abstract_text=background + methods + "<h4>Findings</h4>" + findings
+                        + "<h4>Interpretation</h4>The findings apply to this study population.",
+                        pub_types=["Randomized Controlled Trial"], theme_zh="人群健康",
+                        domain_guidance_zh="研究数据来自原论文。",
+                    )
+                post.assert_not_called()
+                self.assertIn(expected, study["key_points"][1]["text"])
+                self.assertNotIn("32%", study["summary_zh"])
+                self.assertIn("450 名受试者", study["summary_zh"])
+                self.assertNotIn("900", study["summary_zh"])
+                self.assertNotIn("32%", study["key_points"][1]["text"])
+                if "18%" in findings:
+                    self.assertIn("18% lower event rate", study["summary_zh"])
+
+        # Without a recognizable result section, don't invent an effect from
+        # the introduction or from an arbitrary second sentence.
+        study = fetch_data.localize_epmc_study_zh(
+            journal="JAMA", pub_year="2027", paper_title="Offline study fixture",
+            abstract_text="Earlier studies reported a 32% lower event rate. We enrolled 450 participants.",
+            pub_types=["Randomized Controlled Trial"], theme_zh="人群健康",
+            domain_guidance_zh="研究数据来自原论文。",
+        )
+        self.assertNotIn("32%", study["summary_zh"])
+        self.assertEqual(study["key_points"][1]["text"], "研究结果详见原论文。")
+
     def test_html_structured_abstract_extracts_findings_conclusion_and_enrolled_sample(self):
         lancet_abstract = (
             "<h4>Background</h4>Gut microbiota composition might have a role in the pathogenesis of irritable bowel syndrome (IBS). "
